@@ -16,6 +16,8 @@
       cameras: [cameras, inventory/cameras.yml]
       nvr_check: [nvr-check, inventory/cameras.yml]
       camera_fields: [camera-fields]
+      diagnostics_views: [diagnostics, inventory/diagnostics.yml]
+      diagnostics_access: [diagnostics, inventory/diagnostics.yml, --section, access]
       camera_sync: [camera-sync, inventory/cameras.yml, "{{ recorder | default('') }}"]
       camera_http: [camera-http, inventory/cameras.yml, "{{ annotation | default('') }}"]
       nvr_pull: [nvr-pull, inventory/cameras.yml, "{{ recorder | default('') }}"]
@@ -31,7 +33,7 @@
           - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation not in ['facts','sync','diode','backup','description'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'description' or ticket is match('^CHG-[0-9]+$')
-          - approval | default('') == '' or (operation in ['sync','diode','description','cables','camera_fields','camera_sync'] and approval is match('^[a-f0-9]{64}$'))
+          - approval | default('') == '' or (operation in ['sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
     - name: Run bounded job from the checked-out project
       ansible.builtin.command:
         chdir: "{{ root }}"

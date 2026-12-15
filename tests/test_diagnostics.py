@@ -4,12 +4,27 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from netops import diagnostics
 from netops_inventory import connectivity, netdisco, registry
 from netops_inventory.model import inventory, load
 from tools.migration.plan import plan
 
 
 class Diagnostics(unittest.TestCase):
+    def test_diagnostic_profile_rejects_unsafe_links_and_unscoped_readers(self):
+        cfg = load(Path("inventory/diagnostics.yml"))
+        for bad in [
+            {"readers": {"ops": []}},
+            {"readers": {"ops": ["*"]}},
+            {"recorder": cfg["camera"]},
+            {"netdisco": "http://untrusted"},
+            {"awx": "https://awx.example.org"},
+            {"netdisco": "https://user:pw@nd.example.org"},
+            {"awx": "https://awx.example.org/launch", "http_template": 1},
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                diagnostics.profile(cfg | bad)
+
     def test_exact_switch_port_and_ambiguous_location(self):
         sample = load(Path("examples/observations.yml"))
         devices = inventory(Path("examples/inventory.yml"))

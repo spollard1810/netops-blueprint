@@ -58,7 +58,7 @@ netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/o
 python -m netops_inventory.setup check-nvrs
 ```
 
-**Find a camera:** In NetBox → Devices, filter by the camera role, recorder, MAC, IP or last switch. Use the [AWX publication and diagnostic jobs](docs/onboarding.md) to populate the list, investigate history or explicitly test an approved HTTP target. NetBox is the only camera UI. Historical observations stay upstream.
+**[Network Diagnostics](docs/onboarding.md#network-diagnostics):** Start on the NetBox homepage. Find a camera by name or browse site counts and open a problem list. Review the last switch and port, follow the MAC to Netdisco, or open the approved AWX template. No plugin or independent dashboard. Adopt [the shared views](inventory/diagnostics.yml) separately from reader permissions; the default grants no access.
 
 ## Ownership
 

@@ -140,6 +140,53 @@ class RecorderPolicy(unittest.TestCase):
         with self.assertRaises(ValueError):
             camera_sync.publish(None, {"url": "different"}, change.digest({"url": "original"}))
 
+    def test_camera_observation_states_and_conflicting_locations(self):
+        pin = {"netbox_id": 7, "camera_role_id": 4, "camera_type_id": 5}
+        last = {
+            "seen": datetime.now(UTC).isoformat(),
+            "active": True,
+            "device": "sw-1",
+            "port": "Gi1",
+            "vlan": 20,
+        }
+        row = {
+            "name": "west.Dock",
+            "external_id": "1",
+            "serial": None,
+            "mac": "02:00:00:00:00:01",
+            "match": "Reviewed",
+            "address": None,
+            "issues": [],
+            "last": last,
+        }
+        for change_set, state in [
+            ({}, "seen"),
+            ({"last": None}, "unmapped"),
+            ({"last": dict(last, stale=True)}, "stale"),
+            ({"last": dict(last, active=False)}, "stale"),
+            (
+                {
+                    "last": dict(last, attachment="wireless"),
+                    "issues": ["wireless association, not a switch port"],
+                },
+                "seen",
+            ),
+            ({"last": None, "issues": ["transit observation only"]}, "review"),
+            ({"mac": None, "issues": ["ambiguous IP mapping", "no verified MAC mapping"]}, "review"),
+            ({"issues": ["unexpected switch port"]}, "review"),
+            ({"last": dict(last, seen=(datetime.now(UTC) + timedelta(days=1)).isoformat())}, "review"),
+        ]:
+            with self.subTest(change_set=change_set):
+                fields = camera_sync.changes([row | change_set], {}, pin, 1)["create"][0][
+                    "custom_fields"
+                ]
+                self.assertEqual(fields["cam_state"], state)
+        created = camera_sync.changes([row], {}, pin, 1)["create"][0]
+        current = {"1": dict(created, id=4, site={"id": 1}, role={"id": 4})}
+        conflict = dict(row, last=dict(last, port="Gi2"), issues=["multiple active locations"])
+        update = camera_sync.changes([conflict], current, pin, 1)["update"][0]["custom_fields"]
+        self.assertEqual(update, {"cam_issues": "multiple active locations", "cam_state": "review"})
+
     def test_fleet_delta(self):
         pin = {"netbox_id": 7, "camera_role_id": 4, "camera_type_id": 5}
         rows = [

@@ -8,6 +8,19 @@ from netops_inventory.model import label
 
 from . import change, recorders
 
+# Published at reconciliation, never inferred from the throttled NetBox timestamp.
+STATES = {
+    "seen": ("Seen", "teal"),
+    "stale": ("Stale", "orange"),
+    "unmapped": ("Unmapped", "gray"),
+    "review": ("Review", "purple"),
+}
+CHOICES = {
+    "name": "Network diagnostics - observation",
+    "extra_choices": [[key, title] for key, (title, _) in STATES.items()],
+    "choice_colors": {key: color for key, (_, color) in STATES.items()},
+}
+
 FIELDS = {
     "cam_recorder": ("Recorder", "object"),
     "cam_external_id": ("Recorder camera ID", "text"),
@@ -24,6 +37,7 @@ FIELDS = {
     "cam_discovery": ("Switch discovery (published UTC)", "datetime"),
     "cam_wireless": ("Wireless association", "text"),
     "cam_issues": ("Network observations", "text"),
+    "cam_state": ("Observation", "select"),
 }
 
 
@@ -32,7 +46,13 @@ def schema(api):
     existing = {row["name"]: row for row in page["results"]}
     if page["next"] or existing.keys() - FIELDS.keys() or len(existing) != page["count"]:
         raise ValueError("incomplete NetBox custom field lookup")
+    choices = api.one("extras/custom-field-choice-sets", name=CHOICES["name"])
+    if choices and (
+        choices.get("base_choices") or any(choices[key] != value for key, value in CHOICES.items())
+    ):
+        raise ValueError("review conflicting observation choices")
     missing = []
+    updates = []
     for key, (title, kind) in FIELDS.items():
         field = existing.get(key)
         body = {
@@ -49,15 +69,32 @@ def schema(api):
             body["related_object_type"] = "dcim.device"
         if kind == "text":
             body["search_weight"] = 500
+        if key == "cam_switch":
+            body["filter_logic"] = "exact"  # sw-1 must not match sw-10
+        if kind == "select":
+            body.update(choice_set={"name": CHOICES["name"]}, search_weight=0)
         if not field:
             missing.append(body)
         elif (
             "dcim.device" not in field["object_types"]
             or field["type"]["value"] != kind
+            or field["status"]["value"] != "active"
             or (kind == "object" and field["related_object_type"] != "dcim.device")
+            or (kind == "select" and field["choice_set"]["name"] != CHOICES["name"])
+            or field["filter_logic"]["value"] == "disabled"
         ):
             raise ValueError(f"Incompatible NetBox field: {key}")
-    return missing
+        elif key == "cam_switch" and field["filter_logic"]["value"] != "exact":
+            updates.append({"id": field["id"], "filter_logic": "exact"})
+    return {
+        k: v
+        for k, v in {
+            "choices": [] if choices else [CHOICES],
+            "create": missing,
+            "exact_switch": updates,
+        }.items()
+        if v
+    }
 
 
 def _existing(api, recorder_id):
@@ -81,6 +118,9 @@ def _existing(api, recorder_id):
             raise ValueError("camera inventory changed while paging")
         for device in page["results"]:
             fields = device["custom_fields"]
+            # NetBox returns select values as {value, label} but accepts only the key on write.
+            if isinstance(fields.get("cam_state"), dict):
+                fields["cam_state"] = fields["cam_state"]["value"]
             key = fields.get("cam_external_id")
             ref = fields.get("cam_recorder")
             if isinstance(ref, dict):
@@ -102,6 +142,29 @@ def _timestamp(value):
     return value.astimezone(UTC).isoformat()
 
 
+def _state(row):
+    last = row["last"]
+    if any(
+        issue
+        not in (
+            "no verified MAC mapping",
+            "no recent MAC observation",
+            "wireless association, not a switch port",
+        )
+        for issue in row["issues"]
+    ):
+        return "review"
+    if not row["mac"] or not last or not last["seen"]:
+        return "unmapped"
+    if (
+        last.get("stale")
+        or not last.get("active", True)
+        or "no recent MAC observation" in row["issues"]
+    ):
+        return "stale"
+    return "seen"
+
+
 def _observed(row, old, recorder_id):
     fields = {
         "cam_recorder": recorder_id,
@@ -112,15 +175,21 @@ def _observed(row, old, recorder_id):
         "cam_mac": row["mac"],
         "cam_match": row["match"],
         "cam_issues": "; ".join(row["issues"]) or "No exceptions",
+        "cam_state": _state(row),
     }
     if old.get("cam_serial") and old["cam_serial"] != row["serial"]:
         raise ValueError("camera identity changed; review replacement before syncing")
     last = row["last"]
-    if not last or not last["seen"] or "multiple active locations" in row["issues"]:
+    if not row["mac"] or not last or not last["seen"] or "multiple active locations" in row["issues"]:
         return fields
     seen = _timestamp(last["seen"])
     prior = _timestamp(old.get("cam_seen"))
-    if seen > datetime.now(UTC).isoformat() or (prior and prior > seen):
+    if seen > datetime.now(UTC).isoformat():
+        fields.update(cam_state="review", cam_issues="Future observation timestamp")
+        return fields
+    if prior and prior > seen:
+        if fields["cam_state"] == "seen":
+            fields.update(cam_state="review", cam_issues="Older than published observation")
         return fields
     if last.get("attachment") == "wireless":
         fields.update(
@@ -133,6 +202,7 @@ def _observed(row, old, recorder_id):
         )
         if (
             old.get("cam_wireless") != fields["cam_wireless"]
+            or old.get("cam_state") != fields["cam_state"]
             or not prior
             or datetime.fromisoformat(seen) - datetime.fromisoformat(prior) >= timedelta(days=1)
         ):
@@ -224,8 +294,13 @@ def plan(api, devices, entries, name):
 def publish(api, document, approval):
     change.authorize(document, approval)
     if "fields" in document:
-        if document["fields"]:
-            api.api("POST", "extras/custom-fields", json=document["fields"])
+        fields = document["fields"]
+        if "choices" in fields:
+            api.api("POST", "extras/custom-field-choice-sets", json=fields["choices"])
+        if "create" in fields:
+            api.api("POST", "extras/custom-fields", json=fields["create"])
+        if "exact_switch" in fields:
+            api.api("PATCH", "extras/custom-fields", json=fields["exact_switch"])
         return
     for action, method in [("create", "POST"), ("update", "PATCH")]:
         for batch in batched(document[action], 50):

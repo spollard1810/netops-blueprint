@@ -16,6 +16,7 @@ from . import (
     camera_sync,
     change,
     collectors,
+    diagnostics,
     diode,
     netbox,
     recorders,
@@ -68,6 +69,9 @@ def parser():
     job("cameras", sample=True).add_argument("registry", type=Path)
     job("nvr-check").add_argument("registry", type=Path)
     job("camera-fields", write=True)
+    cmd = job("diagnostics", write=True)
+    cmd.add_argument("profile", type=Path)
+    cmd.add_argument("--section", choices=["views", "access", "home", "defaults"], default="views")
     cmd = job("camera-sync", write=True)
     cmd.add_argument("registry", type=Path)
     cmd.add_argument("recorder")
@@ -183,6 +187,18 @@ def run(args):
                 time.sleep(15)
         case "camera-http":
             emit(connectivity.diagnostic(devices, args.registry, args.annotation))
+        case "diagnostics":
+            profile = diagnostics.profile(load(args.profile))
+            if args.section == "defaults":
+                if args.approve:
+                    raise ValueError("dashboard export is read-only")
+                emit(diagnostics.widgets(profile))
+                return 0
+            api = netbox.NetBox()
+            document = diagnostics.plan(api, profile, args.section)
+            if reviewed(args, document):
+                diagnostics.apply(api, document, args.approve)
+                emit({"writes": len(document["actions"])})
         case "camera-sync" | "camera-fields":
             api = netbox.NetBox()
             data = (
@@ -195,7 +211,8 @@ def run(args):
             document = {"url": api.url, **data}
             if args.approve:
                 camera_sync.publish(api, document, args.approve)
-                emit({k: len(v) for k, v in data.items() if isinstance(v, list)})
+                counts = data.get("fields", data)
+                emit({k: len(v) for k, v in counts.items() if isinstance(v, list)})
             else:
                 emit({"plan": document, "sha256": change.digest(document)})
         case "nvr-check":

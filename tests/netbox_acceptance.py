@@ -7,7 +7,17 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIClient
 
-from netops import bootstrap, camera_sync, change, dispatch, inbox, netbox, recorders, topology
+from netops import (
+    bootstrap,
+    camera_sync,
+    change,
+    diagnostics,
+    dispatch,
+    inbox,
+    netbox,
+    recorders,
+    topology,
+)
 from netops.catalog import definition
 from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
 
@@ -89,13 +99,34 @@ def accept():
         fields = {"url": nb.url, "fields": camera_sync.schema(nb)}
         camera_sync.publish(nb, fields, change.digest(fields))
         assert not camera_sync.schema(nb)
+        from users.models import Group
+
+        group = Group.objects.create(name="campus-test-viewers")
+        profile = diagnostics.profile(
+            {
+                "camera": "camera",
+                "recorder": "recorder",
+                "switches": ["access", "leaf"],
+                "netdisco": "https://netdisco.example.org",
+                "awx": "https://awx.example.org",
+                "http_template": 42,
+                "readers": {group.name: ["lab"]},
+            }
+        )
+        for part in ("views", "access"):
+            plan = diagnostics.plan(nb, profile, part)
+            diagnostics.apply(nb, plan, change.digest(plan))
+            assert not diagnostics.plan(nb, profile, part)["actions"]
         from unittest.mock import patch
 
-        # Reuse two lab objects to exercise the native role, device type and related-object APIs.
+        # Reuse a lab device type and the new camera role for scoped search.
         nvr = devices[1]
         pin = pins[nvr.name]
         parent = nb.api("GET", f"dcim/devices/{pin['netbox_id']}")
-        pin.update(camera_type_id=parent["device_type"]["id"], camera_role_id=parent["role"]["id"])
+        pin.update(
+            camera_type_id=parent["device_type"]["id"],
+            camera_role_id=nb.one("dcim/device-roles", slug="camera")["id"],
+        )
         entries = {"recorders": {nvr.name: pin}}
         row = {
             "name": nvr.name + ".Dock",
@@ -134,6 +165,34 @@ def accept():
             )
             assert moved["custom_fields"]["cam_external_id"] == "c01" and not project()["update"]
             print("Native camera list, MAC search, movement, owner data and idempotency passed")
+            assert nb.one("dcim/devices", filter="nd-seen", site="lab", q="Dock")["id"] == camera["id"]
+            assert not nb.one("dcim/devices", filter="nd-exceptions", site="lab")
+            assert not nb.one("dcim/devices", filter="nd-cameras", cf_cam_switch="leaf-0")
+            row["last"]["stale"] = True
+            project()
+            assert nb.one("dcim/devices", filter="nd-exceptions", site="lab")["id"] == camera["id"]
+            other = nb.api(
+                "POST", "dcim/sites", json={"name": "Second campus", "slug": "second-campus"}
+            )
+            hidden = nb.api(
+                "POST",
+                "dcim/devices",
+                json={
+                    "name": "Annex.Dock",
+                    "site": other["id"],
+                    "role": pin["camera_role_id"],
+                    "device_type": pin["camera_type_id"],
+                },
+            )
+            assert nb.one("dcim/devices", filter="nd-unclassified")["id"] == hidden["id"]
+            viewer = get_user_model().objects.create_user(username="campus-reader", password=None)
+            viewer.groups.add(group)
+            client.force_authenticate(user=viewer)
+            assert nb.one("dcim/devices", filter="nd-cameras", q="Dock")["id"] == camera["id"]
+            assert not nb.one("dcim/devices", site="second-campus")
+            assert not viewer.has_perm("dcim.change_device")
+            client.force_authenticate(user=user)
+            print("Scoped diagnostics filters, exact switch and reader isolation passed")
         links = load(root / "examples/links.yml")
         cabling = topology.cables(devices, links)
         assert len(topology.cables(devices, links, apply=True, expected=cabling)) == 2

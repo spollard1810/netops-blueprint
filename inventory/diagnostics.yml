@@ -1,0 +1,13 @@
+# Existing NetBox role slugs. Missing camera/recorder roles are proposed, never inferred from names.
+camera: camera
+recorder: recorder
+switches: [access, distribution, core, leaf, bridge]
+# Keep existing role colors unless the owner approves changing them.
+style_existing: false
+# Set approved HTTPS origins and the AWX job template ID in the private repository.
+# netdisco: https://netdisco.example.org
+# awx: https://awx.example.org
+# http_template: 42
+# Optional: dedicated, existing NetBox groups only. Grants are additive and require a separate approval.
+# readers: {harbor-diagnostics: [harbor]}
+readers: {}
