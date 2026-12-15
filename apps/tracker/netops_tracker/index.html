@@ -70,8 +70,8 @@
       <main>
         <div class="heading">
           <div>
-            <h1>Camera inventory</h1>
-            <p id="intro">Read-only NVR inventory and last known network locations.</p>
+            <h1>Find a camera</h1>
+            <p id="intro">Locate the last known switch and port. Select a camera to test HTTP.</p>
           </div>
           <div class="actions">
             <span id="clock"></span
@@ -125,9 +125,17 @@
           </div>
           <div id="message" role="status" hidden></div>
           <a id="login" href="/" hidden>Sign in again</a>
-          <footer><span id="status" aria-live="polite"></span><span id="cadence"></span></footer>
+          <footer>
+            <span id="status" aria-live="polite"></span>
+            <div id="pages" hidden>
+              <button id="prev">Previous</button> <button id="next">Next</button>
+            </div>
+            <span id="cadence"></span>
+          </footer>
         </section>
-        <p class="note">Network observations are not camera health checks. All timestamps are UTC.</p>
+        <p class="note">
+          PoE is the last reported switch-port status, not proof of camera health. All times UTC.
+        </p>
       </main>
     </div>
     <dialog id="detail" aria-labelledby="detail-title">
@@ -139,9 +147,13 @@
       </div>
       <h2 id="detail-title"></h2>
       <div id="detail-body"></div>
-      <button id="trace" class="primary">
-        <svg><use href="#i-history" /></svg>Open MAC history
-      </button>
+      <div class="actions">
+        <button id="test-http" class="primary">Test HTTP</button>
+        <button id="trace">
+          <svg><use href="#i-history" /></svg>Open MAC history
+        </button>
+      </div>
+      <p id="http-result" role="status" class="note"></p>
     </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
       <div class="dialog-head">
@@ -165,13 +177,13 @@
             Register approved recorders in Git and supply inventory-only API credentials. The tracker
             pulls their lists automatically. No camera logins are needed.
           </p>
-          <code>python -m netops.setup add-nvr --help</code
-          ><code>python -m netops.setup axis inventory/cameras.yml</code>
+          <code>python -m netops_inventory.setup add-nvr --help</code
+          ><code>python -m netops_inventory.setup axis inventory/cameras.yml</code>
         </li>
         <li>
           <strong>Bind credentials in AWX</strong>
           <p>Generate definitions only. Store secrets in AWX or your vault.</p>
-          <code>python -m netops.setup awx --registry inventory/cameras.yml</code>
+          <code>python -m netops_inventory.setup awx --registry inventory/cameras.yml</code>
         </li>
         <li>
           <strong>Verify Okta access</strong>

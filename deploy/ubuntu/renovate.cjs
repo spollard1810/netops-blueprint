@@ -1,7 +1,8 @@
+if (!process.env.RENOVATE_REPOSITORY) throw new Error('Set RENOVATE_REPOSITORY to owner/repo');
 module.exports = {
-  platform: 'gitea',
+  platform: process.env.RENOVATE_PLATFORM || 'github',
   endpoint: process.env.RENOVATE_ENDPOINT,
-  repositories: ['network/blueprint'],
+  repositories: [process.env.RENOVATE_REPOSITORY],
   onboarding: false,
   requireConfig: 'required',
   allowedCommands: [],

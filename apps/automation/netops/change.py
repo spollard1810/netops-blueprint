@@ -5,8 +5,9 @@ import re
 from dataclasses import asdict
 from hashlib import sha256
 
+from netops_inventory.model import load
+
 from . import backup, collectors
-from .model import load
 
 PORTS = {
     "ios": r"GigabitEthernet\d+/\d+/\d+",

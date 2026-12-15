@@ -7,7 +7,7 @@ from jinja2 import StrictUndefined
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 from jsonschema import Draft202012Validator, FormatChecker
 
-from .model import Device, identifier, load
+from netops_inventory.model import Device, identifier, load
 
 
 def render(root: Path, device: Device, recipe: Path) -> str:

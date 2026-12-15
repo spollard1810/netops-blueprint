@@ -9,10 +9,11 @@ from unittest.mock import patch
 import pyrage
 from jsonschema import ValidationError
 
-from netops import backup, change, collectors, diode, netbox, source
+from netops import backup, change, collectors, diode, netbox
 from netops.catalog import components, definition
-from netops.model import Facts, inventory, load
 from netops.snippets import render
+from netops_inventory import source
+from netops_inventory.model import Facts, inventory, load
 
 EX = Path("examples")
 DEV = inventory(EX / "inventory.yml")
@@ -45,8 +46,8 @@ def records():
 
 
 class InventoryTests(unittest.TestCase):
-    def test_all_eleven_hardware_and_renderers(self):
-        self.assertEqual(len(DEV), 11)
+    def test_all_poc_hardware_and_renderers(self):
+        self.assertEqual(len(DEV), 13)
         self.assertEqual({d.platform for d in DEV}, set(SWITCH) | {"panos", "ion"})
         for device, _facts, row in records():
             with self.subTest(device=device.name):
@@ -142,7 +143,7 @@ class InventoryTests(unittest.TestCase):
             self.assertTrue(all(c.args[0] == "GET" for c in calls.call_args_list))
             self.assertEqual(sum(c["path"] == "dcim/device-types" for c in changes), 7)
             self.assertEqual(sum(c["path"] == "dcim/interface-templates" for c in changes), 7)
-            self.assertEqual(sum(c["path"] == "dcim/devices" for c in changes), 11)
+            self.assertEqual(sum(c["path"] == "dcim/devices" for c in changes), len(DEV))
         with (
             patch.object(
                 netbox.NetBox,

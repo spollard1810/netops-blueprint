@@ -7,8 +7,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from netops import cameras, setup, tracker
-from netops.model import load
+from netops_inventory import cameras, setup
+from netops_inventory.model import load
+from netops_tracker import tracker
 
 REGISTRY = Path("examples/cameras.yml")
 
@@ -28,7 +29,7 @@ class Onboarding(unittest.TestCase):
     def test_pull_only_returns_inventory_fields(self):
         with (
             patch.dict(os.environ, AXIS_NVR_02_USER="reader", AXIS_NVR_02_PASSWORD="fixture"),
-            patch("netops.cameras.request") as request,
+            patch("netops_inventory.cameras.request") as request,
         ):
             request.return_value.content = b"<DeviceResponse><ListDevicesSuccess><Device><Id>c01</Id><Description>Dock</Description><Port>554</Port><Username>sample</Username><Serialnumber>SN01</Serialnumber><Address>198.51.100.1</Address></Device></ListDevicesSuccess></DeviceResponse>"
             self.assertEqual(
@@ -58,7 +59,7 @@ class Onboarding(unittest.TestCase):
         with TestClient(tracker.create_app()) as client:
             info = client.get("/api/setup")
             self.assertNotIn("never-return-this", info.text)
-            self.assertEqual(info.json()["devices"], 11)
+            self.assertEqual(info.json()["devices"], 13)
             nvrs = client.get("/api/recorders").json()["results"]
             self.assertEqual(
                 (nvrs[0]["name"], nvrs[0]["cameras"], nvrs[0]["status"]), ("nvr-01", 2, "Available")

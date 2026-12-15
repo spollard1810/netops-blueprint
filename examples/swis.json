@@ -64,5 +64,17 @@
     "IPAddress": "192.0.2.11",
     "Caption": "wan-02",
     "MachineType": "ION 3200"
+  },
+  {
+    "NodeID": 12,
+    "IPAddress": "192.0.2.12",
+    "Caption": "access-03",
+    "MachineType": "Catalyst 9300-24T"
+  },
+  {
+    "NodeID": 13,
+    "IPAddress": "192.0.2.13",
+    "Caption": "edge-04",
+    "MachineType": "Aruba 6100-24G-4SFP+"
   }
 ]

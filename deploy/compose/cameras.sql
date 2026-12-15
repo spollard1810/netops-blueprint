@@ -27,11 +27,12 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         checked = greatest(old.checked,excluded.checked),
         seen = greatest(old.seen,excluded.seen),
         location = CASE WHEN old.seen IS NULL OR excluded.seen > old.seen THEN excluded.location ELSE old.location END
-    WHERE (excluded.checked > old.checked AND (excluded.status IS DISTINCT FROM old.status
-           OR excluded.checked >= old.checked + interval '60 seconds'))
+    WHERE (excluded.checked > old.checked AND excluded.status IS DISTINCT FROM old.status)
            OR excluded.seen > old.seen OR (old.seen IS NULL AND excluded.seen IS NOT NULL);
 $$;
 REVOKE ALL ON FUNCTION netops.observe(jsonb,timestamptz) FROM PUBLIC;
+GRANT SELECT (ip,port,status) ON public.device_port_power TO tracker;
+GRANT SELECT (ip,last_discover) ON public.device TO tracker;
 GRANT USAGE ON SCHEMA netops TO tracker;
 GRANT SELECT ON netops.camera TO tracker;
 GRANT EXECUTE ON FUNCTION netops.observe(jsonb,timestamptz) TO tracker;

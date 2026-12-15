@@ -2,6 +2,20 @@ version = 1
 revision = 5
 requires-python = ">=3.12, <3.15"
 
+[manifest]
+members = [
+    "netops-blueprint",
+    "netops-inventory",
+    "netops-tracker",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "coverage", specifier = "==7.18.0" },
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "ruff", specifier = "==0.17.7" },
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -34,6 +48,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e2/0d/3c1e5d5124cc289da8b30dc8160e8c1209ab0b817d1636b3c0bd6cbb165c/ansible_core-2.20.12.tar.gz", hash = "sha256:49954cde5a65aea3066dbad29c579288644d9117c075a5d027790d963a820541", size = 3366131, upload-time = "2026-11-30T18:55:20.838Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/75/f5/e1e40c8aa49a5fe39bb5f73ed2ff8d301e4c88ddbdb5b423f99fcc5dc5cd/ansible_core-2.20.12-py3-none-any.whl", hash = "sha256:10689282a47d85ba5c304a4518e3afce645d318e2c5ef900253a5ad05cf07d58", size = 2422163, upload-time = "2026-11-30T18:55:18.862Z" },
+]
+
+[[package]]
+name = "ansible-runner"
+version = "2.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "pexpect" },
+    { name = "python-daemon" },
+    { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/68/4f/62222b42b52cc771db51ccc77ffac19cc5f0196ff61de7c93585845a819b/ansible_runner-2.4.3.tar.gz", hash = "sha256:5f3025529bb968fdc3b627457dd8d418dbf9d53bc73735d50e69c28544d53031", size = 154148, upload-time = "2026-03-16T18:42:14.861Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/89/fa7f81db6134caa455c9351373ee934b5fdeed212eb939d6c42d80d683d7/ansible_runner-2.4.3-py3-none-any.whl", hash = "sha256:cdac6daa151a50084ffda710e769db23fa975fc0507796191d7708831b286e37", size = 80257, upload-time = "2026-03-16T18:42:13.72Z" },
 ]
 
 [[package]]
@@ -625,6 +654,15 @@ wheels = [
 ]
 
 [[package]]
+name = "lockfile"
+version = "0.12.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/47/72cb04a58a35ec495f96984dddb48232b551aafb95bde614605b754fe6f7/lockfile-0.12.2.tar.gz", hash = "sha256:6aed02de03cba24efabcd600b30540140634fc06cfa603822d508d5361e9f799", size = 20874, upload-time = "2015-11-25T18:29:58.279Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c8/22/9460e311f340cb62d26a38c419b1381b8593b0bb6b5d1f056938b086d362/lockfile-0.12.2-py2.py3-none-any.whl", hash = "sha256:6c3cb24f344923d30b2785d5ad75182c8ea7ac1b6171b08657258ec7429d50fa", size = 13564, upload-time = "2015-11-25T18:29:51.462Z" },
+]
+
+[[package]]
 name = "markdown-it-py"
 version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -757,15 +795,13 @@ wheels = [
 
 [[package]]
 name = "netops-blueprint"
-version = "0.1.0"
-source = { editable = "." }
+version = "0.2.0"
+source = { editable = "apps/automation" }
 dependencies = [
-    { name = "defusedxml" },
     { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "netops-inventory", extra = ["postgres"] },
     { name = "pyrage" },
-    { name = "pyyaml" },
-    { name = "requests" },
 ]
 
 [package.optional-dependencies]
@@ -774,47 +810,66 @@ diode = [
 ]
 runner = [
     { name = "ansible-core", marker = "sys_platform != 'win32'" },
+    { name = "ansible-runner", marker = "sys_platform != 'win32'" },
 ]
 ssh = [
     { name = "netmiko" },
 ]
-tracker = [
-    { name = "fastapi" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pyjwt", extra = ["crypto"] },
-    { name = "uvicorn" },
+
+[package.metadata]
+requires-dist = [
+    { name = "ansible-core", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==2.20.12" },
+    { name = "ansible-runner", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==2.4.3" },
+    { name = "jinja2", specifier = "==3.1.6" },
+    { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "netboxlabs-diode-sdk", marker = "extra == 'diode'", specifier = "==1.14.3" },
+    { name = "netmiko", marker = "extra == 'ssh'", specifier = "==4.8.0" },
+    { name = "netops-inventory", extras = ["postgres"], editable = "packages/inventory" },
+    { name = "pyrage", specifier = "==1.4.0" },
+]
+provides-extras = ["ssh", "diode", "runner"]
+
+[[package]]
+name = "netops-inventory"
+version = "0.2.0"
+source = { editable = "packages/inventory" }
+dependencies = [
+    { name = "defusedxml" },
+    { name = "pyyaml" },
+    { name = "requests" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "coverage" },
-    { name = "httpx" },
-    { name = "ruff" },
+[package.optional-dependencies]
+postgres = [
+    { name = "psycopg", extra = ["binary"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "ansible-core", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = ">=2.19,<2.21" },
-    { name = "defusedxml", specifier = ">=0.7,<1" },
-    { name = "fastapi", marker = "extra == 'tracker'", specifier = ">=0.121,<1" },
-    { name = "jinja2", specifier = ">=3.1.6,<4" },
-    { name = "jsonschema", specifier = ">=4.23,<5" },
-    { name = "netboxlabs-diode-sdk", marker = "extra == 'diode'", specifier = ">=1.12,<2" },
-    { name = "netmiko", marker = "extra == 'ssh'", specifier = ">=4.6,<5" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'tracker'", specifier = ">=3.2,<4" },
-    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'tracker'", specifier = ">=2.12,<3" },
-    { name = "pyrage", specifier = ">=1.2,<2" },
-    { name = "pyyaml", specifier = ">=6.0.2,<7" },
-    { name = "requests", specifier = ">=2.32.4,<3" },
-    { name = "uvicorn", marker = "extra == 'tracker'", specifier = ">=0.35,<1" },
+    { name = "defusedxml", specifier = "==0.7.1" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = "==3.3.10" },
+    { name = "pyyaml", specifier = "==6.0.4" },
+    { name = "requests", specifier = "==2.34.2" },
 ]
-provides-extras = ["ssh", "diode", "tracker", "runner"]
+provides-extras = ["postgres"]
 
-[package.metadata.requires-dev]
-dev = [
-    { name = "coverage", specifier = ">=7,<8" },
-    { name = "httpx", specifier = ">=0.28,<1" },
-    { name = "ruff", specifier = ">=0.14,<1" },
+[[package]]
+name = "netops-tracker"
+version = "0.2.0"
+source = { editable = "apps/tracker" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "netops-inventory", extra = ["postgres"] },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = "==0.168.1" },
+    { name = "netops-inventory", extras = ["postgres"], editable = "packages/inventory" },
+    { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
+    { name = "uvicorn", specifier = "==0.57.0" },
 ]
 
 [[package]]
@@ -875,6 +930,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz", hash = "sha256:239b5f9b2a53006cd54f83cf8495ee742083708ead947882c8dd2786de79f39b", size = 1579549, upload-time = "2026-10-18T02:38:51.931Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/45/fa0e8d70cb25d2dae06bc238e580a84834f6ca53a4e2408cccc19a78db7b/paramiko-5.1.0-py3-none-any.whl", hash = "sha256:d9fe6d67a9d0bbf3eb85b051d26ab850b678c02d060f32915b944e5ca6d0d9e1", size = 211623, upload-time = "2026-10-18T02:38:49.903Z" },
+]
+
+[[package]]
+name = "pexpect"
+version = "4.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ptyprocess" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9e/c3/059298687310d527a58bb01f3b1965787ee3b40dce76752eda8b44e9a2c5/pexpect-4.9.0-py2.py3-none-any.whl", hash = "sha256:7236d1e080e4936be2dc3e326cec0af72acf9212a7e1d060210e70a47e253523", size = 63772, upload-time = "2023-11-25T06:56:14.81Z" },
 ]
 
 [[package]]
@@ -948,6 +1015,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a4/b4/938b3d93c3e6850efa86ff940cadd43dbc4af32a148225c7ddee9afb1e1f/psycopg_binary-3.3.10-cp314-cp314-musllinux_1_2_riscv64.whl", hash = "sha256:e12824c00b5ac691277ba49529ae7d5985e8a6a98a1b6cb383863fb83500d579", size = 3321132, upload-time = "2026-12-08T10:25:55.368Z" },
     { url = "https://files.pythonhosted.org/packages/bd/f5/9a11c6c35ca43fee5e75df7c949d70fe19e4a6ae38afc422b9a1b1340f0a/psycopg_binary-3.3.10-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:23ee851a9f325c58ea96732446eace1b4e86f26009d69894ce5304b1986d39b4", size = 3632510, upload-time = "2026-12-08T10:25:58.935Z" },
     { url = "https://files.pythonhosted.org/packages/d6/f1/8f885335595c1b876057dc68753a2050d563b37974da82cfd0507b483e28/psycopg_binary-3.3.10-cp314-cp314-win_amd64.whl", hash = "sha256:9440af15b23eda26c93a1f0021c8a4c0cb3f79e0163080ec2453bb4b9622958f", size = 3010762, upload-time = "2026-12-08T10:26:02.319Z" },
+]
+
+[[package]]
+name = "ptyprocess"
+version = "0.7.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/20/e5/16ff212c1e452235a90aeb09066144d0c5a6a8c0834397e03f5224495c4e/ptyprocess-0.7.0.tar.gz", hash = "sha256:5c5d0a3b48ceee0b48485e0c26037c0acd7d29765ca3fbb5cb3831d347423220", size = 70762, upload-time = "2020-12-28T15:15:30.155Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/a6/858897256d0deac81a172289110f31629fc4cee19b6f01283303e18c8db3/ptyprocess-0.7.0-py2.py3-none-any.whl", hash = "sha256:4b41f3967fce3af57cc7e94b888626c18bf37a083e3651ca8feeb66d492fef35", size = 13993, upload-time = "2020-12-28T15:15:28.35Z" },
 ]
 
 [[package]]
@@ -1130,6 +1206,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/1e/7d/ae3f0a63f41e4d2f6cb66a5b57197850f919f59e558159a4dd3a818f5082/pyserial-3.5.tar.gz", hash = "sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb", size = 159125, upload-time = "2020-11-23T03:59:15.045Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/bc/587a445451b253b285629263eb51c2d8e9bcea4fc97826266d186f96f558/pyserial-3.5-py2.py3-none-any.whl", hash = "sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0", size = 90585, upload-time = "2020-11-23T03:59:13.41Z" },
+]
+
+[[package]]
+name = "python-daemon"
+version = "3.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "lockfile" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/37/4f10e37bdabc058a32989da2daf29e57dc59dbc5395497f3d36d5f5e2694/python_daemon-3.1.2.tar.gz", hash = "sha256:f7b04335adc473de877f5117e26d5f1142f4c9f7cd765408f0877757be5afbf4", size = 71576, upload-time = "2024-12-03T08:41:07.843Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/3c/b88167e2d6785c0e781ee5d498b07472aeb9b6765da3b19e7cc9e0813841/python_daemon-3.1.2-py3-none-any.whl", hash = "sha256:b906833cef63502994ad48e2eab213259ed9bb18d54fa8774dcba2ff7864cec6", size = 30872, upload-time = "2024-12-03T08:41:03.322Z" },
 ]
 
 [[package]]

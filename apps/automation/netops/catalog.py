@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from .model import PLATFORMS, Device, Facts
+from netops_inventory.model import PLATFORMS, Device, Facts
 
 COMPONENTS = {
     "interfaces": ("interface-templates", ("type", "mgmt_only", "enabled", "poe_mode", "poe_type")),

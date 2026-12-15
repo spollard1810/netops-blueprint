@@ -53,5 +53,15 @@
     "model": "ION 3200",
     "serial": "LAB1010",
     "version": "6.4.1"
+  },
+  "access-03": {
+    "model": "C9300-24T",
+    "serial": "LAB1011",
+    "version": "17.12.4"
+  },
+  "edge-04": {
+    "model": "JL678A",
+    "serial": "LAB1012",
+    "version": "FL.10.13.1000"
   }
 }

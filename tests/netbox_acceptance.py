@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from netops import netbox, topology
 from netops.catalog import definition
-from netops.model import PLATFORMS, Device, Facts, inventory, load
+from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
 
 root = Path("/tmp/netops-acceptance")
 
@@ -68,7 +68,7 @@ def accept():
                 )
                 facts = Facts(device.model, f"LAB-AS{row['asn']}", row["version"].split()[1])
                 live.append((device, facts, hardware))
-            assert len(live) == 11
+            assert len(live) == len(devices)
             writes = netbox.sync(live, apply=True, expected=netbox.sync(live))
             assert writes and not netbox.sync(live)
             print("Live FRR converged:", len(live), "routers,", len(writes), "REST writes")

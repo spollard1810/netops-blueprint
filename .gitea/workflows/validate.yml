@@ -4,26 +4,10 @@ permissions: {contents: read}
 jobs:
   acceptance:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
         with: {version: '0.13.15'}
-      - run: uv sync --frozen --all-extras --python 3.12
-      - run: |
-          . .venv/bin/activate
-          ruff check netops tests lab automation
-          ruff format --check netops tests lab automation
-          python -m unittest discover -s tests
-          netops --inventory examples/inventory.yml validate examples/facts.json
-          netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > /tmp/links.yml
-          netops --inventory examples/inventory.yml diagram /tmp/links.yml examples/layout.yml > /tmp/topology.mmd
-          diff -u examples/topology.mmd /tmp/topology.mmd
-          ansible-playbook -i localhost, --syntax-check automation/run.yml
-          python -m netops.setup awx --registry examples/cameras.yml > /tmp/credential-types.json
-          python lab/routers.py generate
-          docker compose -f lab/generated/compose.json config -q
-      - run: |
-          cd deploy/compose
-          sh generate-env.sh
-          docker compose --profile '*' config -q
+      - run: sh automation/validate.sh

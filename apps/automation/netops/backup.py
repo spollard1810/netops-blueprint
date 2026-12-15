@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import pyrage
 
-from .model import Device
+from netops_inventory.model import Device
 
 
 def save(device: Device, config: bytes) -> str:

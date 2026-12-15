@@ -3,8 +3,9 @@
 import os
 import re
 
+from netops_inventory.source import endpoint, request
+
 from .catalog import components
-from .source import endpoint, request
 
 
 def slug(value):

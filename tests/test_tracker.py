@@ -6,8 +6,10 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from netops import cameras, netdisco, topology, tracker
-from netops.model import inventory, load
+from netops import topology
+from netops_inventory import cameras, netdisco
+from netops_inventory.model import inventory, load
+from netops_tracker import tracker
 
 EX = Path("examples")
 DEV = inventory(EX / "inventory.yml")
@@ -37,7 +39,7 @@ class Observations(unittest.TestCase):
     )
     def test_readiness_distinguishes_database_failure_from_demo(self):
         client = TestClient(tracker.create_app())
-        with patch("netops.netdisco.query", side_effect=tracker.Error("database offline")):
+        with patch("netops_inventory.netdisco.query", side_effect=tracker.Error("database offline")):
             self.assertEqual(client.get("/readyz").status_code, 503)
         with patch.dict(os.environ, {"TRACKER_DEMO": "1"}, clear=True):
             demo = TestClient(tracker.create_app())
@@ -46,7 +48,7 @@ class Observations(unittest.TestCase):
     def test_recorder_serial_pin_stops_wrong_recorder(self):
         with (
             patch.dict(os.environ, AXIS_NVR_01_USER="test", AXIS_NVR_01_PASSWORD="test"),
-            patch("netops.cameras.request") as call,
+            patch("netops_inventory.cameras.request") as call,
         ):
             call.return_value.json.return_value = {"data": {"propertyList": {"SerialNumber": "wrong"}}}
             with self.assertRaises(ValueError):
@@ -61,7 +63,9 @@ class Observations(unittest.TestCase):
         )
         sample = load(SAMPLE)
         sample["nodes"] = [dict(row, switch="192.0.2.5", active=False, seen=now), row]
-        with patch("netops.cameras.load", side_effect=lambda p: sample if p == SAMPLE else load(p)):
+        with patch(
+            "netops_inventory.cameras.load", side_effect=lambda p: sample if p == SAMPLE else load(p)
+        ):
             report = cameras.report(DEV, EX / "cameras.yml", SAMPLE)
             self.assertEqual(report[0]["issues"], ["unexpected switch port"])
             self.assertEqual(report[0]["last"]["device"], "leaf-02")
@@ -83,9 +87,9 @@ class Observations(unittest.TestCase):
             )
         ]
         with (
-            patch("netops.netdisco.query", return_value=rows) as query,
+            patch("netops_inventory.netdisco.query", return_value=rows) as query,
             patch(
-                "netops.cameras.read_nvr",
+                "netops_inventory.cameras.read_nvr",
                 side_effect=lambda name, _: load(SAMPLE)["recorders"][name] if name == "nvr-01" else [],
             ),
         ):

@@ -1,6 +1,7 @@
 import os
 import re
 from datetime import UTC, datetime
+from itertools import batched
 
 from .model import load
 
@@ -69,8 +70,7 @@ def sightings(keys, devices, sample=None, *, fleet=False):
                 grouped[key].append({**row, "mac": key})
     else:
         zone = os.getenv("NETDISCO_TIMEZONE", "UTC")
-        rows = query(
-            """SELECT requested.mac::text AS mac, observed.*
+        sql = """SELECT requested.mac::text AS mac, observed.*
             FROM unnest(%s::macaddr[]) AS requested(mac)
             CROSS JOIN LATERAL (
                 SELECT host(switch) AS switch, port, vlan, active, time_last AT TIME ZONE %s AS seen
@@ -78,11 +78,12 @@ def sightings(keys, devices, sample=None, *, fleet=False):
                 ORDER BY (%s AND active IS TRUE AND time_last AT TIME ZONE %s
                           BETWEEN %s::timestamptz - make_interval(secs => %s) AND %s) DESC NULLS LAST,
                          time_last DESC NULLS LAST, switch, port, vlan LIMIT %s
-            ) AS observed""",
-            (list(grouped), zone, list(switches), fleet, zone, now, max_age, now, limit),
-        )
-        for row in rows:
-            grouped[row["mac"]].append(row)
+            ) AS observed"""
+        allowed = list(switches)
+        for batch in batched(grouped, 500):
+            params = (list(batch), zone, allowed, fleet, zone, now, max_age, now, limit)
+            for row in query(sql, params):
+                grouped[row["mac"]].append(row)
     for rows in grouped.values():
         for row in rows:
             row["device"] = switches[row["switch"]]
@@ -99,6 +100,33 @@ def sightings(keys, devices, sample=None, *, fleet=False):
         )
         del rows[limit:]
     return grouped
+
+
+def port_power(rows, devices, sample=None):
+    """Netdisco polls the switch over SNMP. Power belongs to a port, never to a MAC."""
+    allowed = {d.address for d in devices}
+    ports = {
+        (r["last"]["switch"], r["last"]["port"])
+        for r in rows
+        if r["last"]
+        and r["last"]["switch"] in allowed
+        and "multiple active locations" not in r["issues"]
+    }
+    if not ports:
+        return {}
+    if sample is not None:
+        readings = sample.get("port_power", [])
+    else:
+        addresses, names = zip(*ports, strict=True)
+        readings = query(
+            """SELECT host(p.ip) AS switch, p.port, p.status,
+                      d.last_discover AT TIME ZONE %s AS discovery
+               FROM unnest(%s::inet[],%s::text[]) AS requested(ip,port)
+               JOIN device_port_power p USING (ip,port)
+               LEFT JOIN device d ON d.ip=p.ip""",
+            (os.getenv("NETDISCO_TIMEZONE", "UTC"), list(addresses), list(names)),
+        )
+    return {(p["switch"], p["port"]): p for p in readings if (p["switch"], p["port"]) in ports}
 
 
 def history(value, devices, sample=None):

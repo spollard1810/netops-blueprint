@@ -3,7 +3,7 @@
 import jwt
 from jwt.exceptions import PyJWKClientConnectionError
 
-from .source import endpoint
+from netops_inventory.source import endpoint
 
 
 class ReaderPolicy:

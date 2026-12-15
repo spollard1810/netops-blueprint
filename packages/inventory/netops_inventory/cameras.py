@@ -1,6 +1,7 @@
-"""Read recorder inventories only. Camera addresses are data, never connection targets."""
+"""Read recorder inventories only. This collector never connects to camera addresses."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from ipaddress import ip_address
 
@@ -80,13 +81,13 @@ def bindings(entries):
 
 
 def read_recorders(entries, snapshot=None, previous=None):
-    result = {}
-    for name, info in entries["recorders"].items():
+    def fetch(name):
+        info = entries["recorders"][name]
         try:
             items = snapshot["recorders"][name] if snapshot is not None else read_nvr(name, info)
             if items is None:
                 raise ValueError("inventory unavailable")
-            result[name] = {
+            return {
                 "items": items,
                 "checked": datetime.now(UTC).isoformat(),
                 "status": "Available",
@@ -100,12 +101,17 @@ def read_recorders(entries, snapshot=None, previous=None):
             ElementTree.ParseError,
         ):
             last = (previous or {}).get(name)
-            result[name] = (
+            return (
                 dict(last, status="Cached")
                 if last and last["checked"]
                 else {"items": [], "checked": None, "status": "Unavailable"}
             )
-    return result
+
+    names = entries["recorders"]
+    if snapshot is not None or len(names) < 2:
+        return {name: fetch(name) for name in names}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(zip(names, pool.map(fetch, names), strict=True))
 
 
 def inventory_rows(entries, nvrs, snapshot=None):

@@ -1,6 +1,6 @@
 import os
 
-from .source import endpoint
+from netops_inventory.source import endpoint
 
 
 def entities(records):

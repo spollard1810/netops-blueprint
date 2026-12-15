@@ -1,5 +1,11 @@
-*
-!netops/
+**
 !pyproject.toml
 !uv.lock
+!.python-version
+!apps/automation/pyproject.toml
+!apps/tracker/pyproject.toml
+!packages/inventory/pyproject.toml
+!apps/tracker/netops_tracker/**
+!packages/inventory/netops_inventory/**
 **/__pycache__/
+**/*.pyc

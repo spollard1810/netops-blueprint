@@ -7,8 +7,8 @@ from ipaddress import ip_address
 
 from defusedxml import ElementTree
 
-from .model import Device, Facts
-from .source import endpoint, request
+from netops_inventory.model import Device, Facts
+from netops_inventory.source import endpoint, request
 
 DRIVERS = {
     "ios": "cisco_ios",

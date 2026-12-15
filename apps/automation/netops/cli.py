@@ -7,9 +7,11 @@ from pathlib import Path
 
 import yaml
 
-from . import backup, cameras, change, collectors, diode, netbox, netdisco, source, topology
+from netops_inventory import cameras, netdisco, source
+from netops_inventory.model import Facts, inventory, load
+
+from . import backup, change, collectors, diode, netbox, topology
 from .catalog import components, definition
-from .model import Facts, inventory, load
 from .snippets import render
 
 

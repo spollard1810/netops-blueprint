@@ -1,4 +1,4 @@
-"""Eleven FRRouting control planes; no privileged containers or host forwarding."""
+"""Thirteen FRRouting control planes; no privileged containers or host forwarding."""
 
 import json
 import subprocess
@@ -7,7 +7,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent / "generated"
 IMAGE = "quay.io/frrouting/frr:10.4.1@sha256:97a281a1473cae1f762ceab87cbcc53a2e102053877421e8b4606422aae45442"
-NODES = range(1, 12)
+NODES = range(1, 14)
 
 
 def address(i):
@@ -15,7 +15,7 @@ def address(i):
 
 
 def peers(i):
-    return range(2, 12) if i == 1 else (1,)
+    return NODES[1:] if i == 1 else (1,)
 
 
 def generate():
@@ -134,7 +134,7 @@ def collect():
             subprocess.check_output([*prefix, "show bgp ipv4 unicast json"], timeout=10)
         )["routes"]
         if set(routes) != {f"203.0.113.{j}/32" for j in NODES}:
-            raise RuntimeError(f"{name}: expected 11 lab routes, got {len(routes)}")
+            raise RuntimeError(f"{name}: expected {len(NODES)} lab routes, got {len(routes)}")
         version = subprocess.check_output(
             [*prefix, "show version"], text=True, timeout=10
         ).splitlines()[0]
