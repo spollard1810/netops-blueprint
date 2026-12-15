@@ -44,7 +44,6 @@ services:
     <<: *runtime
     image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     command: [postgres, -c, shared_buffers=384MB, -c, max_connections=90, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=60s]
-    networks: [default, data]
     mem_limit: 2048m
     cpus: 1.50
     shm_size: 256m
@@ -114,7 +113,7 @@ services:
     <<: *runtime
     restart: 'no'
     image: netdisco/netdisco:2.122000-backend@sha256:1e1b36bd0be80e81a6d292a311305390e69d85b6e97f6f865ef2875ce98dd1fb
-    profiles: [netdisco, portal, tracker]
+    profiles: [netdisco]
     depends_on: *db
     entrypoint: ''
     user: postgres
@@ -123,11 +122,10 @@ services:
   nd-grants:
     image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     restart: 'no'
-    profiles: [netdisco, portal, tracker]
+    profiles: [netdisco]
     depends_on: {nd-init: {condition: service_completed_successfully}}
     environment: {PGPASSWORD: '${ND_DB:?}'}
-    volumes: [./cameras.sql:/migrations/cameras.sql:ro]
-    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker;', -f, /migrations/cameras.sql]
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker; GRANT SELECT (ip,port,status) ON device_port_power TO tracker; GRANT SELECT (ip,last_discover) ON device TO tracker;']
   nd-web:
     <<: *runtime
     image: netdisco/netdisco:2.122000-web@sha256:c33ae4e4af4d8c48db18c79adb54b3da3c5b328b3f9d23132290060498b5d8c5
@@ -147,24 +145,6 @@ services:
     volumes: [./netdisco:/home/netdisco/environments:ro]
     mem_limit: 1024m
     init: true
-  tracker:
-    <<: *runtime
-    build: {context: ../.., dockerfile: apps/tracker/Dockerfile}
-    profiles: [portal, tracker]
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    depends_on: {nd-grants: {condition: service_completed_successfully}}
-    volumes: ['${DATA_DIR:-../../examples}:/inventory:ro']
-    env_file: [{path: '${AXIS_ENV_FILE:-.env.axis}', required: false, format: raw}]
-    environment:
-      TRACKER_DATA: /inventory
-      TRACKER_DEMO: '0'
-      TRACKER_REFRESH_SECONDS: ${TRACKER_REFRESH_SECONDS:-5}
-      TRACKER_ISSUER: https://${SSO_HOST:-sso.example.invalid}/realms/netops
-      NETDISCO_DSN: postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco
-      CAMERA_DSN: postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco
-    networks: [data, frontend]
   keycloak:
     <<: *runtime
     profiles: [sso]
@@ -187,8 +167,6 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN:?}
       OKTA_SSO_URL: ${OKTA_SSO_URL:-https://okta.example.invalid/sso}
       OKTA_CERT: ${OKTA_CERT:-not-configured}
-      PORTAL_HOST: ${PORTAL_HOST:-tracker.example.invalid}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
       KC_CACHE: local
   health:
     <<: *runtime
@@ -199,37 +177,6 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    networks: [default, frontend]
     ports: ['127.0.0.1:8083:8080']
     volumes: [./gatus.yaml:/config/config.yaml:ro]
-  gateway:
-    <<: *runtime
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.14.3@sha256:68336da945bdaff799262c8d14fb1d1aa9354df5e02b87e0955addc040344618
-    profiles: [portal]
-    depends_on: [tracker]
-    networks: [frontend]
-    ports: ['127.0.0.1:4180:4180']
-    environment:
-      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
-      OAUTH2_PROXY_PROVIDER: oidc
-      OAUTH2_PROXY_OIDC_ISSUER_URL: https://${SSO_HOST:-sso.example.invalid}/realms/netops
-      OAUTH2_PROXY_CLIENT_ID: tracker
-      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
-      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?}
-      OAUTH2_PROXY_REDIRECT_URL: https://${PORTAL_HOST:-tracker.example.invalid}/oauth2/callback
-      OAUTH2_PROXY_COOKIE_SECURE: 'true'
-      OAUTH2_PROXY_REVERSE_PROXY: 'true'
-      OAUTH2_PROXY_EMAIL_DOMAINS: '*'
-      OAUTH2_PROXY_ALLOWED_GROUPS: /network-readers
-      OAUTH2_PROXY_UPSTREAMS: http://tracker:8000/
-      OAUTH2_PROXY_REQUEST_LOGGING: 'false'
-      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: 'true'
-      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
-      OAUTH2_PROXY_COOKIE_REFRESH: 2m
-      OAUTH2_PROXY_COOKIE_HTTPONLY: 'true'
-      OAUTH2_PROXY_COOKIE_SAMESITE: lax
-      OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: 'true'
-      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
-      OAUTH2_PROXY_API_ROUTES: '^/api/'
 volumes: {pg: {}, media: {}, git: {}, valkey: {}}
-networks: {frontend: {}, data: {internal: true}}

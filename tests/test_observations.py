@@ -4,12 +4,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-
 from netops import topology
 from netops_inventory import cameras, netdisco
 from netops_inventory.model import inventory, load
-from netops_tracker import tracker
 
 EX = Path("examples")
 DEV = inventory(EX / "inventory.yml")
@@ -17,33 +14,16 @@ SAMPLE = EX / "observations.yml"
 
 
 class Observations(unittest.TestCase):
-    @patch.dict(os.environ, {"TRACKER_DEMO": "1"}, clear=True)
     def test_lookup_and_camera_exceptions(self):
-        client = TestClient(tracker.create_app())
-        self.assertEqual(client.get("/api/mac/not-valid").status_code, 422)
-        result = client.get("/api/mac/0200.0000.0001")
-        self.assertEqual(result.headers["cache-control"], "no-store")
-        self.assertEqual([r["device"] for r in result.json()["results"]], ["leaf-01", "leaf-02"])
-        self.assertFalse(client.get("/api/mac/020000000003").json()["results"])
-        rows = client.get("/api/cameras").json()["results"]
+        self.assertEqual(
+            [r["device"] for r in netdisco.history("0200.0000.0001", DEV, SAMPLE)],
+            ["leaf-01", "leaf-02"],
+        )
+        rows = cameras.report(DEV, EX / "cameras.yml", SAMPLE)
         self.assertEqual(rows[0]["match"], "Reviewed")
         self.assertEqual(rows[2]["match"], "Netdisco IP")
-        self.assertEqual(rows[2]["last"]["port"], "Ethernet4")
+        self.assertEqual(rows[2]["last"]["port"], "Ethernet3")
         self.assertIn("no recent MAC observation", rows[1]["issues"])
-
-    @patch.dict(
-        os.environ,
-        TRACKER_DEMO="0",
-        TRACKER_DATA="examples",
-        TRACKER_ISSUER="https://sso.example.org/realms/netops",
-    )
-    def test_readiness_distinguishes_database_failure_from_demo(self):
-        client = TestClient(tracker.create_app())
-        with patch("netops_inventory.netdisco.query", side_effect=tracker.Error("database offline")):
-            self.assertEqual(client.get("/readyz").status_code, 503)
-        with patch.dict(os.environ, {"TRACKER_DEMO": "1"}, clear=True):
-            demo = TestClient(tracker.create_app())
-            self.assertEqual(demo.get("/readyz").json(), {"status": "demo"})
 
     def test_recorder_serial_pin_stops_wrong_recorder(self):
         with (
@@ -87,7 +67,7 @@ class Observations(unittest.TestCase):
             )
         ]
         with (
-            patch("netops_inventory.netdisco.query", return_value=rows) as query,
+            patch("netops_inventory.netdisco.query", side_effect=[rows, []]) as query,
             patch(
                 "netops_inventory.cameras.read_nvr",
                 side_effect=lambda name, _: load(SAMPLE)["recorders"][name] if name == "nvr-01" else [],
@@ -97,7 +77,7 @@ class Observations(unittest.TestCase):
         self.assertIsNone(report[0]["last"])
         self.assertTrue(report[1]["last"]["stale"])
         self.assertIn("no recent MAC observation", report[1]["issues"])
-        self.assertEqual(query.call_count, 1)
+        self.assertEqual(query.call_count, 2)
 
     def test_deterministic_diagram_and_override(self):
         links = netdisco.neighbors(DEV, SAMPLE)

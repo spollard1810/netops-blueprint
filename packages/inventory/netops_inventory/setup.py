@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 import yaml
 from defusedxml import ElementTree
 
-from .model import identifier, label, load
+from . import registry as targets
+from .model import identifier, inventory, label
 
 # First tuple: plain fields. Second: password fields. AWX supplies the encrypted store.
 BINDINGS = {
@@ -26,18 +27,13 @@ BINDINGS = {
     "NetBox": (("NETBOX_URL",), ("NETBOX_TOKEN",)),
     "Diode": (("DIODE_URL", "DIODE_CLIENT_ID"), ("DIODE_CLIENT_SECRET",)),
     "Netdisco": ((), ("NETDISCO_DSN",)),
+    "Camera updater": ((), ("UPDATER_DSN",)),
     "Archive": (("BACKUP_REMOTE", "AGE_RECIPIENTS"), ()),
 }
 
 
 def recorder_keys(path):
-    result = {}
-    for name in load(path)["recorders"]:
-        prefix = "AXIS_" + identifier(name).upper().replace("-", "_")
-        if prefix in result.values():
-            raise ValueError("recorder names collide after environment normalization")
-        result[name] = prefix
-    return result
+    return {name: targets.prefix(name) for name in targets.read(path)["recorders"]}
 
 
 def credential_types(registry=None):
@@ -125,9 +121,8 @@ def host(value):
     return value
 
 
-def okta(metadata, sso, portal):
-    if host(sso) == host(portal):
-        raise ValueError("use distinct SSO and tracker names")
+def okta(metadata, sso):
+    host(sso)
     root = ElementTree.parse(metadata).getroot()
     providers = root.findall(".//{*}IDPSSODescriptor")
     if len(providers) != 1:
@@ -170,24 +165,20 @@ def okta(metadata, sso, portal):
     if check.returncode:
         raise ValueError("invalid or expired signing certificate")
     print("IdP:", parsed.hostname, check.stdout.splitlines()[0])
-    return {"SSO_HOST": sso, "PORTAL_HOST": portal, "OKTA_SSO_URL": url, "OKTA_CERT": cert}
+    return {"SSO_HOST": sso, "OKTA_SSO_URL": url, "OKTA_CERT": cert}
 
 
-def enroll(path, name, address, serial):
-    entries = load(path) if path.exists() else {"recorders": {}, "cameras": {}}
-    name = identifier(name)
-    address = str(ip_address(address))
-    serial = label(serial) if serial else None
-    for key, recorder in entries["recorders"].items():
-        if (
-            key.replace("-", "_") == name.replace("-", "_")
-            or recorder["address"] == address
-            or (serial and recorder.get("serial") == serial)
-        ):
-            raise ValueError("recorder name, address or serial already registered")
-    entries["recorders"][name] = {"address": address}
+def enroll(path, name, address, serial, netbox_id=None):
+    entries = targets.read(path) if path.exists() else {"recorders": {}, "cameras": {}}
+    if identifier(name) in entries["recorders"]:
+        raise ValueError("recorder already registered")
+    entry = {"address": str(ip_address(address))}
     if serial:
-        entries["recorders"][name]["serial"] = serial
+        entry["serial"] = label(serial)
+    if netbox_id is not None:
+        entry["netbox_id"] = netbox_id
+    entries["recorders"][name] = entry
+    targets.validate(entries)
     return entries
 
 
@@ -204,6 +195,10 @@ def main():
     nvr.add_argument("registry", type=Path)
     nvr.add_argument("name")
     nvr.add_argument("address")
+    nvr.add_argument("--netbox-id", type=int, help="existing NetBox device ID")
+    check = commands.add_parser("check-nvrs", help="validate the Git registry offline")
+    check.add_argument("registry", type=Path, nargs="?", default=Path("inventory/cameras.yml"))
+    check.add_argument("--devices", type=Path, help="reject collisions with managed switch IPs")
     nvr.add_argument(
         "serial", nargs="?", help="optional serial pin; requires Basic Device Information access"
     )
@@ -216,13 +211,21 @@ def main():
         else:
             command.add_argument("metadata", type=Path)
             command.add_argument("--sso", required=True)
-            command.add_argument("--portal", required=True)
     args = parser.parse_args()
     try:
+        if args.cmd == "check-nvrs":
+            entries = targets.read(args.registry, inventory(args.devices) if args.devices else ())
+            recorders = entries["recorders"]
+            linked = sum("netbox_id" in item for item in recorders.values())
+            print(
+                f"Valid registry: {len(recorders)} recorders, {linked} NetBox references, {len(entries.get('cameras', {}))} annotations"
+            )
+            return 0
         if args.cmd == "add-nvr":
             print(
                 yaml.safe_dump(
-                    enroll(args.registry, args.name, args.address, args.serial), sort_keys=False
+                    enroll(args.registry, args.name, args.address, args.serial, args.netbox_id),
+                    sort_keys=False,
                 ),
                 end="",
             )
@@ -232,12 +235,13 @@ def main():
             return 0
         if args.output.exists() and not args.replace:
             raise ValueError("output exists; use --replace only to rotate this integration")
-        values = (
-            axis(args.registry) if args.cmd == "axis" else okta(args.metadata, args.sso, args.portal)
-        )
+        values = axis(args.registry) if args.cmd == "axis" else okta(args.metadata, args.sso)
         write_private(args.output, values, args.replace)
         print("Saved", args.output, "— no service restarted.")
         return 0
+    except yaml.YAMLError:
+        print("Invalid YAML; check the registry syntax.", file=sys.stderr)
+        return 1
     except (ValueError, OSError, KeyError, ElementTree.ParseError, EOFError) as exc:
         print(
             str(exc)

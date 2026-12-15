@@ -5,11 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-
-from netops_inventory import cameras, setup
+from netops_inventory import cameras, registry, setup
 from netops_inventory.model import load
-from netops_tracker import tracker
 
 REGISTRY = Path("examples/cameras.yml")
 
@@ -52,30 +49,8 @@ class Onboarding(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cameras.pull(REGISTRY, "nvr-02")
 
-    @patch.dict(
-        os.environ, {"TRACKER_DEMO": "1", "AXIS_NVR_01_PASSWORD": "never-return-this"}, clear=True
-    )
-    def test_filter_sort_and_setup(self):
-        with TestClient(tracker.create_app()) as client:
-            info = client.get("/api/setup")
-            self.assertNotIn("never-return-this", info.text)
-            self.assertEqual(info.json()["devices"], 13)
-            nvrs = client.get("/api/recorders").json()["results"]
-            self.assertEqual(
-                (nvrs[0]["name"], nvrs[0]["cameras"], nvrs[0]["status"]), ("nvr-01", 2, "Available")
-            )
-            for query in ("NVR-01.cam-02", "0200.0000.0002"):
-                rows = client.get("/api/cameras", params={"q": query}).json()["results"]
-                self.assertEqual([row["name"] for row in rows], ["nvr-01.cam-02"])
-            rows = client.get("/api/cameras?sort=seen").json()["results"]
-            self.assertEqual(rows[0]["last"]["device"], "leaf-01")
-            self.assertEqual(
-                client.get("/api/cameras?q=nvr-02.").json()["results"][0]["name"], "nvr-02.East lobby"
-            )
-            self.assertEqual(nvrs[2]["cameras"], 2)
-            self.assertIsNone(client.get("/api/cameras?q=nvr-03.").json()["results"][0]["mac"])
-            self.assertEqual(client.get("/api/cameras?sort=invalid").status_code, 422)
-            self.assertEqual(client.get("/api/cameras?q=missing").json()["results"], [])
+    @patch.dict(os.environ, {"AXIS_NVR_01_PASSWORD": "never-return-this"}, clear=True)
+    def test_credential_definitions_exclude_values(self):
         types = setup.credential_types(REGISTRY)
         self.assertNotIn("never-return-this", json.dumps(types))
         for item in types:
@@ -100,13 +75,13 @@ class Onboarding(unittest.TestCase):
             path = Path(tmp) / "metadata.xml"
             path.write_text("<EntityDescriptor><IDPSSODescriptor/></EntityDescriptor>")
             with self.assertRaisesRegex(ValueError, "signing certificate"):
-                setup.okta(path, "sso.example.org", "tracker.example.org")
+                setup.okta(path, "sso.example.org")
 
     def test_duplicate_recorder_binding(self):
         entries = load(REGISTRY)
         entries["cameras"]["cam-02"]["external_id"] = "c01"
         with self.assertRaises(ValueError):
-            cameras.bindings(entries)
+            registry.bindings(entries)
 
     def test_inventory_does_not_require_a_camera_allowlist(self):
         entries = {"recorders": {"west": {"address": "198.51.100.10"}}}

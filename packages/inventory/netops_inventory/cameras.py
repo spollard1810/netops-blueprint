@@ -10,7 +10,8 @@ from requests import RequestException
 from requests.auth import HTTPDigestAuth
 
 from .model import identifier, label, load
-from .netdisco import mac, resolve_addresses, sightings
+from .netdisco import mac, port_power, resolve_addresses, sightings
+from .registry import bindings, prefix, read
 from .source import request
 
 
@@ -41,8 +42,8 @@ def _inventory(xml, name):
 def read_nvr(name, recorder):
     address = ip_address(recorder["address"])
     origin = "https://" + (str(address) if address.version == 4 else f"[{address}]") + "/axis-cgi/"
-    prefix = "AXIS_" + identifier(name).upper().replace("-", "_")
-    auth = HTTPDigestAuth(os.environ[prefix + "_USER"], os.environ[prefix + "_PASSWORD"])
+    key = prefix(name)
+    auth = HTTPDigestAuth(os.environ[key + "_USER"], os.environ[key + "_PASSWORD"])
     # Some operators are granted the inventory endpoint only. Never fall back after a failed pin.
     if recorder.get("serial"):
         props = request(
@@ -64,20 +65,7 @@ def read_nvr(name, recorder):
 
 
 def pull(registry, name):
-    return read_nvr(name, load(registry)["recorders"][identifier(name)])
-
-
-def bindings(entries):
-    """Optional Git-reviewed network annotations, keyed by recorder and immutable API ID."""
-    result = {}
-    for key, c in entries.get("cameras", {}).items():
-        identity = (identifier(c["recorder"]), label(c.get("external_id", key)))
-        if identity[0] not in entries["recorders"] or identity in result:
-            raise ValueError("unknown or duplicate recorder binding")
-        if c.get("mac"):
-            mac(c["mac"])
-        result[identity] = c
-    return result
+    return read_nvr(name, read(registry)["recorders"][identifier(name)])
 
 
 def read_recorders(entries, snapshot=None, previous=None):
@@ -190,11 +178,33 @@ def correlate(devices, rows, snapshot=None):
     return result
 
 
-def report(devices, registry, sample=None):
-    entries = load(registry)
-    snapshot = load(sample) if sample else None
-    nvrs = read_recorders(entries, snapshot)
-    rows = correlate(devices, inventory_rows(entries, nvrs, snapshot), snapshot)
+def sources(entries, snapshot=None):
+    if snapshot is None and "UPDATER_DSN" in os.environ:
+        from . import updater
+
+        if not os.environ["UPDATER_DSN"]:
+            raise ValueError("empty updater connection")
+        return updater.read(entries["recorders"])
+    return read_recorders(entries, snapshot)
+
+
+def observations(devices, entries, snapshot=None):
+    nvrs = sources(entries, snapshot)
     if any(source["status"] != "Available" for source in nvrs.values()):
-        raise RuntimeError("incomplete NVR inventory; check recorder API access")
+        raise RuntimeError("incomplete or expired NVR inventory")
+    rows = correlate(devices, inventory_rows(entries, nvrs, snapshot), snapshot)
+    readings = port_power(rows, devices, snapshot)
+    for row in rows:
+        last = row["last"]
+        if last and "multiple active locations" not in row["issues"]:
+            reading = readings.get((last["switch"], last["port"]))
+            if reading:
+                row["poe"] = {
+                    "status": reading["status"],
+                    "discovery": str(reading["discovery"]) if reading["discovery"] else None,
+                }
     return rows
+
+
+def report(devices, registry, sample=None):
+    return observations(devices, read(registry, devices), load(sample) if sample else None)

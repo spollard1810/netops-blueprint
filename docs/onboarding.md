@@ -1,93 +1,77 @@
-# Operator onboarding
+# Camera operations in NetBox
 
-## 1. Preview without credentials
+**Start with configuration, not a new application.** Keep your existing PostgreSQL updater, Netdisco, AWX, NetBox and Okta. No custom dashboard, NetBox plugin, NetBox SQL access, media service or new Kubernetes workload. Use the existing import job if it can consume the fields below. The Python jobs are optional reference adapters, not a required second writer.
 
-Use the [offline demo](../README.md#run-locally-no-device-access) on loopback. **Recorders** shows approved NVRs, including empty ones. Select an NVR to filter **Cameras** by its `name.` prefix. Search by camera, IP, MAC, switch, port or VLAN; filter by recent sightings, unmatched inventory and network exceptions. Sort by name, newest sighting or MAC. Select a camera for its details drawer, then **Open MAC history**. Back to cameras retains the filter; Cameras clears it. **Setup guide** reports counts, not credentials. Do not put production data in `examples/`.
+## Operator workflow
 
-## 2. Approve targets and connect accounts
+1. In **Devices → Devices**, filter by the approved Camera role. Choose columns for Name, Site, Recorder, Reported IP, Observed MAC, Last switch, Last port, Last VLAN, Port PoE, Last seen and Network observations. Save the filter as `Cameras`, slug `cameras`, and share it with the team. Bookmark `/dcim/devices/?filter=cameras`. Column preferences can be personal; use a shared table configuration where the deployed version supports it. A shared filter is not an access control.
+2. Search `west.Dock`, or use the field filters for recorder, MAC, IP or switch. The recorder is a native object reference. These values are last published observations, not authoritative cabling, IPAM allocations, evidence of camera health or live PoE. If investigating now, use Netdisco MAC history. Make a **Custom Link** on Devices with text `{% if object.cf.cam_mac %}MAC history{% endif %}` and URL `https://netdisco.example.org/search?q={{ object.cf.cam_mac | urlencode }}`. Replace the host and confirm the search route in your deployed version. Link only to authenticated read pages, never a job launch URL. Use native NetBox object permissions for site/tenant isolation; review which existing users can see Device fields.
+3. When explicitly authorized, open the existing AWX diagnostic template with a reviewed annotation key. No video, login, credentials, redirects, port controls or automated endpoint checks. HTTP 401/403 means a web server responded, not that the camera works. A timeout is inconclusive. Use the site runbook for escalation.
 
-Install the [Ubuntu prerequisites](ubuntu.md) and Python environment in README. Work from the repo root. Keep the private registry under review in Git, never edit the running deployment clone. Use `inventory/devices.yml` for the AWX inventory and `inventory/cameras.yml` for recorders. This command emits a proposal, not an in-place update. Never redirect into its own input file.
+## Recorder targets in Git
 
-```bash
-mkdir -p artifacts
-python -m netops_inventory.setup add-nvr inventory/cameras.yml west 198.51.100.10 > artifacts/candidate.yml
+Edit **`inventory/cameras.yml`** on a private branch. The shipped mapping is empty; there are no implicit targets. One row enrolls an NVR, not an individual camera. Replace the documentation values with approved IDs from the existing NetBox instance:
+
+```yaml
+recorders:
+  west: {address: 198.51.100.10, netbox_id: 412, camera_role_id: 15, camera_type_id: 27}
+  east: {address: 198.51.100.11, netbox_id: 413, camera_role_id: 15, camera_type_id: 27}
+cameras: {}
 ```
 
-Review the proposal, verify the canonical NVR management IP and TLS certificate independently, and merge it into `inventory/cameras.yml`. For multiple NVRs repeat against the updated file. On the host provision `/etc/netops` (0700, owned by the deployment account). On first boot generate Compose secrets once per [Ubuntu](ubuntu.md), escrow them, move the file to `/etc/netops/compose.env` (0600). Do not regenerate for an existing DB.
+`west` is the exact NVR device name and the namespace for `west.Dock`. The optional recorder `serial` pin requires matching source data (and Basic Device Information permission for direct AXIS). `netbox_id` is the recorder's DCIM ID. For native publication use an existing dedicated camera role and approved inventory-only device type with no invented templates. New cameras inherit the recorder's site. If your recorders span sites, tenants or address spaces or need multiple camera types, adapt the existing asset mapping before enabling writes, not after. The example does not guess remote sites or models. Never commit camera exports, secrets or activity logs.
+
+From the installed workspace, validate locally before review:
 
 ```bash
-python -m netops_inventory.setup axis inventory/cameras.yml
-python -m netops_inventory.setup awx --registry inventory/cameras.yml > artifacts/credential-types.json
+python -m netops_inventory.setup check-nvrs
+python -m netops_inventory.setup check-nvrs --devices inventory/devices.yml
 ```
 
-The first command prompts on the terminal with hidden confirmation for each recorder, writing `/etc/netops/axis.env` with mode 0600 on Linux. Prefer vault injection with the same names. Compose consumes the file in raw mode. `--replace` rotates the entire file, not a single password; re-enter all records and recreate the tracker. The second command emits **definitions only**. In AWX → Credential Types → Add, use the name and paste each object's `inputs` and `injectors` separately as JSON. Then create Credentials of those types under the correct organization, preferably backed by your existing secret manager. Bind only the required types to each job template:
+The second command needs the private device list and checks address conflicts. Both Git hosts run offline checks. `python -m netops_inventory.setup add-nvr inventory/cameras.yml west 198.51.100.10 --netbox-id 412` prints an alternative candidate, not an in-place update; add the role/type IDs before publication. Require owner review on the whole inventory directory. Verify the reviewed SHA through AWX `nvr_check`; the read-only REST check compares IDs, exact names, active status, primary IPs and optional serials. No automatic enrollment, polling enablement, sync or data deletion is triggered by a Git merge. See [promotion](migration.md#promote-the-git-registry).
 
-| Job | Credential bindings |
-|---|---|
-| SolarWinds | SolarWinds read-only |
-| Facts / sync / Diode | Switch, PAN-OS or ION; add NetBox for sync and Diode jobs; Diode client for the latter |
-| MAC / neighbor proposal | Netdisco read-only DSN |
-| Camera report / NVR pull | report: Netdisco + all registered AXIS readers; pull: selected AXIS reader only |
-| Backup / description apply | selected device credential + Archive and an independently supplied SSH deploy identity with verified archive host key |
-| Cables | NetBox scoped DCIM permissions |
+## Existing job first
 
-A credential definition is not a permission grant. Restrict use of each privileged template, require human approval, and bind the same reviewed SCM revision. Never paste a token into a survey, a snippet, a ticket or this dashboard.
+- Reuse your company's ownership model and **one** writer. Map the existing updater's [PostgreSQL view](migration.md#existing-postgresql-updater) plus Netdisco IP bindings, sightings and switch power data to existing NetBox fields. Use NetBox REST, the supported [Ansible collection](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/) or your established Diode path if it supports the mapping. No per-camera process. Keep samples and history in PostgreSQL/Netdisco. A stock NetBox install does not synchronize arbitrary external SQL by itself.
+- If all devices already exist, establish ownership by manually reconciling the camera's NVR reference and immutable external ID first. Match by those two fields, not display name or an IP address. Never silently adopt an unowned record. Review duplicates across NVRs or camera replacements separately. Remove an NVR from Git to stop future publication, not to delete assets.
+- Use native [custom fields and links](https://github.com/netbox-community/netbox/blob/main/docs/features/customization.md) and [saved filters](https://github.com/netbox-community/netbox/blob/main/docs/models/extras/savedfilter.md). Configure them once in the UI if your existing workflow already writes them. No separate dashboard user, OAuth client or database. Test Okta login and both authorized and denied site scopes before sharing the filter.
 
-**Recorder inventory only requires NVR API access.** Request a read-only inventory account from the camera team for each approved recorder. With no serial pin, the only NVR request is HTTPS Digest `GET /axis-cgi/externalipdeviceinfo/list.cgi?schemaversion=2` ([AXIS external IP device listing](https://developer.axis.com/vapix/network-video/external-ip-device-information/)). If an additional serial argument is explicitly supplied, the identity check also needs read access to Basic Device Information. Do not request device management or media rights. Confirm the actual recorder API with its owner; this connector is for compatible AXIS OS NVRs, not Camera Station servers.
+## Optional reference jobs for missing capabilities
 
-The tracker pulls automatically. For a manual single-recorder check use AWX `nvr_pull` with `recorder=west` or `netops --inventory inventory/devices.yml nvr-pull inventory/cameras.yml west`. The camera name comes from the NVR description, falling back to external ID. No per-camera configuration is required for location. A single recent active Netdisco IP-to-MAC binding is used when available. Multiple matches, stale records, unsupported addresses and conflicting assignments are not guesses: they show as **Unmapped**. For shared address space or an independently confirmed mapping, use optional Git-reviewed annotations keyed by recorder and external ID:
+Use `automation/run.yml` on a protected project SHA with `operation` fixed on the job template. Store credentials only in AWX or your vault. Generate definitions, not values, via `python -m netops_inventory.setup awx --registry inventory/cameras.yml`. Use the [EE build](operations.md#awx-execution-environment) and existing job approvals. For the commands below, use the private inventory as `n() { netops --inventory inventory/devices.yml "$@"; }`.
+
+| AWX operation | CLI after `n` | Required credentials |
+|---|---|---|
+| `nvr_check` | `nvr-check inventory/cameras.yml` | NetBox DCIM read |
+| `camera_fields` | `camera-fields` | NetBox custom-field read, separate create permission for approved bootstrap only |
+| `cameras` | `cameras inventory/cameras.yml` | Netdisco plus updater reader or all required AXIS readers |
+| `camera_sync` | `camera-sync inventory/cameras.yml west` | NetBox DCIM read, Netdisco, updater or selected AXIS reader; separate scoped add/change on approved apply |
+| `camera_http` | `camera-http inventory/cameras.yml west-dock` | updater reader or selected AXIS reader, approved HTTP egress; no camera credentials |
+| `nvr_pull` | `nvr-pull inventory/cameras.yml west` | direct AXIS only, inventory API credential for this recorder |
+
+Run `camera-fields` only if adopting the reference schema. Review the definitions with the NetBox administrator; they are attached to **all** Devices, displayed when set. Install with `--approve SHA256` on the exact reviewed plan, or use native UI provisioning. Then run `camera-sync` for one recorder, review the plan and rerun with `--approve SHA256` (AWX `approval`). A changed plan requires a fresh review. Do not feed a job's own output back as approval. Schedule read checks only until your existing change-control workflow explicitly authorizes publication. Never grant schema privileges to the recurring job. Restrict job logs to authorized operators.
+
+The reference creates inventory-status Devices and writes display names and `cam_*` custom fields only. It uses up to 50 objects per bulk REST request. No deletions, cable inference, native IPAM assignment or rewrites of existing site, role, type or unrelated fields. Missing camera IDs are reported, not retired. Previous location is retained for missing, ambiguous or older sightings. A changed serial blocks the plan. A quiet port's timestamp refresh is throttled to once daily on new sightings; use the MAC history link for precise current times. Stop concurrent writers. Each batch is separate; after partial failure inspect the NetBox change log, correct the cause and replan. A Git revert stops future scope changes but does not undo applied DCIM data.
+
+### Source and diagnostic boundaries
+
+Prefer the existing `UPDATER_DSN` read-only view. Do not attach AXIS credentials in that mode. If no such inventory exists, direct reads use `AXIS_WEST_USER` and `AXIS_WEST_PASSWORD` for `west` and HTTPS Digest `GET /axis-cgi/externalipdeviceinfo/list.cgi?schemaversion=2` on compatible [AXIS OS recorders](https://developer.axis.com/vapix/network-video/external-ip-device-information/). Confirm compatibility with the camera team. Netdisco supplies the IP-to-MAC association and last switch/port/VLAN; multiple active bindings stay unmapped. No direct SNMP or camera access is needed for the inventory job.
+
+Optional exception inside the Git file (replaces `cameras: {}`):
 
 ```yaml
 cameras:
   west-dock:
     recorder: west
     external_id: 'dock-01'
-    serial: 'LAB-CAM-1'  # optional: do not reuse this mapping if the camera is replaced
+    serial: 'LAB-CAM-1'
     mac: '02:00:00:00:00:01'
     expected: [leaf-01, Ethernet1]
-    http_check_ip: '10.20.30.15'  # optional; omit unless approved by the camera team
+    http_check_ip: '10.20.30.15'
 ```
 
-Display name for description `Dock`: `west.Dock`. The NVR list drives visibility. Git annotations alone never create cameras. A changed NVR list appears on the next successful pull; changes to registered NVRs or annotations require a tracker restart. Put **only** a reviewed `inventory.yml` (copy of devices.yml) and `cameras.yml` under `/etc/netops/inventory`. Set in `/etc/netops/compose.env`:
+MAC, expected port, serial and HTTP IP are optional. HTTP requires an exact approved IP, a fresh inventory match and any configured serial pin. Restrict AWX launch permissions and survey choices; disable concurrent launches. One unauthenticated `HEAD /` to port 80 per launch with a three-second socket timeout. Do not accept arbitrary addresses or URLs. Keep direct egress disabled unless authorized.
 
-```ini
-DATA_DIR=/etc/netops/inventory
-AXIS_ENV_FILE=/etc/netops/axis.env
-COMPOSE_PROFILES=git,netbox,netdisco,tracker,health
-```
+## Recovery
 
-Run `docker compose --env-file /etc/netops/compose.env -f deploy/compose/compose.yaml up -d --build`. The tracker is not published. Gatus is optional, on localhost:8083 only. For partial stacks disable its profile or adjust checks. The `nd-grants` migration creates the separate `netops` schema, not columns on Netdisco tables. Existing external deployments can separate `CAMERA_DSN` (execute on `netops.observe` and select camera rows) and `NETDISCO_DSN` (read only). Use verified TLS off-host and provision the tracker role and migration on the destination. Without `CAMERA_DSN`, the tracker publishes nonpersistent snapshots.
-
-## 3. Switch to Okta
-
-Do not start Keycloak with dummy metadata: initial import runs once. Get trusted Okta metadata from your IdP team and follow [identity](identity.md) for ACS, audience, group mapping and Caddy. Configure the actual HTTPS names; compare the printed certificate fingerprint with a trusted independent source before starting services. The converter rejects expired or ambiguous certificates, not a substitute for verifying metadata provenance.
-
-```bash
-python -m netops_inventory.setup okta /secure/okta-metadata.xml --sso sso.example.org --portal tracker.example.org
-stack() { docker compose --env-file /etc/netops/compose.env --env-file /etc/netops/okta.env -f deploy/compose/compose.yaml "$@"; }
-stack --profile sso up -d keycloak
-```
-
-Enable only the SSO Caddy route initially. Verify the realm, actual issuer, DNS and trusted CA from the container network. Keep `netops` client RS256 signing, group claim in the ID token, short token lifetime and restricted Okta assignment. Disable local interactive logins for the brokered realm per company policy; the imported realm does not force IdP-only login by itself. Do not grant `/network-readers` to local accounts. Set `COMPOSE_PROFILES=git,netbox,netdisco,tracker,health,sso,portal` and run `stack up -d --build`. Test the portal through a restricted staging route before publishing to users. Never expose port 8000. Caddy and oauth2-proxy protect the browser session; the application independently requires Keycloak's signed tracker ID token and exact reader group. `TRACKER_ISSUER` is required outside Compose.
-
-**Access sign-off** (record timestamp, build digest, expected vs actual status, no cookies or tokens):
-
-1. `python -m unittest discover -s tests -p test_identity.py` checks signed identities against local test keys, not your live IdP. Confirm no tracker host port in `stack ps`. `GET /readyz` is an internal health signal only, never an access test.
-2. In a fresh private browser: portal → Okta MFA, no data before sign-in. Signed-out `/api/recorders`, `/api/cameras` and `/api/mac/020000000001` must return 401, not HTML data or a successful redirect with inventory. A user without the reader assignment must be denied. An assigned reader should see only approved devices and cameras. Verify logout and membership removal after session invalidation. Proxy sign-out alone does not terminate the corporate SSO session.
-3. Verify expired or removed assignments cannot load new records after your configured token/session lifetime. If any check fails, remove the portal route, `stack stop gateway`, revoke sessions, return to the previous reviewed config and retest. Never fall back to unauthenticated live mode. Document native app RBAC separately; tracker access grants no AWX execution rights.
-
-The camera team owns camera configuration, recording and video. Limit egress to approved NVR inventory endpoints, identity provider, DNS and database services. Add only individually approved camera IPs on TCP/80 if using the check below.
-
-### Locate a camera
-
-Search by name, IP or MAC. Select the result for last switch, port, VLAN, last seen and **Port PoE**. Netdisco reads PoE from the switch via its SNMP discovery job, not from AXIS. Use an existing authorized Netdisco installation or enable discovery only for approved switches; the bundled lab disables polling. Apply `deploy/compose/cameras.sql` as the Netdisco database owner (Compose `nd-grants`) for column-level reads on `device_port_power` and `device`. Switch discovery time is not the timestamp of a power change. Older power readings can survive an incomplete poll. **Unknown** is not off. A stale MAC, shared port or uplink does not establish which device draws power.
-
-**Test HTTP** is opt-in. Pin `http_check_ip` under the camera's recorder and external ID as above, review and redeploy. No MAC override is needed. Only an assigned tracker reader can trigger it. The tracker requires an exact current inventory IP and, when configured, serial match. Cached, expired or missing inventory disables the action. The offline demo never sends network traffic. One request per click from the tracker, not the operator browser: unauthenticated `HEAD /` on port 80, three-second socket timeout, ten-second cooldown, no redirects or response body. A 301, 401, 403 or 405 proves HTTP answered. A timeout or refusal does not establish that the camera is down; it may be HTTPS-only.
-
-## 4. Operations and recovery
-
-One tracker process publishes a shared snapshot every collection cycle. Set `TRACKER_REFRESH_SECONDS=30` for the fleet pilot; the Compose PoC defaults to five seconds. The API accepts `offset`, `limit` (50 default, 100 max), `state`, `q` and `sort`. See [capacity planning](scale.md). It pulls inventory independently at startup and every five minutes. Failed pulls retain the last successful in-process inventory marked Cached; after restart a successful pull is required. A successful empty response is authoritative. Unmapped cameras remain visible with no location. Netdisco requires SELECT on `node_ip(ip,mac,active,time_last)` in addition to the switch observations. Netdisco's own collection time limits freshness. PostgreSQL B-trees support exact MAC, lower-case name prefix and last-seen order. Missing or delayed observations never erase a newer location. Only entries listed by approved NVRs are displayed; retired MAC rows remain stored. Back up this schema with the Netdisco database. Define retention before use with real asset data. The UI shows which switch last observed a MAC, not proof of its physical attachment, live video or recording.
-
-Use [Restic](https://restic.readthedocs.io/) 0.18.1+ on Ubuntu. Configure an initialized encrypted off-host repository and owner-only `/etc/netops/restic.env` with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE` and backend settings. Install `deploy/ubuntu/netops-backup.{service,timer}`; start the service once, verify four tagged snapshots with `restic check`, then enable the timer. Test `restic dump --tag netbox latest /netbox.dump` into a separate `pg_restore --exit-on-error` target. Never restore over a live database. Dumps do not include volumes or AWX secrets. Use separate retention and immutable storage policy. The deployment timer skips previously successful signed revisions; after a secret-only change recreate the affected services explicitly.
-
-Run `sh automation/release-checks.sh` from the activated Python environment on a trusted release builder with kubectl and Docker. Kubeconform validates built-ins, the pinned Kubernetes OpenAPI document and rendered CRDs validate custom objects, and Mermaid CLI renders diagrams with networking disabled. These checks do not replace staging admission, independent review or an actual IdP sign-in.
+Use Restic 0.18.1+ and a tested off-host repository. Protect `/etc/netops/restic.env` with `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`; install `deploy/ubuntu/netops-backup.service` and timer for the lab stack only. Verify four snapshots with `restic check` and restore `restic dump --tag netbox latest /netbox.dump` via `pg_restore` to a separate instance. Include persistent volumes and AWX secrets in separate backups. Run `sh automation/release-checks.sh` on a trusted builder. See [acceptance](acceptance.md) for production evidence.

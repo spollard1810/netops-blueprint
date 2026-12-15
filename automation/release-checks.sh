@@ -10,6 +10,8 @@ for app in operator awx argocd; do
     kubectl kustomize "deploy/k8s/$app" > "$work/$app.yaml"
 done
 cp deploy/k8s/apps.yaml "$work/"
+cp deploy/k8s/recorder-app.yaml "$work/"
+kubectl kustomize inventory > "$work/recorder-config.yaml"
 # Validate custom resources against the exact rendered CRDs; upstream core schemas omit CRD itself.
 python automation/validate-crds.py "$work"
 docker run --rm -v "$work:/manifests:ro" \

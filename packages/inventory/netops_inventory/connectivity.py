@@ -2,31 +2,25 @@
 
 from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException
-from ipaddress import ip_address
 from time import monotonic
 
+from . import cameras, registry
 
-def approved_checks(bindings, excluded):
-    checks = {}
-    for key, binding in bindings.items():
-        if "http_check_ip" not in binding:
-            continue
-        address = ip_address(binding["http_check_ip"])
-        if (
-            str(address) != binding["http_check_ip"]
-            or str(address) in excluded
-            or address.is_loopback
-            or address.is_link_local
-            or address.is_multicast
-            or address.is_unspecified
-            or address.is_reserved
-            or not address.is_private
-            or getattr(address, "ipv4_mapped", None)
-            or "%" in str(address)
-        ):
-            raise ValueError("HTTP diagnostics require a reviewed internal camera IP")
-        checks[key] = (str(address), binding.get("serial"))
-    return checks
+
+def diagnostic(devices, path, annotation):
+    entries = registry.read(path, devices)
+    binding = entries.get("cameras", {}).get(annotation)
+    if not binding or "http_check_ip" not in binding:
+        raise ValueError("expected an approved camera annotation")
+    name = binding["recorder"]
+    key = (name, binding.get("external_id", annotation))
+    snapshot = cameras.sources({"recorders": {name: entries["recorders"][name]}})
+    target = available_checks({key: (binding["http_check_ip"], binding.get("serial"))}, snapshot).get(
+        key
+    )
+    if not target:
+        raise ValueError("no fresh matching camera inventory")
+    return check_http(target)
 
 
 def available_checks(checks, sources):

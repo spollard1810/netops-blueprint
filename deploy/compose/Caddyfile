@@ -1,18 +1,6 @@
 {$SSO_HOST} {
 	reverse_proxy 127.0.0.1:8082
 }
-{$PORTAL_HOST} {
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		Referrer-Policy "no-referrer"
-		X-Content-Type-Options "nosniff"
-	}
-	reverse_proxy 127.0.0.1:4180 {
-		header_up -Authorization
-		header_up -X-Forwarded-User
-		header_up -X-Forwarded-Groups
-	}
-}
 {$GIT_HOST} {
 	reverse_proxy 127.0.0.1:3000
 }

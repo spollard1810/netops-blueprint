@@ -7,10 +7,10 @@ from pathlib import Path
 
 import yaml
 
-from netops_inventory import cameras, netdisco, source
+from netops_inventory import cameras, connectivity, netdisco, registry, source
 from netops_inventory.model import Facts, inventory, load
 
-from . import backup, change, collectors, diode, netbox, topology
+from . import backup, camera_sync, change, collectors, diode, netbox, recorders, topology
 from .catalog import components, definition
 from .snippets import render
 
@@ -44,6 +44,14 @@ def parser():
     cmd.add_argument("value")
     cmd.add_argument("--watch", action="store_true")
     job("cameras", sample=True).add_argument("registry", type=Path)
+    job("nvr-check").add_argument("registry", type=Path)
+    job("camera-fields", write=True)
+    cmd = job("camera-sync", write=True)
+    cmd.add_argument("registry", type=Path)
+    cmd.add_argument("recorder")
+    cmd = job("camera-http")
+    cmd.add_argument("registry", type=Path)
+    cmd.add_argument("annotation")
     cmd = job("nvr-pull")
     cmd.add_argument("registry", type=Path)
     cmd.add_argument("recorder")
@@ -131,6 +139,29 @@ def run(args):
                 if not args.watch:
                     break
                 time.sleep(15)
+        case "camera-http":
+            emit(connectivity.diagnostic(devices, args.registry, args.annotation))
+        case "camera-sync" | "camera-fields":
+            api = netbox.NetBox()
+            data = (
+                {"fields": camera_sync.schema(api)}
+                if args.cmd == "camera-fields"
+                else camera_sync.plan(
+                    api, devices, registry.read(args.registry, devices), args.recorder
+                )
+            )
+            document = {"url": api.url, **data}
+            if args.approve:
+                camera_sync.publish(api, document, args.approve)
+                emit({k: len(v) for k, v in data.items() if isinstance(v, list)})
+            else:
+                emit({"plan": document, "sha256": change.digest(document)})
+        case "nvr-check":
+            entries = registry.read(args.registry, devices)
+            report = recorders.verify(entries["recorders"])
+            emit(report)
+            if report["conflicts"]:
+                return 2
         case "nvr-pull":
             emit(cameras.pull(args.registry, args.recorder))
         case "cameras":

@@ -22,12 +22,15 @@ flowchart LR
   age --> archive[Separate Git archive]
   nd[Netdisco observations] --> pr
   pr --> chart[Editable Mermaid]
-  nd --> ui[Asset tracker]
-  axis[AXIS NVR metadata] --> ui
-  okta[Okta SAML] --> kc[Keycloak]
-  kc --> proxy[oauth2-proxy]
-  proxy --> ui
+  axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
+  pg --> awx
+  nd --> awx
+  okta[Okta] --> nb
 ```
+
+## Add a recorder to NetBox camera inventory
+
+Edit [inventory/cameras.yml](inventory/cameras.yml) in the private GitHub Enterprise repository. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in AWX and manual Argo CD promotion. No NetBox plugin or access to its database is required.
 
 ## Run locally, no device access
 
@@ -44,12 +47,10 @@ netops --inventory examples/inventory.yml change leaf-01 examples/change.yml
 netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml
 netops --inventory examples/inventory.yml diagram examples/links.yml examples/layout.yml
 netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/observations.yml
-TRACKER_DEMO=1 uvicorn netops_tracker.tracker:create_app --factory --host 127.0.0.1 --no-access-log
+python -m netops_inventory.setup check-nvrs
 ```
 
-PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **nvr-01.cam-01** → **Open MAC history**. The sample includes stale sightings and inventory entries without a MAC match. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
-
-**Find a camera** by name, IP or MAC. The NVR supplies inventory; Netdisco reads switch ports, VLANs and PoE. [Enable Test HTTP](docs/onboarding.md#locate-a-camera) for approved addresses to check a single web endpoint on demand. No camera login, media, recorder management or PoE changes.
+**Find a camera:** In NetBox → Devices, filter by the camera role, recorder, MAC, IP or last switch. Use the [AWX publication and diagnostic jobs](docs/onboarding.md) to populate the list, investigate history or explicitly test an approved HTTP target. NetBox is the only camera UI. Historical observations stay upstream.
 
 ## Ownership
 
@@ -62,4 +63,4 @@ PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://12
 | Netdisco / AXIS | switch sightings, neighbor observations, NVR inventory and camera identifiers | infer camera health or control any camera or recorder |
 | Argo CD | Kubernetes AWX operator and instance | run device changes on cluster sync |
 
-The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; the tracker is optional. Existing NetBox, Gitea, Netdisco DB, Okta broker or AWX installations can replace local services independently. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.
+The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; camera inventory is optional. Existing NetBox, Gitea, Netdisco DB, Okta broker or AWX installations can replace local services independently. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.

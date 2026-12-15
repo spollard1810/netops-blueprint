@@ -16,7 +16,7 @@ PLATFORMS = {
 }
 
 
-class UniqueLoader(yaml.SafeLoader):
+class UniqueLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
     def construct_mapping(self, node, deep=False):
         result = super().construct_mapping(node, deep)
         if len(result) != len(node.value):

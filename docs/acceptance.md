@@ -10,6 +10,7 @@
 | Backup | escrowed identity, off-host archive, decryption drill and vendor completeness check | partial or rejected configuration: never rotate last good copy |
 | Device write | isolated approved switch, read-back parser, one description, backup, injected drift, retained job log | any failure: observe actual running state and use inverse reviewed change |
 | MAC / cameras | read-only NVR listing, unique IP mapping, moved MAC, port PoE vs switch, stale or missing data, approved HTTP response and timeout | no HTTP with missing approval or cached inventory; no camera login, media or power control |
+| NetBox cameras | Verify native fields, device role/site/type, list filters, stable camera IDs, unrelated data preservation, idempotency, and changed-IP conflict | Missing or stale upstream data, ID reuse or unexpected change: stop and replan; no automatic removal |
 | Topology | compare both ends with approved patch schedule, diff Mermaid and verify overrides | occupied end or stale sighting: no overwrite; remove only reviewed new cable |
 | Identity | signed assertion, assigned and unassigned users, removed membership, expiry, direct proxy isolation | deny on validation failure; disable external route on uncertainty |
 | VM | record memory, CPU, disk headroom during jobs and rollout; restore databases and archive to isolated host | 80% disk or OOM: stop jobs, preserve state, resize or offload |

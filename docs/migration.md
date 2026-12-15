@@ -25,24 +25,29 @@ For the real assessment supply an approved **sanitized** local JSON array of `{i
 |---|---|---|
 | `packages/inventory` | Data contracts, SolarWinds, Netdisco, AXIS inventory and host onboarding | UI, device writes and controller dependencies |
 | `apps/automation` | Existing AWX EE extension or separate isolated CLI; `--package netops-blueprint`, optionally `--extra ssh` or `--extra diode` | Web server, IdP signing keys and UI |
-| `apps/tracker` | `--package netops-tracker`; ASGI `netops_tracker.tracker:create_app` | NetBox writes, AWX, device login libraries and configuration backup keys |
 | `automation` / `snippets` / `catalog` | Job contracts, reusable templates, approved definitions | Duplicate schedules and automatic write enablement |
-| `deploy/existing` | Optional tracker-only overlay | Full `deploy/compose`, `deploy/k8s`, VM updater, lab database bootstrap |
 
 Root workspace: uv 0.13.15, Python 3.12.16, exact direct dependencies, `uv.lock` for hashes and transitives. Use `uv sync --locked --package NAME --no-dev` from the root in a dedicated environment. `uv sync` prunes unselected packages; do not use a shared production venv. Review lock, Docker digest, action SHA and EE upgrades in PRs. These are reference pins, not an instruction to downgrade the work platform. OS package updates and operator-managed child images remain the existing platform team's responsibility.
 
-### Add only the locator
+### Existing PostgreSQL updater
 
-Provide `DATA_DIR` with approved `inventory.yml` and `cameras.yml` and an owner-only raw `LOCATOR_ENV` file outside Git containing `NETDISCO_DSN`, `TRACKER_ISSUER`, and scoped AXIS variables from [onboarding](onboarding.md). The read-only Netdisco account needs column reads on node, node_ip, device_port_power and device as described there. For no schema change, omit `CAMERA_DSN`; persistence beyond Netdisco history is then disabled. For optional persistence have the DBA review `deploy/compose/cameras.sql` and role names first. If using separate storage, apply source grants only on Netdisco and create the `netops` objects only on the target. Never point these migrations at NetBox or AWX.
+Use the [native NetBox workflow](onboarding.md) and the existing protected AWX project. Set `UPDATER_DSN` in an AWX credential alongside `NETDISCO_DSN`, not in Git. No AXIS credentials are needed in this mode. An absent `UPDATER_DSN` selects direct AXIS inventory; an empty value or a failed updater query is an error, never a fallback.
 
-```bash
-export DATA_DIR=/etc/netops/inventory LOCATOR_ENV=/etc/netops/locator.env
-export TRACKER_REFRESH_SECONDS=30
-docker compose -f deploy/existing/compose.yaml config -q
-docker compose -f deploy/existing/compose.yaml up -d --build tracker
-```
+Have the DBA expose **one row per recorder's most recent successful complete inventory** via `netops.recorder_inventory` on the updater database or a read replica. This is a view contract, not a migration against unknown production tables. Grant just database CONNECT, schema USAGE and view SELECT to a dedicated reader. Use verified TLS off-host. Match these columns exactly:
 
-This publishes only `127.0.0.1:8106`. Configure the existing gateway and [Keycloak ID-token contract](identity.md) before user access. Do not disable authentication to accommodate a different issuer. For rollback stop this project only. No second NetBox, controller, Git host, database or monitoring service starts.
+| Column | PostgreSQL type | Contract |
+|---|---|---|
+| `recorder` | text | Unique lowercase Git key, indexed at the source |
+| `address` | inet | Recorder management address, not a camera IP |
+| `serial` | text nullable | Required to match when Git pins it |
+| `checked` | timestamptz | Updater's successful inventory time, not the view query time |
+| `items` | jsonb | Array such as `[{"external_id":"c01","name":"Dock","address":"192.0.2.100","serial":"CAM01"}]`. IDs are unique strings per NVR. Name is unqualified; only ID required. |
+
+Refresh atomically. A successful empty inventory is `[]`; never publish a partial list on API failure. Missing or duplicate records, mismatched IP/serial, future timestamps and snapshots older than ten minutes stop sync. Do not substitute a MAC history table for a complete camera roster. If the updater only has sightings, use the AXIS inventory API. Keep historical telemetry upstream; never write to NetBox via SQL.
+
+### Promote the Git registry
+
+Use the approved project SHA for `nvr_check` and camera jobs. AWX reads `inventory/cameras.yml` from that revision. No Argo dependency is required for AWX. If an existing Kubernetes updater also consumes this file, optionally configure `deploy/k8s/recorder-app.yaml` with both repository URLs and the approved revision. The target namespace `netops-inventory` must exist. Review `kubectl kustomize inventory`; sync only after the AWX check. This manual Argo application may publish ConfigMaps only, with no workload, secret, automatic sync or prune. Mount `recorder-targets` key `cameras.yml` in the existing updater and follow its reload procedure. The workflow does not bind a gate automatically. Revert the registry commit and resync to roll back scope; previously created NetBox objects require separate owner review.
 
 ## GitHub Enterprise cutover
 

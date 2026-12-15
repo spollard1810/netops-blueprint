@@ -10,33 +10,6 @@
       "name": "network-readers"
     }
   ],
-  "clients": [
-    {
-      "clientId": "tracker",
-      "secret": "${OIDC_CLIENT_SECRET}",
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "redirectUris": [
-        "https://${PORTAL_HOST}/oauth2/callback"
-      ],
-      "protocolMappers": [
-        {
-          "name": "groups",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "full.path": "true",
-            "claim.name": "groups",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
-            "userinfo.token.claim": "true"
-          }
-        }
-      ]
-    }
-  ],
   "identityProviders": [
     {
       "alias": "okta",

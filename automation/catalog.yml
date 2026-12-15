@@ -5,6 +5,10 @@ jobs:
   facts: {access: read, scope: one-device, output: normalized-facts}
   mac: {access: read, scope: one-mac, output: location-history}
   cameras: {access: read, scope: registered-assets, output: exception-report}
+  camera_http: {access: read, scope: one-approved-camera, output: http-reachability}
+  camera_fields: {access: write, scope: dcim-camera-field-definitions, approval: plan-sha256}
+  camera_sync: {access: write, scope: one-approved-recorder, target: netbox, approval: plan-sha256}
+  nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison}
   nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory}
   topology: {access: read, scope: known-links, output: link-proposal}
   backup: {access: archive, scope: one-device, output: encrypted-git-commit}

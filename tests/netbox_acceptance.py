@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIClient
 
-from netops import netbox, topology
+from netops import camera_sync, change, netbox, recorders, topology
 from netops.catalog import definition
 from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
 
@@ -46,6 +46,70 @@ def accept():
         planned = netbox.sync(records)
         applied = netbox.sync(records, apply=True, expected=planned)
         assert applied and not netbox.sync(records)
+        # Exercise native device filters, pagination and primary IPs on disposable DCIM records.
+        pins = {
+            d.name: {
+                "netbox_id": netbox.NetBox().one("dcim/devices", name=d.name)["id"],
+                "address": d.address,
+                "serial": f.serial,
+            }
+            for d, f, _ in records[:2]
+        }
+        assert not recorders.verify(pins)["conflicts"]
+        pins[devices[0].name]["address"] = "192.0.2.240"
+        assert recorders.verify(pins)["conflicts"] == [
+            {"recorder": devices[0].name, "fields": ["address"]}
+        ]
+        print("Read-only NetBox target match and drift checks passed")
+        nb = netbox.NetBox()
+        fields = {"url": nb.url, "fields": camera_sync.schema(nb)}
+        camera_sync.publish(nb, fields, change.digest(fields))
+        assert not camera_sync.schema(nb)
+        from unittest.mock import patch
+
+        # Reuse two lab objects to exercise the native role, device type and related-object APIs.
+        nvr = devices[1]
+        pin = pins[nvr.name]
+        parent = nb.api("GET", f"dcim/devices/{pin['netbox_id']}")
+        pin.update(camera_type_id=parent["device_type"]["id"], camera_role_id=parent["role"]["id"])
+        entries = {"recorders": {nvr.name: pin}}
+        row = {
+            "name": nvr.name + ".Dock",
+            "external_id": "c01",
+            "serial": "L001",
+            "address": "192.0.2.101",
+            "mac": "02:00:00:00:00:01",
+            "match": "Netdisco IP",
+            "issues": [],
+            "poe": {"status": "deliveringPower", "discovery": "2026-01-01T11:55:00+00:00"},
+            "last": {
+                "device": "leaf-01",
+                "port": "Ethernet1",
+                "vlan": "20",
+                "seen": "2026-01-01T12:00:00+00:00",
+            },
+        }
+        with patch.object(camera_sync.cameras, "observations", return_value=[row]):
+
+            def project():
+                doc = {"url": nb.url, **camera_sync.plan(nb, devices, entries, nvr.name)}
+                camera_sync.publish(nb, doc, change.digest(doc))
+                return doc
+
+            assert len(project()["create"]) == 1
+            repeat = project()
+            assert not repeat["create"] and not repeat["update"], repeat
+            camera = nb.one("dcim/devices", cf_cam_mac=row["mac"])
+            assert camera["name"] == row["name"]
+            nb.api("PATCH", f"dcim/devices/{camera['id']}", json={"comments": "owner notes"})
+            row["last"].update(device="leaf-02", port="Ethernet5", seen="2026-01-01T12:02:00+00:00")
+            assert len(project()["update"]) == 1
+            moved = nb.one("dcim/devices", cf_cam_switch="leaf-02")
+            assert (
+                moved["comments"] == "owner notes" and moved["custom_fields"]["cam_port"] == "Ethernet5"
+            )
+            assert moved["custom_fields"]["cam_external_id"] == "c01" and not project()["update"]
+            print("Native camera list, MAC search, movement, owner data and idempotency passed")
         links = load(root / "examples/links.yml")
         cabling = topology.cables(devices, links)
         assert len(topology.cables(devices, links, apply=True, expected=cabling)) == 2

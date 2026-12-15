@@ -8,7 +8,7 @@ netops-inventory = { workspace = true }
 required-version = "==0.13.15"
 
 [dependency-groups]
-dev = ["ruff==0.17.7", "httpx==0.29.0", "coverage==7.18.0"]
+dev = ["ruff==0.17.7", "coverage==7.18.0"]
 
 [tool.ruff]
 line-length = 104
@@ -17,4 +17,4 @@ line-length = 104
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["netops", "netops_inventory", "netops_tracker", "tools"]
+known-first-party = ["netops", "netops_inventory", "tools"]

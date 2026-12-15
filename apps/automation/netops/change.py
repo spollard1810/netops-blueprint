@@ -7,7 +7,7 @@ from hashlib import sha256
 
 from netops_inventory.model import load
 
-from . import backup, collectors
+from . import collectors
 
 PORTS = {
     "ios": r"GigabitEthernet\d+/\d+/\d+",
@@ -61,6 +61,8 @@ def current(session, interface):
 
 
 def apply_change(device, document, approval):
+    from . import backup
+
     authorize(document, approval)
     change = document["change"]
     port = change["interface"]
