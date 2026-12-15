@@ -29,28 +29,57 @@ def query(sql, params):
         return conn.execute(sql, params).fetchall()
 
 
+def sightings(keys, devices, sample=None, *, fleet=False):
+    """One bounded read for the whole fleet. Prioritize fresh active rows only for camera status."""
+    grouped = {key: [] for key in keys}
+    if not grouped:
+        return grouped
+    switches = {d.address: d.name for d in devices}
+    now = datetime.now(UTC)
+    max_age = int(os.getenv("MAC_MAX_AGE", "900"))
+    limit = 2 if fleet else 30
+    if sample is not None:
+        for row in sample["nodes"]:
+            key = mac(row["mac"])
+            if key in grouped and row["switch"] in switches:
+                grouped[key].append({**row, "mac": key})
+    else:
+        zone = os.getenv("NETDISCO_TIMEZONE", "UTC")
+        rows = query(
+            """SELECT requested.mac::text AS mac, observed.*
+            FROM unnest(%s::macaddr[]) AS requested(mac)
+            CROSS JOIN LATERAL (
+                SELECT host(switch) AS switch, port, vlan, active, time_last AT TIME ZONE %s AS seen
+                FROM node WHERE mac=requested.mac AND switch=ANY(%s::inet[])
+                ORDER BY (%s AND active IS TRUE AND time_last AT TIME ZONE %s
+                          BETWEEN %s::timestamptz - make_interval(secs => %s) AND %s) DESC NULLS LAST,
+                         time_last DESC NULLS LAST, switch, port, vlan LIMIT %s
+            ) AS observed""",
+            (list(grouped), zone, list(switches), fleet, zone, now, max_age, now, limit),
+        )
+        for row in rows:
+            grouped[row["mac"]].append(row)
+    for rows in grouped.values():
+        for row in rows:
+            row["device"] = switches[row["switch"]]
+            seen = row["seen"]
+            if isinstance(seen, str):
+                seen = datetime.fromisoformat(seen)
+            row["seen"] = seen.astimezone(UTC).isoformat() if seen else None
+            age = (now - seen).total_seconds() if seen else None
+            row["stale"] = age is None or age < 0 or age > max_age
+        # SQL bounds the result, but an outer query does not guarantee subquery ordering.
+        rows.sort(
+            key=lambda r: (bool(fleet and r["active"] and not r["stale"]), r["seen"] or ""),
+            reverse=True,
+        )
+        del rows[limit:]
+    return grouped
+
+
 def history(value, devices, sample=None):
     key = mac(value)
-    switches = {device.address: device.name for device in devices}
-    if sample is not None:
-        rows = [r for r in load(sample)["nodes"] if mac(r["mac"]) == key and r["switch"] in switches]
-    else:
-        rows = query(
-            """SELECT host(switch) AS switch, port, vlan, active,
-            time_last AT TIME ZONE %s AS seen FROM node
-            WHERE mac=%s::macaddr AND switch=ANY(%s::inet[])
-            ORDER BY time_last DESC NULLS LAST, switch, port, vlan LIMIT 30""",
-            (os.getenv("NETDISCO_TIMEZONE", "UTC"), key, list(switches)),
-        )
-    for row in rows:
-        row["device"] = switches[row["switch"]]
-        seen = row["seen"]
-        if isinstance(seen, str):
-            seen = datetime.fromisoformat(seen)
-        row["seen"] = seen.isoformat() if seen else None
-        age = (datetime.now(UTC) - seen).total_seconds() if seen else None
-        row["stale"] = age is None or age < 0 or age > int(os.getenv("MAC_MAX_AGE", "900"))
-    return rows
+    return sightings([key], devices, load(sample) if sample is not None else None)[key]
 
 
 def neighbors(devices, sample=None):

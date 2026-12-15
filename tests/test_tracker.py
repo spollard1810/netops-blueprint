@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,7 +15,7 @@ SAMPLE = EX / "observations.yml"
 
 
 class Observations(unittest.TestCase):
-    @patch.dict(os.environ, TRACKER_DEMO="1")
+    @patch.dict(os.environ, {"TRACKER_DEMO": "1"}, clear=True)
     def test_lookup_and_camera_exceptions(self):
         client = TestClient(tracker.create_app())
         self.assertEqual(client.get("/api/mac/not-valid").status_code, 422)
@@ -26,6 +27,20 @@ class Observations(unittest.TestCase):
         self.assertEqual(rows[0]["poe"]["watts"], "3.4")
         self.assertIn("check PoE", rows[1]["issues"])
         self.assertIn("no recent MAC observation", rows[1]["issues"])
+
+    @patch.dict(
+        os.environ,
+        TRACKER_DEMO="0",
+        TRACKER_DATA="examples",
+        TRACKER_ISSUER="https://sso.example.org/realms/netops",
+    )
+    def test_readiness_distinguishes_database_failure_from_demo(self):
+        client = TestClient(tracker.create_app())
+        with patch("netops.netdisco.query", side_effect=tracker.Error("database offline")):
+            self.assertEqual(client.get("/readyz").status_code, 503)
+        with patch.dict(os.environ, {"TRACKER_DEMO": "1"}, clear=True):
+            demo = TestClient(tracker.create_app())
+            self.assertEqual(demo.get("/readyz").json(), {"status": "demo"})
 
     def test_recorder_identity_and_ports(self):
         xml = b"<PoeResponse><GetPortStatusesSuccess><PortStatus><Port>2</Port><StatusCode>4</StatusCode><Description>Power budget exceeded</Description></PortStatus></GetPortStatusesSuccess></PoeResponse>"
@@ -42,17 +57,43 @@ class Observations(unittest.TestCase):
             self.assertEqual(call.call_count, 1)
 
     def test_moved_or_ambiguous_camera(self):
-        with patch("netops.cameras.history") as history:
-            history.return_value = [
-                {"device": "leaf-02", "port": "Ethernet2", "active": True, "stale": False}
-            ]
+        now = datetime.now(UTC)
+        key = "02:00:00:00:00:01"
+        row = dict(
+            mac=key, switch="192.0.2.9", port="Ethernet2", active=True, seen=now - timedelta(minutes=1)
+        )
+        sample = load(SAMPLE)
+        sample["nodes"] = [dict(row, switch="192.0.2.5", active=False, seen=now), row]
+        with patch("netops.cameras.load", side_effect=lambda p: sample if p == SAMPLE else load(p)):
             report = cameras.report(DEV, EX / "cameras.yml", SAMPLE)
             self.assertEqual(report[0]["issues"], ["unexpected switch port"])
-            history.return_value *= 2
+            self.assertEqual(report[0]["last"]["device"], "leaf-02")
+            sample["nodes"].append(dict(row, port="Ethernet3"))
             self.assertIn(
                 "multiple active locations",
                 cameras.report(DEV, EX / "cameras.yml", SAMPLE)[0]["issues"],
             )
+
+    def test_camera_batch_preserves_missing_and_stale_sightings(self):
+        now = datetime.now(UTC)
+        rows = [
+            dict(
+                mac="02:00:00:00:00:02",
+                switch="192.0.2.5",
+                port="Ethernet1",
+                active=True,
+                seen=now + timedelta(days=1),
+            )
+        ]
+        with (
+            patch("netops.netdisco.query", return_value=rows) as query,
+            patch("netops.cameras.read_nvr", return_value=load(SAMPLE)["recorders"]["nvr-01"]),
+        ):
+            report = cameras.report(DEV, EX / "cameras.yml")
+        self.assertIsNone(report[0]["last"])
+        self.assertTrue(report[1]["last"]["stale"])
+        self.assertIn("no recent MAC observation", report[1]["issues"])
+        self.assertEqual(query.call_count, 1)
 
     def test_deterministic_diagram_and_override(self):
         links = netdisco.neighbors(DEV, SAMPLE)
@@ -67,6 +108,18 @@ class Observations(unittest.TestCase):
             topology.checked(DEV, links * 2)
         with self.assertRaises(ValueError):
             topology.diagram(DEV, links, {"labels": {"leaf-01": 'bad"]'}})
+
+    @patch("netops.topology.NetBox")
+    def test_reject_changed_endpoint_ids(self, client):
+        links = netdisco.neighbors(DEV, SAMPLE)[:1]
+        api = client.return_value
+        api.one.side_effect = [
+            {"name": name, "id": i, "cable": None}
+            for i, name in enumerate(links[0]["a"] + links[0]["b"])
+        ]
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            topology.cables(DEV, links, apply=True, expected=[])
+        api.write.assert_not_called()
 
     @patch("netops.topology.NetBox")
     def test_existing_cable_conflict(self, client):

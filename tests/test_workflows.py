@@ -131,6 +131,12 @@ class InventoryTests(unittest.TestCase):
     def test_additive_plan(self):
         with patch.object(
             netbox.NetBox, "api", return_value={"count": 0, "results": [], "next": None}
+        ) as reads:
+            with self.assertRaisesRegex(ValueError, "state changed after approval"):
+                netbox.sync(list(records()), apply=True, expected=[])
+            self.assertTrue(all(call.args[0] == "GET" for call in reads.call_args_list))
+        with patch.object(
+            netbox.NetBox, "api", return_value={"count": 0, "results": [], "next": None}
         ) as calls:
             changes = netbox.sync(list(records()))
             self.assertTrue(all(c.args[0] == "GET" for c in calls.call_args_list))

@@ -5,6 +5,7 @@ jobs:
   facts: {access: read, scope: one-device, output: normalized-facts}
   mac: {access: read, scope: one-mac, output: location-history}
   cameras: {access: read, scope: registered-assets, output: exception-report}
+  nvr_pull: {access: read, scope: one-registered-recorder, output: camera-candidates}
   topology: {access: read, scope: known-links, output: link-proposal}
   backup: {access: archive, scope: one-device, output: encrypted-git-commit}
   sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256}

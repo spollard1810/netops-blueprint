@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from netops import netbox, topology
 from netops.catalog import definition
-from netops.model import Facts, inventory, load
+from netops.model import PLATFORMS, Device, Facts, inventory, load
 
 root = Path("/tmp/netops-acceptance")
 
@@ -43,12 +43,35 @@ def accept():
         client.force_authenticate(user=user)
         netbox.NetBox.api = api
         os.environ.update(NETBOX_URL="https://localhost", NETBOX_TOKEN="unused")
-        applied = netbox.sync(records, apply=True)
+        planned = netbox.sync(records)
+        applied = netbox.sync(records, apply=True, expected=planned)
         assert applied and not netbox.sync(records)
         links = load(root / "examples/links.yml")
-        assert len(topology.cables(devices, links, apply=True)) == 2
+        cabling = topology.cables(devices, links)
+        assert len(topology.cables(devices, links, apply=True, expected=cabling)) == 2
         assert not topology.cables(devices, links)
         print("Converged:", len(records), "devices,", len(applied), "REST writes, 2 cables")
+        if os.environ.get("LIVE_FRR") == "1":
+            # Register the virtual hardware only in this disposable process. No physical port inference.
+            PLATFORMS["frr"] = "FRRouting"
+            hardware = {
+                "manufacturer": "FRRouting",
+                "model": "FRR lab router",
+                "slug": "frr-lab-router",
+                "u_height": 0,
+                "is_full_depth": False,
+            }
+            live = []
+            for i, row in enumerate(load(root / "observed.json"), 1):
+                device = Device(
+                    row["name"], row["address"], "frr", "lab", "router", hardware["model"], str(100 + i)
+                )
+                facts = Facts(device.model, f"LAB-AS{row['asn']}", row["version"].split()[1])
+                live.append((device, facts, hardware))
+            assert len(live) == 11
+            writes = netbox.sync(live, apply=True, expected=netbox.sync(live))
+            assert writes and not netbox.sync(live)
+            print("Live FRR converged:", len(live), "routers,", len(writes), "REST writes")
         transaction.set_rollback(True)
 
 

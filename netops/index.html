@@ -1,6 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Network operations | Asset tracker</title><link rel="stylesheet" href="/view.css"><script defer src="/view.js"></script></head>
-<body><main><header><strong>NETOPS / INVENTORY</strong><span id="mode"></span></header>
-<h1>Asset tracker</h1><form><label for="mac">MAC address</label><div><input id="mac" maxlength="17" required placeholder="02:00:00:00:00:01" autocomplete="off"><button>Watch MAC</button><button type="button" id="cameras">Camera fleet</button></div></form>
-<p id="status" role="status"></p><section><h2></h2><div class="scroll"><table><thead></thead><tbody></tbody></table></div></section>
-<footer>Refresh every 15 seconds · Recorder cache 30 seconds · Observations are not recording status.</footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NetOps | Asset tracker</title>
+  <link rel="stylesheet" href="/view.css"><script defer src="/view.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <strong class="brand"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32"><path d="M6 23V9l10 6 10-6v14M6 9l10-6 10 6M6 23l10 6 10-6M16 15v14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg> NetOps</strong>
+  <span id="mode">Connecting</span><button id="setup">Setup guide</button><a id="logout" href="/oauth2/sign_out" hidden>Sign out</a>
+</div></header>
+<main class="wrap">
+  <div class="heading"><div><h1>Asset tracker</h1><p>Check camera power and trace switch connections.</p></div><button id="refresh">Refresh</button></div>
+  <nav aria-label="Asset views">
+    <button id="recorders" aria-pressed="true">Recorders</button>
+    <button id="fleet" aria-pressed="false">Cameras</button>
+    <button id="history" aria-pressed="false">MAC history</button>
+  </nav>
+  <form hidden><label for="mac">Find a MAC address</label>
+    <div class="search"><input id="mac" required maxlength="17" placeholder="02:00:00:00:00:01" spellcheck="false" autocomplete="off"><button class="primary">Watch MAC</button></div>
+    <p id="hint">Use colons, hyphens, dots or 12 hexadecimal digits.</p>
+  </form>
+  <section>
+    <div class="bar"><h2 tabindex="-1">Network video recorders</h2><button id="cameras" hidden>Back to cameras</button><span id="status" role="status"></span></div>
+    <div class="search filters" id="filters" hidden>
+      <input type="search" id="filter" aria-label="Filter cameras" placeholder="NVR, nvr.cameraName or full MAC" maxlength="165" autocomplete="off">
+      <select id="sort" aria-label="Sort cameras"><option value="name">Camera name</option><option value="seen">Last seen · newest</option><option value="mac">MAC address</option></select>
+    </div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+    <p id="message" role="alert" hidden></p><a id="login" href="/" hidden>Sign in again</a>
+  </section>
+  <footer>Fleet refreshes every 5 seconds · MAC history every 15 seconds · Recorder cache 30 seconds. Power and network observations do not confirm recording.</footer>
+</main>
+<dialog aria-labelledby="title"><div class="bar"><h2 id="title">Connect your workspace</h2><button id="close">Close</button></div>
+  <p id="readiness" role="status"></p>
+  <ol>
+    <li><strong>Review the inventory</strong><p>Start with the offline fleet. Select a camera MAC to see its port history. Approve device and recorder mappings in Git before switching to live data.</p></li>
+    <li><strong>Register an AXIS recorder</strong><p>Run the enrollment command on the Ubuntu host. Review the candidate in Git before entering credentials at the hidden prompt. Use the AWX NVR pull job to list camera candidates.</p><code>python -m netops.setup add-nvr --help</code><code>python -m netops.setup axis inventory/cameras.yml</code></li>
+    <li><strong>Bind job credentials in AWX</strong><p>Generate credential types, then enter the secrets in AWX. Use separate accounts for reading and applying changes.</p><code>python -m netops.setup awx --registry inventory/cameras.yml</code></li>
+    <li><strong>Switch to Okta</strong><p>Follow docs/onboarding.md to import trusted metadata, test allowed and denied users, then enable the gateway. No device credentials belong in this dashboard.</p></li>
+  </ol>
+</dialog>
+</body></html>

@@ -42,6 +42,9 @@ def parser():
     cmd.add_argument("value")
     cmd.add_argument("--watch", action="store_true")
     job("cameras", sample=True).add_argument("registry", type=Path)
+    cmd = job("nvr-pull")
+    cmd.add_argument("registry", type=Path)
+    cmd.add_argument("recorder")
     job("neighbors", sample=True)
     cmd = job("diagram")
     cmd.add_argument("links", type=Path)
@@ -108,7 +111,9 @@ def run(args):
                 plan["diode"] = source.endpoint("DIODE_URL")
                 plan["entities"] = len(diode.entities(records))
             if reviewed(args, plan):
-                actions = netbox.sync(records, apply=True, types_only=indirect)
+                actions = netbox.sync(
+                    records, apply=True, types_only=indirect, expected=plan["actions"]
+                )
                 if indirect:
                     diode.ingest(records)
                 emit({"writes": len(actions), "diode_submitted": indirect})
@@ -124,6 +129,8 @@ def run(args):
                 if not args.watch:
                     break
                 time.sleep(15)
+        case "nvr-pull":
+            emit(cameras.pull(args.registry, args.recorder))
         case "cameras":
             rows = cameras.report(devices, args.registry, args.sample)
             emit(rows)
@@ -141,7 +148,7 @@ def run(args):
                 "actions": topology.cables(devices, links),
             }
             if reviewed(args, plan):
-                emit(topology.cables(devices, links, apply=True))
+                emit(topology.cables(devices, links, apply=True, expected=plan["actions"]))
     return 0
 
 

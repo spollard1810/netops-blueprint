@@ -2,7 +2,7 @@
 
 Single Ubuntu VM • 11 managed network devices • operator-approved GitOps • offline-first examples. This is a reference implementation, not a certified or independently audited release. The camera register is separate from the 11 synthetic infrastructure records. Adjust the population if the eleven include cameras or recorders.
 
-Start with [agent contract](AGENTS.md), [Ubuntu runbook](docs/ubuntu.md), [operations](docs/operations.md), [identity](docs/identity.md) and [acceptance](docs/acceptance.md). No credentials, vendor firmware, live inventory or video are included.
+Start with [guided onboarding](docs/onboarding.md), [agent contract](AGENTS.md), [Ubuntu runbook](docs/ubuntu.md), [operations](docs/operations.md), [identity](docs/identity.md), [acceptance](docs/acceptance.md) and [isolated virtual lab](docs/lab.md). No credentials, vendor firmware, live inventory or video are included.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/o
 TRACKER_DEMO=1 uvicorn netops.tracker:create_app --factory --host 127.0.0.1 --no-access-log
 ```
 
-PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 and watch `02:00:00:00:00:01`. The sample is intentionally stale; the second PoE port is disconnected. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it.
+PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **02:00:00:00:00:01**. The sample is intentionally stale; the second PoE port is disconnected. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
 
 ## Ownership
 

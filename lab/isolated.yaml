@@ -1,0 +1,14 @@
+# Compose >=2.24.4. No published ports or external routing for the test stack.
+services:
+  netbox: {ports: !reset []}
+  gitea: {ports: !reset []}
+  nd-web: {ports: !reset []}
+  health: {ports: !reset []}
+  gateway: {ports: !reset []}
+  keycloak: {ports: !reset []}
+  tracker:
+    volumes: !override
+      - ../../examples:/inventory:ro
+networks:
+  default: {internal: true}
+  frontend: {internal: true}

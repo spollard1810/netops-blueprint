@@ -114,7 +114,7 @@ services:
     <<: *runtime
     restart: 'no'
     image: netdisco/netdisco:2.122000-backend
-    profiles: [netdisco, portal]
+    profiles: [netdisco, portal, tracker]
     depends_on: *db
     entrypoint: ''
     user: postgres
@@ -123,10 +123,11 @@ services:
   nd-grants:
     image: postgres:18-alpine
     restart: 'no'
-    profiles: [netdisco, portal]
+    profiles: [netdisco, portal, tracker]
     depends_on: {nd-init: {condition: service_completed_successfully}}
     environment: {PGPASSWORD: '${ND_DB:?}'}
-    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker;']
+    volumes: [./cameras.sql:/migrations/cameras.sql:ro]
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker;', -f, /migrations/cameras.sql]
   nd-web:
     <<: *runtime
     image: netdisco/netdisco:2.122000-web
@@ -149,16 +150,19 @@ services:
   tracker:
     <<: *runtime
     build: ../..
-    profiles: [portal]
+    profiles: [portal, tracker]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on: {nd-grants: {condition: service_completed_successfully}}
     volumes: ['${DATA_DIR:-../../examples}:/inventory:ro']
-    env_file: [{path: .env.axis, required: false}]
+    env_file: [{path: '${AXIS_ENV_FILE:-.env.axis}', required: false, format: raw}]
     environment:
       TRACKER_DATA: /inventory
+      TRACKER_DEMO: '0'
+      TRACKER_ISSUER: https://${SSO_HOST:-sso.example.invalid}/realms/netops
       NETDISCO_DSN: postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco
+      CAMERA_DSN: postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco
     networks: [data, frontend]
   keycloak:
     <<: *runtime
@@ -185,6 +189,18 @@ services:
       PORTAL_HOST: ${PORTAL_HOST:-tracker.example.invalid}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
       KC_CACHE: local
+  health:
+    <<: *runtime
+    profiles: [health]
+    image: twinproduction/gatus:v5.31.0@sha256:3a432fcc2826b8eb2b38caceb83e7777fda139b8058b1d022c73a82be7342682
+    mem_limit: 128m
+    cpus: 0.20
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default, frontend]
+    ports: ['127.0.0.1:8083:8080']
+    volumes: [./gatus.yaml:/config/config.yaml:ro]
   gateway:
     <<: *runtime
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.14.3
@@ -206,5 +222,13 @@ services:
       OAUTH2_PROXY_ALLOWED_GROUPS: /network-readers
       OAUTH2_PROXY_UPSTREAMS: http://tracker:8000/
       OAUTH2_PROXY_REQUEST_LOGGING: 'false'
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: 'true'
+      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
+      OAUTH2_PROXY_COOKIE_REFRESH: 2m
+      OAUTH2_PROXY_COOKIE_HTTPONLY: 'true'
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: 'true'
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_API_ROUTES: '^/api/'
 volumes: {pg: {}, media: {}, git: {}, valkey: {}}
 networks: {frontend: {}, data: {internal: true}}

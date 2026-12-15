@@ -39,13 +39,16 @@ def diagram(devices, links, overrides):
     return "\n".join(output)
 
 
-def cables(devices, links, apply=False):
+def cables(devices, links, apply=False, *, expected=None):
     api = NetBox(apply)
     pending = []
+    resolved = {}
     for link in checked(devices, links):
         ends = []
         for name, port in (link["a"], link["b"]):
-            device = api.one("dcim/devices", name=name)
+            if name not in resolved:
+                resolved[name] = api.one("dcim/devices", name=name)
+            device = resolved[name]
             obj = device and api.one("dcim/interfaces", device_id=device["id"], name=port)
             if not obj or obj["name"] != port or device["name"] != name:
                 raise ValueError("missing NetBox endpoint")
@@ -61,6 +64,12 @@ def cables(devices, links, apply=False):
                 for side, end in zip("ab", ends, strict=True)
             }
         )
-    for body in pending:
-        api.write("POST", "dcim/cables", dict(body, status="connected"))
+    actions = [
+        {"method": "POST", "path": "dcim/cables", "body": dict(body, status="connected")}
+        for body in pending
+    ]
+    if expected is not None and actions != expected:
+        raise ValueError("cable endpoints changed after approval; replan")
+    for action in actions:
+        api.write(**action)
     return api.actions

@@ -10,7 +10,7 @@ dependencies = [
 [project.optional-dependencies]
 ssh = ["netmiko>=4.6,<5"]
 diode = ["netboxlabs-diode-sdk>=1.12,<2"]
-tracker = ["psycopg[binary]>=3.2,<4", "fastapi>=0.121,<1", "uvicorn>=0.35,<1"]
+tracker = ["psycopg[binary]>=3.2,<4", "fastapi>=0.121,<1", "uvicorn>=0.35,<1", "PyJWT[crypto]>=2.12,<3"]
 runner = ["ansible-core>=2.19,<2.21; sys_platform != 'win32'"]
 
 [dependency-groups]

@@ -14,6 +14,7 @@
       backup: [backup, "{{ asset | default('') }}"]
       description: [change, "{{ asset | default('') }}", "changes/{{ ticket | default('') }}.yml"]
       cameras: [cameras, inventory/cameras.yml]
+      nvr_pull: [nvr-pull, inventory/cameras.yml, "{{ recorder | default('') }}"]
       topology: [neighbors]
       cables: [cables, topology/approved.yml]
       mac: [mac, "{{ mac_address | default('') }}"]
@@ -22,6 +23,7 @@
       ansible.builtin.assert:
         that:
           - operation in jobs
+          - operation != 'nvr_pull' or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation not in ['facts','sync','diode','backup','description'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'description' or ticket is match('^CHG-[0-9]+$')
           - approval | default('') == '' or (operation in ['sync','diode','description','cables'] and approval is match('^[a-f0-9]{64}$'))

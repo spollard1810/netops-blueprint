@@ -176,7 +176,7 @@ class NetBox:
             self.write("PATCH", f"dcim/devices/{obj['id']}", {key: ip["id"]})
 
 
-def sync(records, *, apply=False, types_only=False):
+def sync(records, *, apply=False, types_only=False, expected=None):
     def run(write):
         api = NetBox(write)
         for device, facts, row in records:
@@ -184,4 +184,6 @@ def sync(records, *, apply=False, types_only=False):
         return api.actions
 
     plan = run(False)
+    if expected is not None and plan != expected:
+        raise ValueError("NetBox state changed after approval; replan")
     return run(True) if apply and plan else plan

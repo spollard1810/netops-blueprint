@@ -9,5 +9,6 @@ WorkingDirectory=/srv/netops
 Environment=GIT_TERMINAL_PROMPT=0
 ExecStart=/usr/bin/git fetch origin main
 ExecStart=/usr/bin/git merge --ff-only --verify-signatures origin/main
-ExecStart=/usr/bin/docker compose --env-file /etc/netops/compose.env -f deploy/compose/compose.yaml --profile git --profile netbox --profile netdisco --profile sso --profile portal up --build -d
+StateDirectory=netops-update
+ExecStart=/bin/sh automation/deploy-compose.sh
 TimeoutStartSec=20min
