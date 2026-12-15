@@ -45,7 +45,9 @@ netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/o
 TRACKER_DEMO=1 uvicorn netops.tracker:create_app --factory --host 127.0.0.1 --no-access-log
 ```
 
-PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **02:00:00:00:00:01**. The sample is intentionally stale; the second PoE port is disconnected. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
+PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **nvr-01.cam-01** → **Open MAC history**. The sample is intentionally stale; the second PoE port is disconnected. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
+
+For a separate live video interface, use the optional [Frigate camera feed](docs/video.md). The tracker remains metadata-only and the existing AXIS NVR owns recording.
 
 ## Ownership
 

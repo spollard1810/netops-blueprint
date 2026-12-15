@@ -2,7 +2,7 @@
 
 ## 1. Preview without credentials
 
-Use the [offline demo](../README.md#run-locally-no-device-access) on loopback. **Recorders** shows approved NVRs, including empty ones. Select an NVR to filter **Cameras** by its exact `name.` prefix. Search a qualified name prefix or paste a complete MAC. Sort by name, newest sighting or MAC. Select a camera MAC to open **MAC history**. Back to cameras retains the filter; Cameras clears it. **Setup guide** reports counts, not credentials. Do not put production data in `examples/`.
+Use the [offline demo](../README.md#run-locally-no-device-access) on loopback. **Recorders** shows approved NVRs, including empty ones. Select an NVR to filter **Cameras** by its `name.` prefix. Search by camera, MAC, switch or port; use the status menu for power and exception filters. Sort by name, newest sighting or MAC. Select a camera for its details drawer, then **Open MAC history**. Back to cameras retains the filter; Cameras clears it. **Setup guide** reports counts, not credentials. Do not put production data in `examples/`.
 
 ## 2. Approve targets and connect accounts
 
@@ -72,6 +72,8 @@ Enable only the SSO Caddy route initially. Verify the realm, actual issuer, DNS 
 1. `python -m unittest discover -s tests -p test_identity.py` checks signed identities against local test keys, not your live IdP. Confirm no tracker host port in `stack ps`. `GET /readyz` is an internal health signal only, never an access test.
 2. In a fresh private browser: portal → Okta MFA, no data before sign-in. Signed-out `/api/recorders`, `/api/cameras` and `/api/mac/020000000001` must return 401, not HTML data or a successful redirect with inventory. A user without the reader assignment must be denied. An assigned reader should see only approved devices and cameras. Verify logout and membership removal after session invalidation. Proxy sign-out alone does not terminate the corporate SSO session.
 3. Verify expired or removed assignments cannot load new records after your configured token/session lifetime. If any check fails, remove the portal route, `stack stop gateway`, revoke sessions, return to the previous reviewed config and retest. Never fall back to unauthenticated live mode. Document native app RBAC separately; tracker access grants no AWX execution rights.
+
+For an optional live video console, see the [Frigate export](video.md). Video access is separately authorized and is never implied by reader membership.
 
 ## 4. Operations and recovery
 

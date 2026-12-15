@@ -7,13 +7,27 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from netops import cameras, setup, tracker
+from netops import cameras, frigate, setup, tracker
 from netops.model import load
 
 REGISTRY = Path("examples/cameras.yml")
 
 
 class Onboarding(unittest.TestCase):
+    def test_frigate_export_is_opt_in_and_secret_free(self):
+        registry = load(REGISTRY)
+        with patch.dict(os.environ, FRIGATE_LAB_ONE="private-url"):
+            config = frigate.config(registry)
+        self.assertEqual(set(config["camera_groups"]), {"nvr-01", "nvr-02"})
+        self.assertEqual(config["cameras"]["cam_020000000101"]["friendly_name"], "nvr-02.Reception")
+        self.assertNotIn("private-url", json.dumps(config))
+        self.assertNotIn("cam_020000000002", config["cameras"])
+        self.assertFalse(config["cameras"]["cam_020000000001"]["record"]["enabled"])
+        for value in ["rtsp://example.invalid", "FRIGATE_LAB_TWO"]:
+            registry["cameras"]["cam-01"]["frigate_stream_env"] = value
+            with self.assertRaises(ValueError):
+                frigate.config(registry)
+
     def test_named_nvr_and_duplicate_identity(self):
         entries = setup.enroll(REGISTRY, "north", "198.51.100.15", "LAB-15")
         entries["cameras"]["cam-03"] = {
@@ -69,6 +83,10 @@ class Onboarding(unittest.TestCase):
                 self.assertEqual([row["name"] for row in rows], ["nvr-01.cam-02"])
             rows = client.get("/api/cameras?sort=seen").json()["results"]
             self.assertEqual(rows[0]["last"]["device"], "leaf-01")
+            self.assertEqual(
+                client.get("/api/cameras?q=nvr-02.").json()["results"][0]["name"], "nvr-02.East lobby"
+            )
+            self.assertEqual(nvrs[2]["status"], "Unavailable")
             self.assertEqual(client.get("/api/cameras?sort=invalid").status_code, 422)
             self.assertEqual(client.get("/api/cameras?q=missing").json()["results"], [])
         types = setup.credential_types(REGISTRY)

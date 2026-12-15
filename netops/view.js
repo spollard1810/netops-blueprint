@@ -1,143 +1,386 @@
-const $ = selector => document.querySelector(selector);
-let watched = '', timer, request, displayed, page = 'recorders';
+const $ = (selector) => document.querySelector(selector);
+const views = {
+  fleet: [
+    "Cameras",
+    "Camera inventory",
+    "Recorder assignments, power and last known switch connections.",
+  ],
+  recorders: [
+    "Recorders",
+    "Network video recorders",
+    "Select a recorder to inspect its assigned cameras.",
+  ],
+  history: ["MAC history", "MAC history", "Trace recent sightings across approved switches."],
+};
+let page = "fleet",
+  watched = "",
+  selected = "",
+  query = "",
+  sort = "name",
+  state = "all";
+let devices = [],
+  cameras = [],
+  sightings = [],
+  timer,
+  request,
+  previous;
 
+function el(tag, value, cls) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (value != null) node.textContent = value;
+  return node;
+}
+function icon(name) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(node.namespaceURI, "use");
+  use.setAttribute("href", "#i-" + name);
+  node.setAttribute("aria-hidden", "true");
+  node.append(use);
+  return node;
+}
+function button(label, cls, action) {
+  const node = el("button", label, cls);
+  node.type = "button";
+  node.onclick = action;
+  return node;
+}
+function pair(main, sub, cls) {
+  const box = el("span", main ?? "—", cls);
+  if (sub) box.append(el("small", sub));
+  return box;
+}
+function entity(type, label, sub, click) {
+  const node = button(null, "entity", click);
+  const badge = el("span", null, "icon");
+  badge.append(icon(type));
+  node.append(badge, pair(label, sub));
+  return node;
+}
+function action(label, click) {
+  const node = button(label, "action", click);
+  node.append(icon("arrow"));
+  return node;
+}
+function pill(label, color = "") {
+  return el("span", label, "pill " + color);
+}
+function metric(label, number, symbol, color, selected, click) {
+  const node = button(null, "metric", click);
+  const badge = el("span", null, "icon " + color);
+  badge.append(icon(symbol));
+  node.append(el("span", label), badge, el("strong", number));
+  node.setAttribute("aria-pressed", String(selected));
+  return node;
+}
 function row(parent, values, labels) {
-  const tr = document.createElement('tr');
+  const tr = el("tr");
   values.forEach((value, index) => {
-    const cell = document.createElement(labels ? 'td' : 'th');
+    const cell = el(labels ? "td" : "th");
     if (labels) cell.dataset.label = labels[index];
     if (value instanceof Node) cell.append(value);
-    else cell.textContent = value ?? '—';
+    else cell.textContent = value ?? "—";
     tr.append(cell);
   });
   parent.append(tr);
-  return tr;
 }
-
-function show(next,mac='') {
+function date(value) {
+  if (!value) return "Never";
+  const [day, time] = new Date(value).toISOString().slice(0, 19).split("T");
+  return pair(day, time, "date");
+}
+const powered = (item) => item.poe?.code === 1;
+const status = (item) => {
+  if (!item.poe) return pill("Unknown");
+  if (!powered(item)) return pill(item.poe.code === 0 ? "Disconnected" : "Check PoE", "red");
+  return pill("Powered", "green");
+};
+function show(next, mac = "") {
+  if (page === "fleet") query = $("#filter").value;
   page = next;
   watched = mac;
-  for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-pressed',String(button.id === page));
-  $('form').hidden = page !== 'history';
-  $('#mac').value = mac;
-  $('#cameras').hidden = !mac;
-  $('#filters').hidden = page !== 'fleet';
-  $('h2').textContent = page === 'recorders' ? 'Network video recorders' : page === 'fleet' ? 'Camera fleet' : mac ? 'History · ' + mac : 'MAC history';
-  $('h2').focus({preventScroll:true});
-  displayed = undefined;
-  $('thead').replaceChildren(); $('tbody').replaceChildren();
+  const [title, heading, intro] = views[page];
+  document
+    .querySelectorAll("nav button")
+    .forEach((node) => node.setAttribute("aria-pressed", String(node.id === page)));
+  $("#crumb").textContent = title;
+  $("h1").textContent = heading;
+  $("#intro").textContent = mac ? `Switch observations for ${mac}` : intro;
+  $("form").hidden = page !== "history";
+  $("#back").hidden = !mac;
+  $(".search").hidden = page === "history";
+  $("#mac").value = mac;
+  $("#filter").value = page === "fleet" ? query : "";
+  $("#filter").placeholder =
+    page === "fleet" ? "Search name, MAC, switch or port" : "Search name, address, model or serial";
+  $("#state").hidden = $("#sort").hidden = page !== "fleet";
+  $("#state").value = state;
+  $("#sort").value = sort;
+  if (page === "history") {
+    sightings = [];
+    if (!mac) $("#mac").focus();
+  }
+  previous = undefined;
+  render();
   refresh();
 }
-
-function macLink(value) {
-  const button = document.createElement('button');
-  button.className = 'link'; button.textContent = value;
-  button.setAttribute('aria-label','Watch ' + value);
-  button.onclick = () => show('history',value);
-  return button;
+function filterFleet(prefix = "", status = "all") {
+  query = prefix;
+  state = status;
+  $("#filter").value = prefix;
+  show("fleet");
 }
-
-function render(data) {
-  const labels = page === 'recorders' ? ['NVR','Address','Model','Serial','Firmware','Cameras','Status'] : watched ? ['Switch','Port','VLAN','Last seen (UTC)','State'] :
-    ['Camera','MAC address','NVR port','Firmware','PoE','Switch / port','Last seen (UTC)','Review'];
-  const snapshot = JSON.stringify(data.results);
-  if (displayed === snapshot) return;
-  displayed = snapshot;
-  $('thead').replaceChildren(); $('tbody').replaceChildren();
-  row($('thead'), labels);
-  for (const item of data.results) {
-    if (page === 'recorders') {
-      const button = document.createElement('button');
-      button.className = 'link'; button.textContent = item.name;
-      button.setAttribute('aria-label','Show cameras on ' + item.name);
-      button.onclick = () => {$('#filter').value = item.name+'.'; show('fleet')};
-      const tr = row($('tbody'),[button,item.address,item.model,item.serial,item.firmware,item.cameras,item.status],labels);
-      tr.lastChild.className = item.status === 'Available' ? 'good' : 'notice';
-      continue;
-    }
-    const values = watched ? [item.device,item.port,item.vlan,item.seen && new Date(item.seen).toISOString().slice(0,19).replace('T',' '),item.stale ? 'Stale' : item.active ? 'Active' : 'Historical'] :
-      [item.name,macLink(item.mac),item.port,item.firmware,item.poe?.description,
-       item.last && item.last.device+' / '+item.last.port+(item.last.stale ? ' (stale)' : ''),
-       item.last?.seen ? new Date(item.last.seen).toISOString().slice(0,19).replace('T',' ') : 'Never',item.issues.join(' · ') || 'No exceptions'];
-    if (item.poe?.watts) values[4] += ' · '+item.poe.watts+' W';
-    const tr = row($('tbody'),values,labels);
-    if (item.stale || item.issues?.length) tr.lastChild.className = 'notice';
+function inspect(item) {
+  selected = item.mac;
+  $("#detail-title").textContent = item.name;
+  const fields = [
+    ["MAC address", item.mac],
+    ["Recorder", item.recorder],
+    ["PoE port", item.port],
+    ["Power draw", item.poe?.watts != null ? item.poe.watts + " W" : "Unknown"],
+    ["Recorder model", item.model],
+    ["Firmware", item.firmware],
+    ["Last switch", item.last?.device],
+    ["Switch port", item.last?.port],
+    ["VLAN", item.last?.vlan],
+    [
+      "Last seen (UTC)",
+      item.last?.seen ? new Date(item.last.seen).toISOString().slice(0, 19).replace("T", " ") : "Never",
+    ],
+  ];
+  const dl = el("dl");
+  fields.forEach(([key, value]) => dl.append(el("dt", key), el("dd", value ?? "—")));
+  const body = $("#detail-body");
+  body.replaceChildren(status(item));
+  if (item.issues.length) body.append(el("p", item.issues.join(" · "), "warning"));
+  body.append(dl);
+  if (!$("#detail").open) $("#detail").showModal();
+}
+function render() {
+  const prefix = $("#filter").value.trim().toLowerCase();
+  if (page === "fleet") query = $("#filter").value;
+  const data = JSON.stringify([page, watched, prefix, state, sort, devices, cameras, sightings]);
+  if (data === previous) return;
+  previous = data;
+  $("#camera-count").textContent = cameras.length;
+  $("#nvr-count").textContent = devices.length;
+  const sources = devices.map((device) => {
+    const node = button(null, "", () => filterFleet(device.name + "."));
+    node.append(
+      el("span", null, "dot " + (device.status === "Available" ? "green" : "amber")),
+      el("span", device.name),
+      el("span", device.cameras),
+    );
+    node.setAttribute("aria-pressed", String(page === "fleet" && prefix === device.name + "."));
+    return node;
+  });
+  $("#sources").replaceChildren(...sources);
+  $("#metrics").replaceChildren(
+    metric("Cameras", cameras.length, "camera", "", page === "fleet" && state === "all" && !prefix, () =>
+      filterFleet(),
+    ),
+    metric("Recorders", devices.length, "server", "purple", page === "recorders", () =>
+      show("recorders"),
+    ),
+    metric(
+      "PoE powered",
+      cameras.filter(powered).length,
+      "plug",
+      "green",
+      page === "fleet" && state === "powered",
+      () => filterFleet("", "powered"),
+    ),
+    metric(
+      "Needs review",
+      cameras.filter((item) => item.issues.length).length,
+      "alert",
+      "amber",
+      page === "fleet" && state === "attention",
+      () => filterFleet("", "attention"),
+    ),
+  );
+  let labels, rows, noun, empty;
+  if (page === "recorders") {
+    labels = ["Recorder", "Address", "Model", "Firmware", "Cameras", "Status", ""];
+    noun = "recorder";
+    rows = devices
+      .filter((d) =>
+        [d.name, d.address, d.serial, d.model].some((v) => v?.toLowerCase().includes(prefix)),
+      )
+      .map((d) => {
+        const open = () => filterFleet(d.name + ".");
+        return [
+          entity("server", d.name, d.serial, open),
+          el("span", d.address, "mono"),
+          d.model,
+          d.firmware,
+          d.cameras,
+          pill(d.status, d.status === "Available" ? "green" : "amber"),
+          action("Cameras", open),
+        ];
+      });
+    empty = prefix
+      ? "No matching recorders."
+      : "No recorders registered. Open the setup guide to enroll one.";
+  } else if (page === "history") {
+    labels = ["Switch", "Port", "VLAN", "Last seen (UTC)", "Observation"];
+    noun = "observation";
+    rows = sightings.map((r) => [
+      pair(r.device, r.switch),
+      r.port,
+      r.vlan,
+      date(r.seen),
+      r.stale ? pill("Stale", "amber") : r.active ? pill("Active", "green") : pill("Historical"),
+    ]);
+    empty = watched
+      ? "No sightings on approved switches. Watching for updates."
+      : "Enter a MAC address above or select a camera from the inventory.";
+  } else {
+    labels = ["Camera / MAC", "Recorder", "PoE", "Last switch", "Last seen (UTC)", "Review", ""];
+    noun = "camera";
+    const filtered = cameras.filter((c) => {
+      if (
+        (state === "powered" && !powered(c)) ||
+        (state === "attention" && !c.issues.length) ||
+        (state === "missing" && c.last?.seen)
+      )
+        return false;
+      return (
+        [c.name, c.mac, c.last?.device, c.last?.port].some((v) => v?.toLowerCase().includes(prefix)) ||
+        (/^[\da-f.:\-]+$/.test(prefix) && c.mac.replaceAll(":", "") === prefix.replace(/[:.\-]/g, ""))
+      );
+    });
+    rows = filtered.map((c) => {
+      const open = () => inspect(c);
+      return [
+        entity("camera", c.name, c.mac, open),
+        pair(c.recorder, "Port " + c.port),
+        status(c),
+        pair(c.last?.device, c.last?.port),
+        date(c.last?.seen),
+        c.issues.length
+          ? pill(c.issues.length + " issue" + (c.issues.length === 1 ? "" : "s"), "amber")
+          : pill("Clear", "green"),
+        action("Details", open),
+      ];
+    });
+    empty = cameras.length
+      ? "No cameras match your filters. Select Cameras to reset."
+      : "No observations yet. Check recorder setup or wait for the next refresh.";
+  }
+  const head = el("thead"),
+    body = el("tbody");
+  row(head, labels);
+  rows.forEach((values) => row(body, values, labels));
+  $("table").replaceChildren(head, body);
+  $("#message").hidden = rows.length !== 0;
+  $("#message").textContent = empty;
+  $("#status").textContent = `${rows.length} ${noun}${rows.length === 1 ? "" : "s"}`;
+  $("#cadence").textContent =
+    page === "history" && !watched ? "" : `Auto-refresh · ${page === "history" ? 15 : 5}s`;
+  if ($("#detail").open) {
+    const current = cameras.find((item) => item.mac === selected);
+    if (current) inspect(current);
+    else $("#detail").close();
   }
 }
-
 async function get(path, signal) {
-  const response = await fetch(path,{signal,redirect:'manual'});
-  if (response.type === 'opaqueredirect' || [401,403].includes(response.status)) {
-    $('#login').hidden = false;
-    throw Error('Session expired or access denied. Sign in with an authorized account.');
+  const response = await fetch(path, { signal, redirect: "manual" });
+  if (response.type === "opaqueredirect" || [401, 403].includes(response.status)) {
+    $("#login").hidden = false;
+    throw Error("Sign in with an authorized account to view this workspace.");
   }
-  if (!response.ok) throw Error(response.status === 422 ? 'Enter a complete MAC address.' : 'Data unavailable. Check the service status or try again.');
+  if (!response.ok) throw Error("Inventory unavailable. Check the service status or try again.");
   return response.json();
 }
-
 async function refresh() {
-  clearTimeout(timer); request?.abort();
+  clearTimeout(timer);
+  request?.abort();
   if (document.hidden) return;
-  if (page === 'history' && !watched) {
-    request = undefined;
-    $('#status').textContent = 'Enter a MAC address above or select a camera.';
-    $('#message').hidden = true;
-    $('#mac').focus();
-    return;
-  }
-  const controller = request = new AbortController();
-  $('#message').hidden = true; $('#login').hidden = true;
-  if (!displayed) $('#status').textContent = 'Updating…';
-  let retry = true;
+  const controller = (request = new AbortController());
+  $("#refresh").disabled = true;
+  $("#login").hidden = true;
   try {
-    const query = new URLSearchParams({sort:$('#sort').value,q:$('#filter').value.trim()});
-    const data = await get(page === 'recorders' ? '/api/recorders' : watched ? '/api/mac/'+encodeURIComponent(watched) : '/api/cameras?'+query,controller.signal);
-    if (controller !== request) return;
-    $('#mode').textContent = data.demo ? 'Offline sample' : 'Netdisco / AXIS';
-    $('#logout').hidden = data.demo;
-    render(data);
-    const noun = page === 'recorders' ? 'recorder' : watched ? 'observation' : 'camera';
-    $('#status').textContent = `${data.results.length} ${noun}${data.results.length === 1 ? '' : 's'} · Checked ${new Date(data.checked).toLocaleTimeString()}`;
-    if (!data.results.length) {
-      $('#message').textContent = page === 'recorders' ? 'No recorders registered. Open the setup guide.' : watched ? 'No sightings on approved switches. Watching for updates.' : $('#filter').value ? 'No matching camera. Try the NVR name or the full MAC address.' : 'No camera observations yet. Check the setup guide or wait for the next refresh.';
-      $('#message').hidden = false;
-    }
+    const [recorders, fleet, trace] = await Promise.all([
+      get("/api/recorders", controller.signal),
+      get("/api/cameras?sort=" + sort, controller.signal),
+      watched ? get("/api/mac/" + encodeURIComponent(watched), controller.signal) : null,
+    ]);
+    if (request !== controller) return;
+    devices = recorders.results;
+    cameras = fleet.results;
+    sightings = trace?.results || [];
+    $("#mode").textContent = fleet.demo ? "Offline sample" : "Authenticated";
+    $("#logout").hidden = fleet.demo;
+    $("#clock").textContent = "Checked " + new Date(fleet.checked).toISOString().slice(11, 19) + " UTC";
+    render();
   } catch (error) {
-    if (controller !== request || controller.signal.aborted) return;
-    $('thead').replaceChildren(); $('tbody').replaceChildren(); displayed = undefined;
-    $('#message').textContent = error.message; $('#message').hidden = false;
-    retry = $('#login').hidden && !error.message.includes('MAC address');
-    $('#status').textContent = retry ? 'Retrying in 15 seconds' : 'Paused';
+    if (controller.signal.aborted || controller !== request) return;
+    devices = [];
+    cameras = [];
+    sightings = [];
+    previous = undefined;
+    render();
+    $("dialog[open]")?.close();
+    $("#clock").textContent = "Not connected";
+    $("#mode").textContent = "Unavailable";
+    $("#message").textContent = error.message;
+    $("#message").hidden = false;
   } finally {
-    if (controller === request && retry && !document.hidden) timer = setTimeout(refresh,watched || !$('#message').hidden ? 15000 : 5000);
+    if (request === controller) {
+      $("#refresh").disabled = false;
+      if (!document.hidden && $("#login").hidden)
+        timer = setTimeout(refresh, page === "history" ? 15000 : 5000);
+    }
   }
 }
-
-$('form').onsubmit = event => {
+$("form").onsubmit = (event) => {
   event.preventDefault();
-  const value = $('#mac').value.trim();
-  if (!/^(?:[0-9a-f]{12}|[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})$/i.test(value)) {
-    $('#mac').setCustomValidity('Enter a complete MAC address, such as 02:00:00:00:00:01.');
-    $('#mac').reportValidity(); return;
+  const value = $("#mac").value.trim();
+  if (
+    !/^(?:[0-9a-f]{12}|[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})$/i.test(
+      value,
+    )
+  ) {
+    $("#mac").setCustomValidity("Use a complete MAC, such as 02:00:00:00:00:01.");
+    $("#mac").reportValidity();
+    return;
   }
-  show('history',value.replace(/[:.-]/g,'').toLowerCase().match(/../g).join(':'));
+  show("history", value.replace(/[:.-]/g, "").toLowerCase().match(/../g).join(":"));
 };
-$('#mac').oninput = () => $('#mac').setCustomValidity('');
-$('#cameras').onclick = () => show('fleet');
-$('#recorders').onclick = () => show('recorders');
-$('#fleet').onclick = () => {$('#filter').value = ''; show('fleet')};
-$('#history').onclick = () => show('history',watched);
-$('#refresh').onclick = refresh;
-$('#sort').onchange = refresh;
-$('#filter').oninput = () => {clearTimeout(timer);request?.abort();request = undefined;timer = setTimeout(refresh,180)};
-$('#setup').onclick = async () => {
-  $('dialog').showModal(); $('#readiness').textContent = 'Checking workspace…';
+$("#mac").oninput = () => $("#mac").setCustomValidity("");
+$("#fleet").onclick = () => filterFleet();
+$("#recorders").onclick = () => show("recorders");
+$("#history").onclick = () => show("history", watched);
+$("#back").onclick = () => show("fleet");
+$("#trace").onclick = () => {
+  $("#detail").close();
+  show("history", selected);
+};
+$("#filter").oninput = render;
+$("#sort").onchange = () => {
+  sort = $("#sort").value;
+  refresh();
+};
+$("#state").onchange = () => {
+  state = $("#state").value;
+  render();
+};
+$("#refresh").onclick = refresh;
+$("#setup").onclick = async () => {
+  $("#guide").showModal();
+  $("#readiness").textContent = "Checking workspace…";
   try {
-    const info = await get('/api/setup');
-    $('#readiness').textContent = info.demo ? `Offline sample · ${info.devices} devices. No credentials required.` :
-      `${info.devices} approved devices · ${info.configured} of ${info.recorders} recorder credential sets supplied. Check the fleet for connection results.`;
-  } catch (error) { $('#readiness').textContent = error.message; }
+    const info = await get("/api/setup");
+    $("#readiness").textContent = info.demo
+      ? `Offline sample · ${info.devices} network devices. No credentials required.`
+      : `${info.devices} approved devices · ${info.configured} of ${info.recorders} recorder credentials supplied. Check Recorders for connection results.`;
+  } catch (error) {
+    $("#readiness").textContent = error.message;
+  }
 };
-$('#close').onclick = () => $('dialog').close();
-document.addEventListener('visibilitychange',refresh);
+document
+  .querySelectorAll(".close")
+  .forEach((button) => (button.onclick = () => button.closest("dialog").close()));
+document.addEventListener("visibilitychange", refresh);
 refresh();
