@@ -235,6 +235,10 @@ def check_identity(device, pin, facts, library):
 def admitted(device, pin, *, write=False):
     """An active asset is not in itself authorization to poll or change it."""
     row = NetBox().one("dcim/devices", name=device.name, site=device.site)
+    check_admission(device, pin, row, write=write)
+
+
+def check_admission(device, pin, row, *, write=False):
     required = {"netdisco-approved"}
     if write:
         required.add("mac-notify-approved")

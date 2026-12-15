@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIClient
 
-from netops import bootstrap, camera_sync, change, netbox, recorders, topology
+from netops import bootstrap, camera_sync, change, dispatch, inbox, netbox, recorders, topology
 from netops.catalog import definition
 from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
 
@@ -76,6 +76,15 @@ def accept():
         ]
         nb.api("PATCH", f"dcim/devices/{pins[target.name]['netbox_id']}", json={"tags": tags})
         bootstrap.admitted(target, pin, write=True)
+        batch = [
+            ({"lease": 101}, inbox.Target(target, pin, "macsuck")),
+            (
+                {"lease": 102},
+                inbox.Target(devices[1], {"serial": facts[devices[1].name]["serial"]}, "macsuck"),
+            ),
+        ]
+        assert dispatch._eligible(batch) == {101}
+        print("Batch admission kept only the tagged switch")
         print("NetBox denied untagged switch and accepted reviewed identity and tags")
         fields = {"url": nb.url, "fields": camera_sync.schema(nb)}
         camera_sync.publish(nb, fields, change.digest(fields))

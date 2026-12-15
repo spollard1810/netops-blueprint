@@ -1,0 +1,28 @@
+[Unit]
+Description=Drain approved network refresh requests to Netdisco
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=netops-refresh
+WorkingDirectory=/srv/netops
+EnvironmentFile=/etc/netops/refresh.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/netops/.venv/bin/python -m netops.dispatch serve --root /etc/netops/inventory
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=10s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+CPUQuota=25%
+MemoryMax=192M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

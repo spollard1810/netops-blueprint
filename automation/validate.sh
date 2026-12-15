@@ -29,6 +29,7 @@ fi
 python -m netops_inventory.setup awx --registry examples/cameras.yml > "$work/credential-types.json"
 python lab/routers.py generate
 docker compose -f lab/generated/compose.json config -q
+LAB_DB_PASSWORD=offline-validation docker compose -f lab/queue.compose.yml --profile metrics config -q
 cd deploy/compose
 sh generate-env.sh
 docker compose --profile '*' config -q

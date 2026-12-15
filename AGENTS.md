@@ -1,5 +1,7 @@
 # Handoff contract
 
+- Keep Netdisco as collection authority. Read docs/refresh-queue.md before enabling optional event damping. Never point a load harness at an operational database or let a telemetry collector launch jobs. Use one scheduled polling owner per scope.
+
 - **No forks; configuration first.** The reference adapter is optional. Prefer NetBox native filters, fields and links, existing AWX templates and the existing PostgreSQL updater. Do not deploy parallel custom services. Only adopt code when a specific unsupported gap and an owner are documented.
 
 - **Brownfield first.** Read docs/migration.md and docs/scale.md. Existing NetBox, controller jobs and identity policies win. Never apply bootstrap manifests to the work environment. Inventory and classify all existing schedules and writers before proposing changes. GitHub Enterprise is the target; the project may still use Gitea during transition.

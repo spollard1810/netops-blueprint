@@ -139,7 +139,9 @@ class Brownfield(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "earlier wave"):
             bootstrap.execute(policy, self.devices, LIB, 1)
 
-    @patch.dict(os.environ, NETDISCO_URL="https://netdisco.invalid", NETDISCO_API_KEY="fixture")
+    @patch.dict(
+        os.environ, NETDISCO_URL="https://netdisco.invalid", NETDISCO_API_KEY="fixture", clear=True
+    )
     @patch("netops.refresh.source.request")
     @patch("netops.refresh.observed")
     def test_refresh_cooldown_backpressure_and_action(self, observed, request):

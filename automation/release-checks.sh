@@ -3,6 +3,7 @@
 # Requires the project's Python environment, kubectl, Docker and outbound schema access.
 set -eu
 cd "$(dirname "$0")/.."
+sh lab/queue.sh --metrics
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 schema=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8

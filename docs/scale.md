@@ -17,6 +17,8 @@ These are engineering targets, not a certification. Keep the PoC at 8 vCPU, 32 G
 - **One canary:** compare one known NVR's roster with the camera team, verify a known move, verify that an unchanged repeat proposes zero writes and confirm the help desk can find the port. Stop if counts fall unexpectedly, mappings conflict, input is stale, or API errors rise. Disable the new schedule first; retain previous observations. Expand to one site only after the owner signs off.
 - **One actionable notification:** route failed or overdue inventory jobs to the existing AWX notification channel. Summarize by recorder and actionable exceptions; never page once per camera or on every successful sync. Measure time to locate an endpoint and recurring tickets, not new services deployed.
 
+For the measured PostgreSQL coalescer, optional stable slots, compute limits and queue-specific signals see [refresh queue](refresh-queue.md). This is an exception path, not a reason to own a second fleet scheduler.
+
 ## Workload boundaries
 
 | Workload | Start here | Widen only when |

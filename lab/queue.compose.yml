@@ -1,0 +1,26 @@
+# Disposable synthetic tests only. No access to a management network.
+services:
+  db:
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    cpus: 1.0
+    mem_limit: 512m
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=24, -c, jit=off]
+    environment:
+      POSTGRES_DB: refresh_lab
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?set a random disposable password}
+    ports: ['127.0.0.1::5432']
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, refresh_lab]
+      interval: 1s
+      timeout: 2s
+      retries: 20
+  metrics:
+    profiles: [metrics]
+    image: telegraf:1.37.3-alpine@sha256:495e1a87940f6d48b11a6585579a3f18fdb042e4802aef12ea5606aa54805b9f
+    user: telegraf
+    cpus: 0.5
+    mem_limit: 256m
+    volumes: ['../deploy/queue/telegraf.conf:/etc/telegraf/telegraf.conf:ro']
+    environment:
+      REFRESH_METRICS_DSN: postgresql://lab_monitor:${LAB_DB_PASSWORD}@db/refresh_lab?sslmode=disable
+    command: [telegraf, --test, --config, /etc/telegraf/telegraf.conf]
