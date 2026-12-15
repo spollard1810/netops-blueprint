@@ -1,6 +1,14 @@
 # Network operations blueprint
 
-**Existing NetBox and AWX? Start with the [migration plan](docs/migration.md) and [agent contract](AGENTS.md).** Reuse installed services and existing jobs. The full Compose and K3s stacks are optional lab references, not an upgrade path.
+**Already running NetBox and AWX?** Give your agent the [copy-ready migration prompt](AGENT_PROMPT.md), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). Start with an assessment, not an install. Compose and K3s are for a separate lab.
+
+| Stage | Repository for operational changes | Identity |
+|---|---|---|
+| PoC | Existing **private Gitea** project, protected branches and existing AWX jobs | Existing local logins, groups and service accounts |
+| After PoC acceptance | Private GitHub Enterprise, after a reviewed [cutover](docs/migration.md#github-enterprise-cutover) | Keep current application logins; follow the destination Git host's access policy |
+| Optional later project | Same private operational repository | Evaluate [Okta federation](docs/identity.md) separately |
+
+This public repository is **reference material only**. Never use it as an AWX project, Argo CD sync source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
 
 **Camera migration · 0.3.0:** [Start with one read-only preflight](docs/migration.md#camera-cutover). Existing recorder definitions now need explicit `camera_sites` for publication. NetBox is a consumer of the shared inventory model, not the owner of live observations.
 
@@ -27,7 +35,8 @@ flowchart LR
   axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
   pg --> awx
   nd --> awx
-  okta[Okta] --> nb
+  local[Existing local users and groups] --> nb
+  local --> awx
 ```
 
 ## Onboard a brownfield site
@@ -40,7 +49,7 @@ Keep native Netdisco polling. For bursty sites, the optional [slotted refresh in
 
 ## Add a recorder to NetBox camera inventory
 
-Edit [inventory/cameras.yml](inventory/cameras.yml) in the private GitHub Enterprise repository. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in AWX and manual Argo CD promotion. No NetBox plugin or access to its database is required.
+Edit [inventory/cameras.yml](inventory/cameras.yml) in the private Gitea project during the PoC, then in the private Enterprise project after cutover. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in AWX and manual Argo CD promotion. No NetBox plugin or access to its database is required.
 
 ## Run locally, no device access
 
@@ -66,11 +75,11 @@ python -m netops_inventory.setup check-nvrs
 
 | Authority | What it owns | What it must not do |
 |---|---|---|
-| GitHub Enterprise / Gitea | approved targets, hardware YAML, links, recipes, change requests and deployment | store plaintext configuration, tokens or interactive logs |
+| Private Gitea, then GitHub Enterprise | approved targets, hardware YAML, links, recipes, change requests and deployment | store plaintext configuration, tokens or interactive logs |
 | SolarWinds | candidate address for an approved NodeID | enroll targets or overwrite approved mappings |
 | NetBox | DCIM/IPAM, canonical hardware and approved cabling | infer cable or device identity from a learned MAC |
 | AWX | credential binding, schedules, approval, audit history | launch arbitrary commands or accept untrusted branches |
 | Netdisco / AXIS | switch sightings, neighbor observations, NVR inventory and camera identifiers | infer camera health or control any camera or recorder |
 | Argo CD | Kubernetes AWX operator and instance | run device changes on cluster sync |
 
-The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; camera inventory is optional. Existing NetBox, Gitea, Netdisco DB, Okta broker or AWX installations can replace local services independently. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.
+The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; camera inventory is optional. Reuse existing NetBox, Gitea, Netdisco and AWX installations independently. Neither Okta nor Keycloak is required. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.

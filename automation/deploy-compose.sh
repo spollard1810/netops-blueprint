@@ -10,7 +10,7 @@ revision=$(git rev-parse HEAD)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$revision" ]; then exit 0; fi
 git verify-commit "$revision"
 set -- --env-file /etc/netops/compose.env
-if [ -f /etc/netops/okta.env ]; then set -- "$@" --env-file /etc/netops/okta.env; fi
+# Preserve the site's selected subset. Never infer federation from an env file on disk.
 docker compose "$@" -f deploy/compose/compose.yaml up --build -d --wait --wait-timeout 600
 printf '%s\n' "$revision" > "$stamp.next"
 mv "$stamp.next" "$stamp"

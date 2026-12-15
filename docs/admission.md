@@ -1,6 +1,6 @@
 # Brownfield inventory admission
 
-**Three different permissions:** documenting an asset, collecting observations and changing its configuration. None implies the next. NetBox [device status](https://netbox.readthedocs.io/en/stable/models/dcim/device/) describes lifecycle, not authorization. An in-service 2960 can be Active and permanently poll-only. Do not invent a Pending Approval status for working equipment. Use the existing change system or protected GitHub Enterprise PR and the AWX approval node, not a custom NetBox plugin.
+**Three different permissions:** documenting an asset, collecting observations and changing its configuration. None implies the next. NetBox [device status](https://netbox.readthedocs.io/en/stable/models/dcim/device/) describes lifecycle, not authorization. An in-service 2960 can be Active and permanently poll-only. Do not invent a Pending Approval status for working equipment. Use the existing change system or protected private Gitea PR (GitHub Enterprise after cutover) and the AWX approval node, not a custom NetBox plugin.
 
 ## Start with SolarWinds
 

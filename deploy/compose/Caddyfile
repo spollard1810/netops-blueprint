@@ -1,6 +1,4 @@
-{$SSO_HOST} {
-	reverse_proxy 127.0.0.1:8082
-}
+# Local accounts: expose only the approved application origins.
 {$GIT_HOST} {
 	reverse_proxy 127.0.0.1:3000
 }
