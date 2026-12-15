@@ -166,7 +166,13 @@ def correlate(devices, rows, snapshot=None):
     for item in rows:
         row = dict(item, issues=item["issues"].copy())
         recent = observed.get(row["mac"], [])
+        downstream = [r for r in recent if r.get("attachment") != "transit"]
+        if recent and not downstream:
+            row["issues"].append("transit observation only")
+        recent = downstream
         row["last"] = recent[0] if recent else None
+        if row["last"] and row["last"].get("attachment") == "wireless":
+            row["issues"].append("wireless association, not a switch port")
         active = [r for r in recent if r["active"] and not r["stale"]]
         if row["mac"] and not active:
             row["issues"].append("no recent MAC observation")

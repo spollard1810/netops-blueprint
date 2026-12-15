@@ -10,6 +10,8 @@ PLATFORMS = {
     "nxos": "Cisco",
     "aoscx": "Aruba",
     "aos": "Aruba",
+    "aruba-wlc": "Aruba",
+    "aruba-ap": "Aruba",
     "eos": "Arista",
     "panos": "Palo Alto Networks",
     "ion": "Palo Alto Networks",
@@ -50,6 +52,7 @@ class Device:
     model: str
     source_id: str
     element_id: str = ""
+    transit_ports: tuple[str, ...] = ()
 
     def __post_init__(self):
         for value in (self.name, self.site, self.role):
@@ -63,6 +66,13 @@ class Device:
         ):
             raise ValueError(f"{self.name}: expected canonical IP address")
         label(self.model)
+        if self.platform in {"aruba-wlc", "aruba-ap"} and self.role not in (
+            {"wlc"} if self.platform == "aruba-wlc" else {"ap", "mesh-portal", "mesh-point"}
+        ):
+            raise ValueError("wireless platform and role mismatch")
+        if not isinstance(self.transit_ports, (list, tuple)):
+            raise ValueError("transit_ports must be a list")
+        object.__setattr__(self, "transit_ports", tuple(label(p, 64) for p in self.transit_ports))
         if not re.fullmatch(r"[1-9][0-9]{0,9}", self.source_id):
             raise ValueError("expected quoted SolarWinds NodeID")
         if self.platform == "ion":

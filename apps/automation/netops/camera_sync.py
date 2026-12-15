@@ -22,6 +22,7 @@ FIELDS = {
     "cam_seen": ("Last seen (published UTC)", "datetime"),
     "cam_power": ("Port PoE", "text"),
     "cam_discovery": ("Switch discovery (published UTC)", "datetime"),
+    "cam_wireless": ("Wireless association", "text"),
     "cam_issues": ("Network observations", "text"),
 }
 
@@ -121,6 +122,23 @@ def _observed(row, old, recorder_id):
     prior = _timestamp(old.get("cam_seen"))
     if seen > datetime.now(UTC).isoformat() or (prior and prior > seen):
         return fields
+    if last.get("attachment") == "wireless":
+        fields.update(
+            cam_wireless=f"{last['device']} / {last['port']}",
+            cam_switch=None,
+            cam_port=None,
+            cam_power=None,
+            cam_discovery=None,
+            cam_vlan=str(last["vlan"]) if last["vlan"] is not None else None,
+        )
+        if (
+            old.get("cam_wireless") != fields["cam_wireless"]
+            or not prior
+            or datetime.fromisoformat(seen) - datetime.fromisoformat(prior) >= timedelta(days=1)
+        ):
+            fields["cam_seen"] = seen
+        return fields
+    fields["cam_wireless"] = None
     power = row.get("poe") or {}
     location = {
         "cam_switch": last["device"],

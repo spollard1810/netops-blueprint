@@ -28,7 +28,11 @@ def plan(device, path):
         r"[a-zA-Z0-9-]{1,64}", change["serial"]
     ):
         raise ValueError("invalid change or serial")
-    if device.platform not in PORTS or not re.fullmatch(PORTS[device.platform], change["interface"]):
+    if (
+        device.platform not in PORTS
+        or change["interface"] in device.transit_ports
+        or not re.fullmatch(PORTS[device.platform], change["interface"])
+    ):
         raise ValueError("unsupported platform or interface")
     for key in ["before", "after"]:
         if (

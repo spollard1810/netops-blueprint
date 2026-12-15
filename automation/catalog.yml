@@ -2,6 +2,9 @@
 review: pending-independent-acceptance
 jobs:
   solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal}
+  intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only}
+  bootstrap: {access: write, scope: approved-site-wave, target: switch-mac-notifications, approval: plan-sha256}
+  refresh: {access: read, scope: one-approved-switch, output: netdisco-queue-decision}
   facts: {access: read, scope: one-device, output: normalized-facts}
   mac: {access: read, scope: one-mac, output: location-history}
   cameras: {access: read, scope: registered-assets, output: exception-report}

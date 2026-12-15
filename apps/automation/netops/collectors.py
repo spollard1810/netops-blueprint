@@ -22,6 +22,16 @@ DRIVERS = {
 def connect(device: Device):
     from netmiko import ConnectHandler
 
+    if device.platform not in DRIVERS or device.role not in {
+        "access",
+        "core",
+        "distribution",
+        "leaf",
+        "spine",
+        "router",
+    }:
+        raise ValueError("endpoint is not eligible for switch access")
+
     return ConnectHandler(
         device_type=DRIVERS[device.platform],
         host=device.address,
@@ -56,7 +66,12 @@ def switch_facts(platform: str, info: str, hardware: str = "") -> Facts:
         return Facts(
             field(r"^\s*Model Number\s*:\s*(\S+)", info),
             field(r"^\s*System Serial Number\s*:\s*(\S+)", info),
-            field(r"^Cisco IOS(?: XE)? Software, Version +([^,\s]+)", info),
+            field(
+                r"^Cisco IOS XE Software, Version +([^,\s]+)"
+                if "Cisco IOS XE Software, Version" in info
+                else r"^Cisco IOS Software, (?:[^\n]*?\b)?Version +([^,\s]+)",
+                info,
+            ),
         )
     if platform == "nxos":
         pid, serial = field(r'^NAME: *"?Chassis"?,[^\n]*\nPID: *([^,\s]+)[^\n]*SN: *(\S+)', hardware)

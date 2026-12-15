@@ -10,6 +10,12 @@ python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
 netops --inventory examples/inventory.yml validate examples/facts.json
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+python -m netops_inventory.intake examples/swis.json --approved examples/inventory.yml > "$work/candidates.json"
+ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
+for policy in inventory/sites/*.yml; do
+    [ -f "$policy" ] || continue
+    netops --inventory inventory/devices.yml site-check "$policy"
+done
 netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > "$work/links.yml"
 netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
 diff -u examples/topology.mmd "$work/topology.mmd"

@@ -28,6 +28,10 @@ flowchart LR
   okta[Okta] --> nb
 ```
 
+## Onboard a brownfield site
+
+Start with the [SolarWinds to NetBox admission policy](docs/admission.md) and [switch prerequisites, command templates and AWX rollout](docs/switch-bootstrap.md). `examples/bootstrap.yml` is an offline rehearsal, not authorization. Review all 13 targets locally with `netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json`. The optional [AWX playbook](automation/bootstrap.yml) separates inventory intake, planning, approval and single-switch Netdisco refresh. APs and controllers are observation-only. Protect both ends of every wireless bridge.
+
 ## Add a recorder to NetBox camera inventory
 
 Edit [inventory/cameras.yml](inventory/cameras.yml) in the private GitHub Enterprise repository. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in AWX and manual Argo CD promotion. No NetBox plugin or access to its database is required.

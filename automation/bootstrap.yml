@@ -1,0 +1,55 @@
+---
+# Bind the operation, site and revision to the template; do not expose arbitrary extra vars.
+- name: Site-scoped MAC observation onboarding
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: "{{ playbook_dir | dirname }}"
+    policy_path: "inventory/sites/{{ site_id | default('') }}.yml"
+    scope_args: [netops, --inventory, inventory/devices.yml]
+  tasks:
+    - name: Require a reviewed scope and separate read/write launches
+      ansible.builtin.assert:
+        that:
+          - operation in ['intake', 'rehearse', 'plan', 'apply', 'refresh', 'event', 'gateway']
+          - operation in ['intake','rehearse'] or site_id is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['refresh', 'event', 'gateway'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['plan', 'apply'] or wave | string is match('^[0-9]{1,3}$')
+          - (operation == 'apply' and approval | default('') is match('^[a-f0-9]{64}$')) or (operation != 'apply' and approval | default('') == '')
+    - name: Report all SolarWinds nodes for review only
+      when: operation == 'intake'
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv: [python, -m, netops_inventory.intake, --swis]
+      register: candidates
+      changed_when: false
+    - name: Show restricted candidate report
+      when: operation == 'intake'
+      ansible.builtin.debug:
+        msg: "{{ candidates.stdout | from_json }}"
+    - name: Assess example inventory without credentials or connections
+      when: operation == 'rehearse'
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv: [netops, --inventory, examples/inventory.yml, bootstrap, examples/bootstrap.yml, --facts, examples/facts.json]
+      register: example
+      changed_when: false
+    - name: Inspect or apply one approved wave serially
+      when: operation in ['plan', 'apply']
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv: "{{ scope_args + ['bootstrap', policy_path, '--site', site_id, '--wave', wave | string] + (['--approve', approval] if operation == 'apply' else []) }}"
+      register: rollout
+      changed_when: operation == 'apply' and 'already converged' not in rollout.stdout
+    - name: Request at most one Netdisco job without a device login
+      when: operation in ['refresh', 'event', 'gateway']
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv: "{{ scope_args + ['refresh', asset, policy_path, '--site', site_id, '--reason', ('operator' if operation == 'refresh' else operation)] }}"
+      register: refresh_result
+      changed_when: false
+    - name: Report assessment, digest, backup references or queue decision
+      when: operation != 'intake'
+      ansible.builtin.debug:
+        msg: "{{ (example.stdout | default(rollout.stdout | default(refresh_result.stdout | default('{}')))) | from_json }}"

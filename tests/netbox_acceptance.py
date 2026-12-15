@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIClient
 
-from netops import camera_sync, change, netbox, recorders, topology
+from netops import bootstrap, camera_sync, change, netbox, recorders, topology
 from netops.catalog import definition
 from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
 
@@ -62,6 +62,21 @@ def accept():
         ]
         print("Read-only NetBox target match and drift checks passed")
         nb = netbox.NetBox()
+        target = devices[0]
+        pin = {"serial": facts[target.name]["serial"]}
+        try:
+            bootstrap.admitted(target, pin)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Active is not permission to poll")
+        tags = [
+            nb.api("POST", "extras/tags", json={"name": name, "slug": name})["id"]
+            for name in ("netdisco-approved", "mac-notify-approved")
+        ]
+        nb.api("PATCH", f"dcim/devices/{pins[target.name]['netbox_id']}", json={"tags": tags})
+        bootstrap.admitted(target, pin, write=True)
+        print("NetBox denied untagged switch and accepted reviewed identity and tags")
         fields = {"url": nb.url, "fields": camera_sync.schema(nb)}
         camera_sync.publish(nb, fields, change.digest(fields))
         assert not camera_sync.schema(nb)

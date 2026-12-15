@@ -5,6 +5,7 @@ from .netbox import NetBox
 
 def checked(devices, links):
     names = {d.name for d in devices}
+    transit = {(d.name, p) for d in devices for p in d.transit_ports}
     occupied = set()
     for link in links:
         if set(link) != {"a", "b"} or link["a"][0] == link["b"][0]:
@@ -12,6 +13,8 @@ def checked(devices, links):
         for device, port in (link["a"], link["b"]):
             if device not in names or not re.fullmatch(r"[a-zA-Z0-9_./: -]{1,64}", port):
                 raise ValueError("invalid port or unapproved endpoint")
+            if (device, port) in transit:
+                raise ValueError("protected transit port: document the bridge separately")
             if (device, port) in occupied:
                 raise ValueError("multiple links for one port")
             occupied.add((device, port))

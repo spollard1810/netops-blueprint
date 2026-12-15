@@ -125,7 +125,7 @@ services:
     profiles: [netdisco]
     depends_on: {nd-init: {condition: service_completed_successfully}}
     environment: {PGPASSWORD: '${ND_DB:?}'}
-    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker; GRANT SELECT (ip,port,status) ON device_port_power TO tracker; GRANT SELECT (ip,last_discover) ON device TO tracker;']
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker; GRANT SELECT (ip,port,status) ON device_port_power TO tracker; GRANT SELECT (ip,serial,last_discover,last_macsuck,last_arpnip) ON device TO tracker;']
   nd-web:
     <<: *runtime
     image: netdisco/netdisco:2.122000-web@sha256:c33ae4e4af4d8c48db18c79adb54b3da3c5b328b3f9d23132290060498b5d8c5

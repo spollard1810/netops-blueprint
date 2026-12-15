@@ -10,7 +10,18 @@ import yaml
 from netops_inventory import cameras, connectivity, netdisco, registry, source
 from netops_inventory.model import Facts, inventory, load
 
-from . import backup, camera_sync, change, collectors, diode, netbox, recorders, topology
+from . import (
+    backup,
+    bootstrap,
+    camera_sync,
+    change,
+    collectors,
+    diode,
+    netbox,
+    recorders,
+    refresh,
+    topology,
+)
 from .catalog import components, definition
 from .snippets import render
 
@@ -32,6 +43,17 @@ def parser():
         return cmd
 
     job("solarwinds", sample=True)
+    job("site-check").add_argument("policy", type=Path)
+    cmd = job("bootstrap", write=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("--site")
+    scope = cmd.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--facts", type=Path)
+    scope.add_argument("--wave", type=int)
+    cmd = job("refresh", target=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("--site", required=True)
+    cmd.add_argument("--reason", choices=["operator", "event", "gateway"], default="operator")
     job("validate").add_argument("facts", type=Path)
     job("collect", target=True)
     job("backup", target=True)
@@ -83,6 +105,26 @@ def run(args):
             raise ValueError("device not in approved inventory")
         device = matches[0]
     match args.cmd:
+        case "site-check":
+            policy, _ = bootstrap.site(devices, args.policy)
+            if policy["site"] != args.policy.stem:
+                raise ValueError("site must match filename")
+            emit({"site": policy["site"], "members": len(policy["switches"])})
+        case "bootstrap" | "refresh":
+            policy, scope = bootstrap.site(devices, args.policy)
+            if args.site != policy["site"] and (args.site or not getattr(args, "facts", None)):
+                raise ValueError("site does not match policy")
+            if args.cmd == "refresh":
+                if policy["mode"] != "live" or device.name not in policy["switches"]:
+                    raise ValueError("outside approved collection scope")
+                bootstrap.admitted(device, policy["switches"][device.name])
+                emit(refresh.enqueue(device, policy["switches"][device.name], args.reason))
+            elif args.facts:
+                if args.approve:
+                    raise ValueError("offline assessment cannot be applied")
+                emit(bootstrap.assessment(policy, scope, load(args.facts), args.library))
+            else:
+                emit(bootstrap.execute(policy, scope, args.library, args.wave, args.approve))
         case "solarwinds":
             raw = load(args.sample) if args.sample else source.swis(devices)
             print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")

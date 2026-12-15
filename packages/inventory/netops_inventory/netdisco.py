@@ -60,6 +60,8 @@ def sightings(keys, devices, sample=None, *, fleet=False):
     if not grouped:
         return grouped
     switches = {d.address: d.name for d in devices}
+    wireless = {d.address for d in devices if d.platform in {"aruba-wlc", "aruba-ap"}}
+    transit = {(d.address, port) for d in devices for port in d.transit_ports}
     now = datetime.now(UTC)
     max_age = int(os.getenv("MAC_MAX_AGE", "900"))
     limit = 2 if fleet else 30
@@ -75,18 +77,36 @@ def sightings(keys, devices, sample=None, *, fleet=False):
             CROSS JOIN LATERAL (
                 SELECT host(switch) AS switch, port, vlan, active, time_last AT TIME ZONE %s AS seen
                 FROM node WHERE mac=requested.mac AND switch=ANY(%s::inet[])
-                ORDER BY (%s AND active IS TRUE AND time_last AT TIME ZONE %s
+                ORDER BY (%s AND (host(switch)||'/'||port)=ANY(%s::text[])),
+                         (%s AND active IS TRUE AND time_last AT TIME ZONE %s
                           BETWEEN %s::timestamptz - make_interval(secs => %s) AND %s) DESC NULLS LAST,
                          time_last DESC NULLS LAST, switch, port, vlan LIMIT %s
             ) AS observed"""
         allowed = list(switches)
+        excluded = [f"{ip}/{port}" for ip, port in transit]
         for batch in batched(grouped, 500):
-            params = (list(batch), zone, allowed, fleet, zone, now, max_age, now, limit)
+            params = (
+                list(batch),
+                zone,
+                allowed,
+                fleet,
+                excluded,
+                fleet,
+                zone,
+                now,
+                max_age,
+                now,
+                limit,
+            )
             for row in query(sql, params):
                 grouped[row["mac"]].append(row)
     for rows in grouped.values():
         for row in rows:
             row["device"] = switches[row["switch"]]
+            if row["switch"] in wireless:
+                row["attachment"] = "wireless"
+            elif (row["switch"], row["port"]) in transit:
+                row["attachment"] = "transit"
             seen = row["seen"]
             if isinstance(seen, str):
                 seen = datetime.fromisoformat(seen)
@@ -95,7 +115,11 @@ def sightings(keys, devices, sample=None, *, fleet=False):
             row["stale"] = age is None or age < 0 or age > max_age
         # SQL bounds the result, but an outer query does not guarantee subquery ordering.
         rows.sort(
-            key=lambda r: (bool(fleet and r["active"] and not r["stale"]), r["seen"] or ""),
+            key=lambda r: (
+                not fleet or r.get("attachment") != "transit",
+                bool(fleet and r["active"] and not r["stale"]),
+                r["seen"] or "",
+            ),
             reverse=True,
         )
         del rows[limit:]
@@ -109,6 +133,7 @@ def port_power(rows, devices, sample=None):
         (r["last"]["switch"], r["last"]["port"])
         for r in rows
         if r["last"]
+        and not r["last"].get("attachment")
         and r["last"]["switch"] in allowed
         and "multiple active locations" not in r["issues"]
     }
@@ -136,6 +161,7 @@ def history(value, devices, sample=None):
 
 def neighbors(devices, sample=None):
     names = {d.address: d.name for d in devices}
+    transit = {(d.address, p) for d in devices for p in d.transit_ports}
     addresses = list(names)
     rows = (
         load(sample)["links"]
@@ -149,6 +175,8 @@ def neighbors(devices, sample=None):
     )
     links = set()
     for row in rows:
+        if (row["ip"], row["port"]) in transit or (row["remote"], row["remote_port"]) in transit:
+            continue
         a = (names[row["ip"]], row["port"])
         b = (names[row["remote"]], row["remote_port"])
         if a[0] != b[0]:

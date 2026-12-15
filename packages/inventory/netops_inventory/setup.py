@@ -27,6 +27,7 @@ BINDINGS = {
     "NetBox": (("NETBOX_URL",), ("NETBOX_TOKEN",)),
     "Diode": (("DIODE_URL", "DIODE_CLIENT_ID"), ("DIODE_CLIENT_SECRET",)),
     "Netdisco": ((), ("NETDISCO_DSN",)),
+    "Netdisco queue": (("NETDISCO_URL",), ("NETDISCO_API_KEY",)),
     "Camera updater": ((), ("UPDATER_DSN",)),
     "Archive": (("BACKUP_REMOTE", "AGE_RECIPIENTS"), ()),
 }
