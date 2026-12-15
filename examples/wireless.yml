@@ -1,0 +1,4 @@
+# Observation-only supplement. Merge reviewed entries into the private inventory, never into switch waves.
+- {name: wlc-01, address: 192.0.2.41, site: lab, role: wlc, platform: aruba-wlc, model: Aruba 7205, source_id: '41'}
+- {name: ap1, address: 192.0.2.42, site: lab, role: mesh-portal, platform: aruba-ap, model: Aruba AP-575, source_id: '42'}
+- {name: ap2, address: 192.0.2.43, site: lab, role: mesh-point, platform: aruba-ap, model: Aruba AP-575, source_id: '43'}

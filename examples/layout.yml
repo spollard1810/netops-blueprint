@@ -1,0 +1,4 @@
+direction: LR
+labels: {core-01: Lab Core, leaf-01: West Leaf}
+hide: []
+add: []

@@ -1,0 +1,10 @@
+# Add approved recorders only. Replace {} with indented rows, for example:
+# recorders:
+#   west: {address: 198.51.100.10, netbox_id: 412, camera_role_id: 15, camera_type_id: 27, camera_sites: [harbor]}
+# camera_sites is required for publishing. For multiple sites supply item.site from the
+# approved updater mapping or a reviewed site annotation. Never infer it from the recorder IP.
+# Use your existing role and inventory-only device type IDs, not the example IDs.
+# No secrets, camera exports or observations. Empty by default: no targets.
+recorders: {}
+# Optional reviewed annotations keyed by recorder + external_id. See docs/onboarding.md.
+cameras: {}

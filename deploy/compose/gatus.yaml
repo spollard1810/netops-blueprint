@@ -1,0 +1,20 @@
+# Full PoC only. Internal service checks; no device access, credentials or asset data.
+web:
+  port: 8080
+storage:
+  type: memory
+  maximum-number-of-results: 120
+  maximum-number-of-events: 30
+endpoints:
+  - name: Gitea
+    url: http://gitea:3000/api/healthz
+    interval: 1m
+    conditions: ['[STATUS] == 200', '[BODY].status == pass']
+  - name: NetBox
+    url: http://netbox:8080/login/
+    interval: 1m
+    conditions: ['[STATUS] == 200']
+  - name: Netdisco
+    url: http://nd-web:5000/health
+    interval: 1m
+    conditions: ['[STATUS] == 200', '[BODY].db == ok', '[BODY].workers > 0']

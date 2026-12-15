@@ -1,0 +1,8 @@
+recorders:
+  nvr-01: {address: 198.51.100.10, netbox_id: 401, serial: LAB-NVR-01, camera_sites: [lab]}
+  nvr-02: {address: 198.51.100.12, netbox_id: 402, camera_sites: [lab, annex]}
+  nvr-03: {address: 198.51.100.13, netbox_id: 403}
+# Optional network annotations. Inventory is supplied by the NVR, not this list.
+cameras:
+  cam-01: {recorder: nvr-01, external_id: c01, mac: '02:00:00:00:00:01', expected: [leaf-01, Ethernet1]}
+  cam-02: {recorder: nvr-01, external_id: c02, mac: '02:00:00:00:00:02'}

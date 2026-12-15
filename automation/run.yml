@@ -1,0 +1,51 @@
+---
+- name: Execute one approved network operation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: "{{ playbook_dir | dirname }}"
+    inventory_path: inventory/devices.yml
+    jobs:
+      solarwinds: [solarwinds]
+      facts: [collect, "{{ asset | default('') }}"]
+      sync: [sync, "{{ asset | default('') }}", --sink, netbox]
+      diode: [sync, "{{ asset | default('') }}", --sink, diode]
+      backup: [backup, "{{ asset | default('') }}"]
+      description: [change, "{{ asset | default('') }}", "changes/{{ ticket | default('') }}.yml"]
+      cameras: [cameras, inventory/cameras.yml]
+      nvr_check: [nvr-check, inventory/cameras.yml]
+      camera_fields: [camera-fields]
+      diagnostics_views: [diagnostics, inventory/diagnostics.yml]
+      diagnostics_access: [diagnostics, inventory/diagnostics.yml, --section, access]
+      camera_preflight: [camera-preflight, inventory/cameras.yml, "{{ recorder | default('') }}"]
+      camera_sync: [camera-sync, inventory/cameras.yml, "{{ recorder | default('') }}"]
+      camera_http: [camera-http, inventory/cameras.yml, "{{ annotation | default('') }}"]
+      nvr_pull: [nvr-pull, inventory/cameras.yml, "{{ recorder | default('') }}"]
+      topology: [neighbors]
+      cables: [cables, topology/approved.yml]
+      mac: [mac, "{{ mac_address | default('') }}"]
+  tasks:
+    - name: Reject unbounded targets and invalid approvals
+      ansible.builtin.assert:
+        that:
+          - operation in jobs
+          - operation not in ['camera_preflight','camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['facts','sync','diode','backup','description'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation != 'description' or ticket is match('^CHG-[0-9]+$')
+          - approval | default('') == '' or (operation in ['sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
+    - name: Run bounded job from the checked-out project
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv: "{{ ['netops','--inventory',inventory_path] + jobs[operation] + (['--approve',approval] if approval | default('') else []) }}"
+      register: outcome
+      changed_when: operation == 'backup' or (approval | default('') != '' and 'already converged' not in outcome.stdout)
+      failed_when: outcome.rc not in [0,2]
+    - name: Publish plan or observation to authorized workflow viewers
+      ansible.builtin.debug:
+        var: outcome.stdout
+    - name: Alert on camera or recorder conflicts
+      ansible.builtin.fail:
+        msg: Review inventory report before promotion
+      when: outcome.rc != 0

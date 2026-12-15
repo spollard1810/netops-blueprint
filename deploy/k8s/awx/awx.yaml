@@ -1,0 +1,28 @@
+apiVersion: awx.ansible.com/v1beta1
+kind: AWX
+metadata:
+  name: network
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  replicas: 1
+  service_type: clusterip
+  ingress_type: none
+  admin_password_secret: network-admin
+  secret_key_secret: network-secret-key
+  postgres_storage_requirements: {requests: {storage: 5Gi}}
+  postgres_resource_requirements:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+  web_resource_requirements:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {cpu: '1', memory: 1536Mi}
+  task_resource_requirements:
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {cpu: '1', memory: 2Gi}
+  ee_resource_requirements:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: '1', memory: 1Gi}
+  redis_resource_requirements:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}

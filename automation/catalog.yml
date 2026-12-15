@@ -1,0 +1,24 @@
+# Evidence belongs in the protected review repository, not self-attested here.
+review: pending-independent-acceptance
+jobs:
+  solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal}
+  intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only}
+  bootstrap: {access: write, scope: approved-site-wave, target: switch-mac-notifications, approval: plan-sha256}
+  refresh: {access: read, scope: one-approved-switch, output: netdisco-queue-decision}
+  facts: {access: read, scope: one-device, output: normalized-facts}
+  mac: {access: read, scope: one-mac, output: location-history}
+  cameras: {access: read, scope: registered-assets, output: exception-report}
+  camera_http: {access: read, scope: one-approved-camera, output: http-reachability}
+  camera_fields: {access: write, scope: dcim-camera-field-definitions, approval: plan-sha256}
+  diagnostics_views: {access: write, scope: netbox-shared-views, approval: plan-sha256}
+  diagnostics_access: {access: write, scope: reviewed-site-reader-groups, approval: plan-sha256}
+  camera_preflight: {access: read, scope: one-approved-recorder, output: camera-migration-summary}
+  camera_sync: {access: write, scope: one-approved-recorder, target: netbox, approval: plan-sha256}
+  nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison}
+  nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory}
+  topology: {access: read, scope: known-links, output: link-proposal}
+  backup: {access: archive, scope: one-device, output: encrypted-git-commit}
+  sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256}
+  diode: {access: write, scope: one-device, target: netbox-and-diode, approval: plan-sha256}
+  cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256}
+  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256}

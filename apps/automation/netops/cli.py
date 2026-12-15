@@ -1,0 +1,270 @@
+import argparse
+import json
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+import yaml
+
+from netops_inventory import cameras, connectivity, netdisco, registry, source
+from netops_inventory.model import Facts, inventory, load
+
+from . import (
+    backup,
+    bootstrap,
+    camera_sync,
+    change,
+    collectors,
+    diagnostics,
+    diode,
+    netbox,
+    recorders,
+    refresh,
+    topology,
+)
+from .catalog import components, definition
+from .snippets import render
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="netops")
+    root.add_argument("--inventory", type=Path, required=True)
+    root.add_argument("--library", type=Path, default=Path("catalog"))
+    cmds = root.add_subparsers(dest="cmd", required=True)
+
+    def job(name, *, target=False, write=False, sample=False):
+        cmd = cmds.add_parser(name)
+        if target:
+            cmd.add_argument("name")
+        if write:
+            cmd.add_argument("--approve", metavar="PLAN_SHA256")
+        if sample:
+            cmd.add_argument("--sample", type=Path)
+        return cmd
+
+    job("solarwinds", sample=True)
+    job("site-check").add_argument("policy", type=Path)
+    cmd = job("bootstrap", write=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("--site")
+    scope = cmd.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--facts", type=Path)
+    scope.add_argument("--wave", type=int)
+    cmd = job("refresh", target=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("--site", required=True)
+    cmd.add_argument("--reason", choices=["operator", "event", "gateway"], default="operator")
+    job("validate").add_argument("facts", type=Path)
+    job("collect", target=True)
+    job("backup", target=True)
+    job("sync", target=True, write=True).add_argument(
+        "--sink", choices=["netbox", "diode"], default="netbox"
+    )
+    job("render", target=True).add_argument("recipe", type=Path)
+    job("change", target=True, write=True).add_argument("file", type=Path)
+    cmd = job("mac", sample=True)
+    cmd.add_argument("value")
+    cmd.add_argument("--watch", action="store_true")
+    job("cameras", sample=True).add_argument("registry", type=Path)
+    job("nvr-check").add_argument("registry", type=Path)
+    job("camera-fields", write=True)
+    cmd = job("diagnostics", write=True)
+    cmd.add_argument("profile", type=Path)
+    cmd.add_argument("--section", choices=["views", "access", "home", "defaults"], default="views")
+    for operation in ("camera-preflight", "camera-sync"):
+        cmd = job(operation, write=operation == "camera-sync")
+        cmd.add_argument("registry", type=Path)
+        cmd.add_argument("recorder")
+    cmd = job("camera-http")
+    cmd.add_argument("registry", type=Path)
+    cmd.add_argument("annotation")
+    cmd = job("nvr-pull")
+    cmd.add_argument("registry", type=Path)
+    cmd.add_argument("recorder")
+    job("neighbors", sample=True)
+    cmd = job("diagram")
+    cmd.add_argument("links", type=Path)
+    cmd.add_argument("layout", type=Path)
+    job("cables", write=True).add_argument("links", type=Path)
+    return root
+
+
+def emit(value):
+    print(json.dumps(value, indent=2, sort_keys=True), flush=True)
+
+
+def reviewed(args, document):
+    if not args.approve:
+        emit({"plan": document, "sha256": change.digest(document)})
+        return False
+    change.authorize(document, args.approve)
+    return True
+
+
+def run(args):
+    devices = inventory(args.inventory)
+    if hasattr(args, "name"):
+        matches = [d for d in devices if d.name == args.name]
+        if not matches:
+            raise ValueError("device not in approved inventory")
+        device = matches[0]
+    match args.cmd:
+        case "site-check":
+            policy, _ = bootstrap.site(devices, args.policy)
+            if policy["site"] != args.policy.stem:
+                raise ValueError("site must match filename")
+            emit({"site": policy["site"], "members": len(policy["switches"])})
+        case "bootstrap" | "refresh":
+            policy, scope = bootstrap.site(devices, args.policy)
+            if args.site != policy["site"] and (args.site or not getattr(args, "facts", None)):
+                raise ValueError("site does not match policy")
+            if args.cmd == "refresh":
+                if policy["mode"] != "live" or device.name not in policy["switches"]:
+                    raise ValueError("outside approved collection scope")
+                bootstrap.admitted(device, policy["switches"][device.name])
+                emit(refresh.enqueue(device, policy["switches"][device.name], args.reason))
+            elif args.facts:
+                if args.approve:
+                    raise ValueError("offline assessment cannot be applied")
+                emit(bootstrap.assessment(policy, scope, load(args.facts), args.library))
+            else:
+                emit(bootstrap.execute(policy, scope, args.library, args.wave, args.approve))
+        case "solarwinds":
+            raw = load(args.sample) if args.sample else source.swis(devices)
+            print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")
+        case "validate":
+            raw = load(args.facts)
+            if raw.keys() != {d.name for d in devices}:
+                raise ValueError("facts and inventory selections differ")
+            serials = set()
+            for d in devices:
+                facts = Facts(**raw[d.name])
+                row = definition(args.library, d, facts)
+                if facts.serial in serials:
+                    raise ValueError("duplicate serial")
+                serials.add(facts.serial)
+                print(d.name, d.platform, row["slug"], sum(1 for _ in components(row)), "templates")
+        case "collect" | "backup" | "sync":
+            facts, config = collectors.collect(device, backup=args.cmd == "backup")
+            if args.cmd == "collect":
+                emit(asdict(facts))
+                return 0
+            row = definition(args.library, device, facts)
+            if args.cmd == "backup":
+                emit({"snapshot": backup.save(device, config)})
+                return 0
+            records = [(device, facts, row)]
+            indirect = args.sink == "diode"
+            plan = {
+                "sink": args.sink,
+                "device": asdict(device),
+                "facts": asdict(facts),
+                "definition": change.digest(row),
+                "url": source.endpoint("NETBOX_URL"),
+                "actions": netbox.sync(records, types_only=indirect),
+            }
+            if indirect:
+                plan["diode"] = source.endpoint("DIODE_URL")
+                plan["entities"] = len(diode.entities(records))
+            if reviewed(args, plan):
+                actions = netbox.sync(
+                    records, apply=True, types_only=indirect, expected=plan["actions"]
+                )
+                if indirect:
+                    diode.ingest(records)
+                emit({"writes": len(actions), "diode_submitted": indirect})
+        case "render":
+            print(render(Path("snippets"), device, args.recipe))
+        case "change":
+            plan = change.plan(device, args.file)
+            if reviewed(args, plan):
+                emit(change.apply_change(device, plan, args.approve))
+        case "mac":
+            while True:
+                emit(netdisco.history(args.value, devices, args.sample))
+                if not args.watch:
+                    break
+                time.sleep(15)
+        case "camera-http":
+            emit(connectivity.diagnostic(devices, args.registry, args.annotation))
+        case "diagnostics":
+            profile = diagnostics.profile(load(args.profile))
+            if args.section == "defaults":
+                if args.approve:
+                    raise ValueError("dashboard export is read-only")
+                emit(diagnostics.widgets(profile))
+                return 0
+            api = netbox.NetBox()
+            document = diagnostics.plan(api, profile, args.section)
+            if reviewed(args, document):
+                diagnostics.apply(api, document, args.approve)
+                emit({"writes": len(document["actions"])})
+        case "camera-preflight":
+            report = camera_sync.preflight(
+                netbox.NetBox(), devices, registry.read(args.registry, devices), args.recorder
+            )
+            emit(report)
+            if report["blocked"]:
+                return 2
+        case "camera-sync" | "camera-fields":
+            api = netbox.NetBox()
+            data = (
+                {"fields": camera_sync.schema(api)}
+                if args.cmd == "camera-fields"
+                else camera_sync.plan(
+                    api, devices, registry.read(args.registry, devices), args.recorder
+                )
+            )
+            document = {"url": api.url, **data}
+            if args.approve:
+                camera_sync.publish(api, document, args.approve)
+                counts = data.get("fields", data)
+                emit({k: len(v) for k, v in counts.items() if isinstance(v, list)})
+            else:
+                if data.get("missing"):
+                    emit({"blocked": True, "missing": data["missing"]})
+                    return 2
+                emit({"plan": document, "sha256": change.digest(document)})
+        case "nvr-check":
+            entries = registry.read(args.registry, devices)
+            report = recorders.verify(entries["recorders"])
+            emit(report)
+            if report["conflicts"]:
+                return 2
+        case "nvr-pull":
+            emit(cameras.pull(args.registry, args.recorder))
+        case "cameras":
+            rows = cameras.report(devices, args.registry, args.sample)
+            emit(rows)
+            if any(r["issues"] for r in rows):
+                return 2
+        case "neighbors":
+            print(yaml.safe_dump(netdisco.neighbors(devices, args.sample), sort_keys=False), end="")
+        case "diagram":
+            print(topology.diagram(devices, load(args.links), load(args.layout)))
+        case "cables":
+            links = load(args.links)
+            plan = {
+                "links": links,
+                "url": source.endpoint("NETBOX_URL"),
+                "actions": topology.cables(devices, links),
+            }
+            if reviewed(args, plan):
+                emit(topology.cables(devices, links, apply=True, expected=plan["actions"]))
+    return 0
+
+
+def main():
+    args = parser().parse_args()
+    try:
+        return run(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        # Transport and template exceptions can contain credentials or device output.
+        print(
+            f"{args.cmd} failed ({type(exc).__name__}); check inputs, identity and service logs",
+            file=sys.stderr,
+        )
+        return 1
