@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from . import backup, cameras, change, collectors, diode, frigate, netbox, netdisco, source, topology
+from . import backup, cameras, change, collectors, diode, netbox, netdisco, source, topology
 from .catalog import components, definition
 from .model import Facts, inventory, load
 from .snippets import render
@@ -42,7 +42,6 @@ def parser():
     cmd.add_argument("value")
     cmd.add_argument("--watch", action="store_true")
     job("cameras", sample=True).add_argument("registry", type=Path)
-    job("frigate-export").add_argument("registry", type=Path)
     cmd = job("nvr-pull")
     cmd.add_argument("registry", type=Path)
     cmd.add_argument("recorder")
@@ -130,8 +129,6 @@ def run(args):
                 if not args.watch:
                     break
                 time.sleep(15)
-        case "frigate-export":
-            print(yaml.safe_dump(frigate.config(load(args.registry)), sort_keys=False), end="")
         case "nvr-pull":
             emit(cameras.pull(args.registry, args.recorder))
         case "cameras":

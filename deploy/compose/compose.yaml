@@ -127,7 +127,7 @@ services:
     depends_on: {nd-init: {condition: service_completed_successfully}}
     environment: {PGPASSWORD: '${ND_DB:?}'}
     volumes: [./cameras.sql:/migrations/cameras.sql:ro]
-    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker;', -f, /migrations/cameras.sql]
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker;', -f, /migrations/cameras.sql]
   nd-web:
     <<: *runtime
     image: netdisco/netdisco:2.122000-web

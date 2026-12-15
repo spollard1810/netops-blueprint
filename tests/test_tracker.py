@@ -24,8 +24,9 @@ class Observations(unittest.TestCase):
         self.assertEqual([r["device"] for r in result.json()["results"]], ["leaf-01", "leaf-02"])
         self.assertFalse(client.get("/api/mac/020000000003").json()["results"])
         rows = client.get("/api/cameras").json()["results"]
-        self.assertEqual(rows[0]["poe"]["watts"], "3.4")
-        self.assertIn("check PoE", rows[1]["issues"])
+        self.assertEqual(rows[0]["match"], "Reviewed")
+        self.assertEqual(rows[2]["match"], "Netdisco IP")
+        self.assertEqual(rows[2]["last"]["port"], "Ethernet4")
         self.assertIn("no recent MAC observation", rows[1]["issues"])
 
     @patch.dict(
@@ -42,11 +43,7 @@ class Observations(unittest.TestCase):
             demo = TestClient(tracker.create_app())
             self.assertEqual(demo.get("/readyz").json(), {"status": "demo"})
 
-    def test_recorder_identity_and_ports(self):
-        xml = b"<PoeResponse><GetPortStatusesSuccess><PortStatus><Port>2</Port><StatusCode>4</StatusCode><Description>Power budget exceeded</Description></PortStatus></GetPortStatusesSuccess></PoeResponse>"
-        self.assertEqual(cameras.ports(xml)[2]["code"], 4)
-        with self.assertRaises(ValueError):
-            cameras.ports("<PoeResponse><GeneralError/></PoeResponse>")
+    def test_recorder_serial_pin_stops_wrong_recorder(self):
         with (
             patch.dict(os.environ, AXIS_NVR_01_USER="test", AXIS_NVR_01_PASSWORD="test"),
             patch("netops.cameras.request") as call,
@@ -87,7 +84,10 @@ class Observations(unittest.TestCase):
         ]
         with (
             patch("netops.netdisco.query", return_value=rows) as query,
-            patch("netops.cameras.read_nvr", return_value=load(SAMPLE)["recorders"]["nvr-01"]),
+            patch(
+                "netops.cameras.read_nvr",
+                side_effect=lambda name, _: load(SAMPLE)["recorders"][name] if name == "nvr-01" else [],
+            ),
         ):
             report = cameras.report(DEV, EX / "cameras.yml")
         self.assertIsNone(report[0]["last"])

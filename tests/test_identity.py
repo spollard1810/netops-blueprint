@@ -73,6 +73,7 @@ class LiveAccess(unittest.TestCase):
                 )
             allowed = client.get("/api/recorders", headers={"Authorization": self.token()})
             self.assertEqual(allowed.json()["results"][0]["name"], "nvr-01")
+            self.assertEqual(allowed.json()["results"][0]["status"], "Unavailable")
             result = client.get("/api/setup", headers={"Authorization": self.token()})
             self.assertEqual(result.status_code, 200)
             self.assertEqual(result.json()["devices"], 11)

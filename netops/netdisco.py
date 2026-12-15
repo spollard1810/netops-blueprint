@@ -29,6 +29,30 @@ def query(sql, params):
         return conn.execute(sql, params).fetchall()
 
 
+def resolve_addresses(addresses, sample=None):
+    """Return all recent active bindings for exact IPs, including conflicts across VRFs."""
+    if not addresses:
+        return {}
+    if sample is not None:
+        rows = sample.get("bindings", [])
+    else:
+        rows = query(
+            """SELECT DISTINCT host(ip) AS ip, mac::text AS mac FROM node_ip
+            WHERE ip=ANY(%s::inet[]) AND active IS TRUE
+            AND time_last AT TIME ZONE %s BETWEEN now()-make_interval(secs => %s) AND now()""",
+            (
+                sorted(addresses),
+                os.getenv("NETDISCO_TIMEZONE", "UTC"),
+                int(os.getenv("MAC_MAX_AGE", "900")),
+            ),
+        )
+    result = {}
+    for row in rows:
+        if row["ip"] in addresses:
+            result.setdefault(row["ip"], set()).add(mac(row["mac"]))
+    return result
+
+
 def sightings(keys, devices, sample=None, *, fleet=False):
     """One bounded read for the whole fleet. Prioritize fresh active rows only for camera status."""
     grouped = {key: [] for key in keys}

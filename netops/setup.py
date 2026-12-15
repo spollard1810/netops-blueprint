@@ -177,15 +177,17 @@ def enroll(path, name, address, serial):
     entries = load(path) if path.exists() else {"recorders": {}, "cameras": {}}
     name = identifier(name)
     address = str(ip_address(address))
-    serial = label(serial)
+    serial = label(serial) if serial else None
     for key, recorder in entries["recorders"].items():
         if (
             key.replace("-", "_") == name.replace("-", "_")
             or recorder["address"] == address
-            or recorder["serial"] == serial
+            or (serial and recorder.get("serial") == serial)
         ):
             raise ValueError("recorder name, address or serial already registered")
-    entries["recorders"][name] = {"address": address, "serial": serial}
+    entries["recorders"][name] = {"address": address}
+    if serial:
+        entries["recorders"][name]["serial"] = serial
     return entries
 
 
@@ -202,7 +204,9 @@ def main():
     nvr.add_argument("registry", type=Path)
     nvr.add_argument("name")
     nvr.add_argument("address")
-    nvr.add_argument("serial")
+    nvr.add_argument(
+        "serial", nargs="?", help="optional serial pin; requires Basic Device Information access"
+    )
     for name in ("axis", "okta"):
         command = commands.add_parser(name)
         command.add_argument("--output", type=Path, default=Path("/etc/netops") / (name + ".env"))

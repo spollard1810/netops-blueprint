@@ -30,13 +30,18 @@ def create_app():
     cache = {}
     recorder_cache = {}
     registry = load(root / "cameras.yml")
-    keys = [key for _, key, _ in cameras.registered(registry)]
+    cameras.bindings(registry)
+    if demo:
+        recorder_cache["recorders"] = cameras.read_recorders(registry, load(sample))
     persistent = not demo and bool(os.getenv("CAMERA_DSN"))
 
     def poll_recorders(stop):
         while not stop.is_set():
-            recorder_cache.update(recorders=cameras.read_recorders(registry), checked=monotonic())
-            stop.wait(30)
+            recorder_cache.update(
+                recorders=cameras.read_recorders(registry, previous=recorder_cache.get("recorders")),
+                checked=monotonic(),
+            )
+            stop.wait(300)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -120,6 +125,7 @@ def create_app():
             return {"status": "demo"}
         try:
             netdisco.query("SELECT mac, switch, port, vlan, active, time_last FROM node LIMIT 0", ())
+            netdisco.query("SELECT mac, ip, active, time_last FROM node_ip LIMIT 0", ())
             if persistent:
                 with camera_store.connect() as conn:
                     conn.execute("SELECT mac FROM netops.camera LIMIT 0")
@@ -139,25 +145,17 @@ def create_app():
     @app.get("/api/recorders")
     def recorders():
         rows = []
-        counts = {name: 0 for name in registry["recorders"]}
-        for camera in registry["cameras"].values():
-            counts[camera["recorder"]] += 1
-        samples = load(sample)["recorders"] if demo else {}
+        sources = recorder_cache.get("recorders", {})
         for name, info in sorted(registry["recorders"].items()):
-            checked = recorder_cache.get("checked")
-            observation = samples.get(name) if demo else recorder_cache.get("recorders", {}).get(name)
-            status = "Available" if observation else "Unavailable" if checked or demo else "Pending"
-            if not demo and checked and monotonic() > checked + 90:
-                status = "Overdue"
+            source = sources.get(name)
             rows.append(
                 {
                     "name": name,
                     "address": info["address"],
-                    "serial": info["serial"],
-                    "model": observation["model"] if observation else None,
-                    "firmware": observation["version"] if observation else None,
-                    "cameras": counts[name],
-                    "status": status,
+                    "serial": info.get("serial"),
+                    "cameras": len(source["items"]) if source and source["checked"] else None,
+                    "last_pull": source["checked"] if source else None,
+                    "status": source["status"] if source else "Pending",
                 }
             )
         return response(rows)
@@ -168,24 +166,31 @@ def create_app():
         if len(search) > 165:
             raise HTTPException(422, "Search too long")
         if persistent:
+            inventory_rows = recorder_cache.get("inventory", [])
+            keys = [r["mac"] for r in inventory_rows if r["mac"]]
             try:
-                return response(camera_store.fleet(keys, sort, search))
+                rows = camera_store.fleet(keys, sort, search) if keys else []
             except Error as exc:
                 raise HTTPException(503, "Camera store unavailable") from exc
-        with lock:
-            if cache.get("expires", 0) < monotonic():
-                try:
-                    rows = cameras.report(
-                        devices,
-                        registry,
-                        sample,
-                        nvrs=None if demo else recorder_cache.get("recorders", {}),
-                    )
-                except Error as e:
-                    raise HTTPException(503, "Netdisco unavailable") from e
-                cache.update(expires=monotonic() + 30, data=response(rows))
-            data = cache["data"]
-        rows = data["results"]
+            unmapped = [r for r in inventory_rows if not r["mac"]]
+            if not unmapped:
+                return response(rows)
+            rows.extend(unmapped)
+            data = response(rows)
+        else:
+            with lock:
+                if cache.get("expires", 0) < monotonic():
+                    try:
+                        snapshot = load(sample) if demo else None
+                        inventory_rows = cameras.inventory_rows(
+                            registry, recorder_cache.get("recorders", {}), snapshot
+                        )
+                        rows = cameras.correlate(devices, inventory_rows, snapshot)
+                    except Error as exc:
+                        raise HTTPException(503, "Netdisco unavailable") from exc
+                    cache.update(expires=monotonic() + 5, data=response(rows))
+                data = cache["data"]
+            rows = data["results"]
         if search:
             try:
                 key = netdisco.mac(search)
@@ -196,7 +201,7 @@ def create_app():
         if sort == "seen":
             rows = sorted(rows, key=lambda r: (r["last"] or {}).get("seen") or "", reverse=True)
         else:
-            rows = sorted(rows, key=lambda r: r[sort].lower())
+            rows = sorted(rows, key=lambda r: (not r[sort], (r[sort] or "").lower()))
         return {**data, "results": rows}
 
     return app

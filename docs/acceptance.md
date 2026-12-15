@@ -9,7 +9,7 @@
 | Diode | supported SDK pairing and ingestion/reconciliation logs; review metadata and field ownership | partial reconcile: stop direct writes and resolve pending batch |
 | Backup | escrowed identity, off-host archive, decryption drill and vendor completeness check | partial or rejected configuration: never rotate last good copy |
 | Device write | isolated approved switch, read-back parser, one description, backup, injected drift, retained job log | any failure: observe actual running state and use inverse reviewed change |
-| MAC / cameras | authorized MAC, correct switch, UTC freshness, unavailable NVR, absent PoE and camera moved | treat absent evidence as unknown; no reset or media capture |
+| MAC / cameras | read-only NVR listing, unique IP mapping, correct switch, UTC freshness, unavailable or empty NVR and moved MAC | treat missing network evidence as unknown; no camera login, media or control |
 | Topology | compare both ends with approved patch schedule, diff Mermaid and verify overrides | occupied end or stale sighting: no overwrite; remove only reviewed new cable |
 | Identity | signed assertion, assigned and unassigned users, removed membership, expiry, direct proxy isolation | deny on validation failure; disable external route on uncertainty |
 | VM | record memory, CPU, disk headroom during jobs and rollout; restore databases and archive to isolated host | 80% disk or OOM: stop jobs, preserve state, resize or offload |

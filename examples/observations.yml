@@ -1,18 +1,18 @@
 recorders:
   nvr-01:
-    model: AXIS S3008
-    version: 12.3.1
-    ports:
-      1: {code: 1, description: Connected - PoE, watts: '3.4'}
-      2: {code: 0, description: Not connected, watts: '0'}
+    - {name: nvr-01.cam-01, external_id: c01, serial: LAB01, address: 198.51.100.101}
+    - {name: nvr-01.cam-02, external_id: c02, serial: LAB02, address: 198.51.100.102}
   nvr-02:
-    model: AXIS S3016
-    version: 12.3.1
-    ports:
-      1: {code: 1, description: Connected - PoE, watts: '4.1'}
-      2: {code: 1, description: Connected - PoE, watts: '5.0'}
-      3: {code: 1, description: Connected - PoE, watts: '3.7'}
-  nvr-03: null
+    - {name: nvr-02.Reception, external_id: front, serial: LAB11, address: 198.51.100.111}
+    - {name: nvr-02.East lobby, external_id: east, serial: LAB12, address: 198.51.100.112}
+    - {name: nvr-02.Loading bay, external_id: bay, serial: LAB13, address: 198.51.100.113}
+  nvr-03:
+    - {name: nvr-03.Entrance, external_id: entry, serial: LAB21, address: 198.51.100.121}
+    - {name: nvr-03.Parking, external_id: garage, serial: LAB22, address: 198.51.100.122}
+bindings:
+  - {ip: 198.51.100.111, mac: '02:00:00:00:01:01'}
+  - {ip: 198.51.100.112, mac: '02:00:00:00:01:02'}
+  - {ip: 198.51.100.113, mac: '02:00:00:00:01:03'}
 nodes:
   - {mac: '02:00:00:00:00:01', switch: 192.0.2.5, port: Ethernet1, vlan: '20', active: true, seen: '2026-01-01T12:44:10+00:00'}
   - {mac: '02:00:00:00:00:01', switch: 192.0.2.9, port: Ethernet2, vlan: '20', active: false, seen: '2026-01-01T11:40:10+00:00'}

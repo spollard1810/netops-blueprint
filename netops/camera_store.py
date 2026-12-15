@@ -25,6 +25,9 @@ def connect():
 
 
 def observe(rows, checked):
+    rows = [row for row in rows if row["mac"]]
+    if not rows:
+        return
     for row in rows:
         last = row["last"]
         if last and (not last["seen"] or datetime.fromisoformat(last["seen"]) > checked):
@@ -71,8 +74,11 @@ def fleet(keys, order="name", search=""):
 def refresh(devices, registry, stop: Event, cache):
     while not stop.is_set():
         try:
-            rows = cameras.report(devices, registry, nvrs=cache.get("recorders", {}))
-            observe(rows, datetime.now(UTC))
+            if "recorders" in cache:
+                inventory = cameras.inventory_rows(registry, cache["recorders"])
+                rows = cameras.correlate(devices, inventory)
+                observe(rows, datetime.now(UTC))
+                cache["inventory"] = inventory
         except (psycopg.Error, ValueError, KeyError, OSError) as exc:
             logging.error("Camera refresh failed: %s", type(exc).__name__)
         stop.wait(5)

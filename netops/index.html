@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NetOps · Camera operations</title>
+    <title>NetOps · Camera network diagnostics</title>
     <link rel="stylesheet" href="/view.css" />
     <script defer src="/view.js"></script>
   </head>
@@ -64,14 +64,14 @@
     </aside>
     <div class="workspace">
       <header>
-        <span>Physical security</span><svg><use href="#i-arrow" /></svg
+        <span>Network diagnostics</span><svg><use href="#i-arrow" /></svg
         ><strong id="crumb">Cameras</strong><span id="mode" class="tag">Connecting</span>
       </header>
       <main>
         <div class="heading">
           <div>
             <h1>Camera inventory</h1>
-            <p id="intro">Recorder assignments, power and last known switch connections.</p>
+            <p id="intro">Read-only NVR inventory and last known network locations.</p>
           </div>
           <div class="actions">
             <span id="clock"></span
@@ -89,14 +89,15 @@
                 type="search"
                 id="filter"
                 aria-label="Search inventory"
-                placeholder="Search name, MAC, switch or port"
+                placeholder="Search name, IP, MAC, switch, port or VLAN"
                 autocomplete="off"
                 maxlength="165"
             /></label>
             <select id="state" aria-label="Filter by status">
               <option value="all">All statuses</option>
               <option value="attention">Needs review</option>
-              <option value="powered">PoE powered</option>
+              <option value="recent">Recent sighting</option>
+              <option value="unmapped">Unmapped</option>
               <option value="missing">No sighting</option>
             </select>
             <select id="sort" aria-label="Sort cameras">
@@ -126,9 +127,7 @@
           <a id="login" href="/" hidden>Sign in again</a>
           <footer><span id="status" aria-live="polite"></span><span id="cadence"></span></footer>
         </section>
-        <p class="note">
-          Network and PoE observations do not confirm recording. All timestamps are UTC.
-        </p>
+        <p class="note">Network observations are not camera health checks. All timestamps are UTC.</p>
       </main>
     </div>
     <dialog id="detail" aria-labelledby="detail-title">
@@ -156,15 +155,15 @@
         <li>
           <strong>Review inventory</strong>
           <p>
-            Select an NVR to filter cameras. Open a camera for power, location and history. Approve
-            changes in Git.
+            Select an NVR to filter its inventory. Open a camera for IP, VLAN, switch port and MAC
+            history.
           </p>
         </li>
         <li>
           <strong>Enroll AXIS recorders</strong>
           <p>
-            Run the enrollment command on Ubuntu. After Git review, use the hidden credential prompt and
-            the AWX NVR pull job.
+            Register approved recorders in Git and supply inventory-only API credentials. The tracker
+            pulls their lists automatically. No camera logins are needed.
           </p>
           <code>python -m netops.setup add-nvr --help</code
           ><code>python -m netops.setup axis inventory/cameras.yml</code>

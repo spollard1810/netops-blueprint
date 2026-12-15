@@ -1,12 +1,8 @@
 recorders:
   nvr-01: {address: 198.51.100.10, serial: LAB-NVR-01}
-  nvr-02: {address: 198.51.100.12, serial: LAB-NVR-02}
-  nvr-03: {address: 198.51.100.13, serial: LAB-NVR-03}
+  nvr-02: {address: 198.51.100.12}
+  nvr-03: {address: 198.51.100.13}
+# Optional network annotations. Inventory is supplied by the NVR, not this list.
 cameras:
-  cam-01: {mac: '02:00:00:00:00:01', recorder: nvr-01, port: 1, expected: [leaf-01, Ethernet1], frigate_stream_env: FRIGATE_LAB_ONE}
-  cam-02: {mac: '02:00:00:00:00:02', recorder: nvr-01, port: 2}
-  west-01: {mac: '02:00:00:00:01:01', recorder: nvr-02, camera_name: Reception, port: 1, frigate_stream_env: FRIGATE_LAB_TWO}
-  west-02: {mac: '02:00:00:00:01:02', recorder: nvr-02, camera_name: East lobby, port: 2}
-  west-03: {mac: '02:00:00:00:01:03', recorder: nvr-02, camera_name: Loading bay, port: 3}
-  annex-01: {mac: '02:00:00:00:02:01', recorder: nvr-03, camera_name: Entrance, port: 1}
-  annex-02: {mac: '02:00:00:00:02:02', recorder: nvr-03, camera_name: Parking, port: 2}
+  cam-01: {recorder: nvr-01, external_id: c01, mac: '02:00:00:00:00:01', expected: [leaf-01, Ethernet1]}
+  cam-02: {recorder: nvr-01, external_id: c02, mac: '02:00:00:00:00:02'}

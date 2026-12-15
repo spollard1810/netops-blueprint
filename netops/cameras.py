@@ -1,4 +1,7 @@
+"""Read recorder inventories only. Camera addresses are data, never connection targets."""
+
 import os
+from datetime import UTC, datetime
 from ipaddress import ip_address
 
 from defusedxml import ElementTree
@@ -6,104 +9,88 @@ from requests import RequestException
 from requests.auth import HTTPDigestAuth
 
 from .model import identifier, label, load
-from .netdisco import mac, sightings
+from .netdisco import mac, resolve_addresses, sightings
 from .source import request
 
 
-def ports(xml):
-    root = ElementTree.fromstring(xml)
-    result = {}
-    for port in root.findall("./GetPortStatusesSuccess/PortStatus"):
-        result[int(port.findtext("Port"))] = {
-            "code": int(port.findtext("StatusCode")),
-            "watts": port.findtext("PowerConsumption"),
-            "description": port.findtext("Description"),
-        }
-    if not result:
-        raise ValueError("AXIS did not return PoE port statuses")
-    return result
+def _inventory(xml, name):
+    listed = ElementTree.fromstring(xml).find("./ListDevicesSuccess")
+    if listed is None:
+        raise ValueError("AXIS inventory unavailable")
+    rows = []
+    ids = set()
+    for device in listed.findall("Device"):
+        external_id = label(device.findtext("Id"))
+        if external_id in ids:
+            raise ValueError("duplicate recorder inventory ID")
+        ids.add(external_id)
+        display = label(device.findtext("Description") or external_id)
+        address = device.findtext("Address")
+        rows.append(
+            {
+                "name": f"{name}.{display}",
+                "external_id": external_id,
+                "serial": device.findtext("Serialnumber"),
+                "address": label(address, 253) if address else None,
+            }
+        )
+    return rows
 
 
-def _verified_nvr(name, recorder):
+def read_nvr(name, recorder):
     address = ip_address(recorder["address"])
     origin = "https://" + (str(address) if address.version == 4 else f"[{address}]") + "/axis-cgi/"
     prefix = "AXIS_" + identifier(name).upper().replace("-", "_")
     auth = HTTPDigestAuth(os.environ[prefix + "_USER"], os.environ[prefix + "_PASSWORD"])
-    props = request(
-        "POST",
-        origin + "basicdeviceinfo.cgi",
-        auth=auth,
-        json={
-            "apiVersion": "1.0",
-            "method": "getProperties",
-            "params": {"propertyList": ["ProdNbr", "SerialNumber", "Version"]},
-        },
-    ).json()["data"]["propertyList"]
-    if props["SerialNumber"] != recorder["serial"]:
-        raise ValueError("recorder identity mismatch")
-    return origin, auth, props
-
-
-def pull(registry, name):
-    recorder = load(registry)["recorders"][identifier(name)]
-    origin, auth, _ = _verified_nvr(name, recorder)
+    # Some operators are granted the inventory endpoint only. Never fall back after a failed pin.
+    if recorder.get("serial"):
+        props = request(
+            "POST",
+            origin + "basicdeviceinfo.cgi",
+            auth=auth,
+            json={
+                "apiVersion": "1.0",
+                "method": "getProperties",
+                "params": {"propertyList": ["SerialNumber"]},
+            },
+        ).json()["data"]["propertyList"]
+        if props["SerialNumber"] != recorder["serial"]:
+            raise ValueError("recorder identity mismatch")
     response = request(
         "GET", origin + "externalipdeviceinfo/list.cgi", params={"schemaversion": 2}, auth=auth
     )
-    listed = ElementTree.fromstring(response.content).find("./ListDevicesSuccess")
-    if listed is None:
-        raise ValueError("AXIS external device listing not available")
-    candidates = []
-    for device in listed.findall("Device"):
-        external_id = label(device.findtext("Id"))
-        camera_name = label(device.findtext("Description") or external_id)
-        candidates.append(
-            {
-                "name": name + "." + camera_name,
-                "external_id": external_id,
-                "serial": device.findtext("Serialnumber"),
-                "address": device.findtext("Address"),
-            }
-        )
-    return candidates
+    return _inventory(response.content, name)
 
 
-def read_nvr(name, recorder):
-    origin, auth, props = _verified_nvr(name, recorder)
-    status = request(
-        "GET", origin + "nvr/poe/getportstatuses.cgi", params={"schemaversion": 1}, auth=auth
-    )
-    return {"model": props["ProdNbr"], "version": props["Version"], "ports": ports(status.content)}
+def pull(registry, name):
+    return read_nvr(name, load(registry)["recorders"][identifier(name)])
 
 
-def registered(entries):
-    registry_rows = []
-    used = set()
-    for name, camera in entries["cameras"].items():
-        key = mac(camera["mac"])
-        location = (camera["recorder"], camera["port"])
-        if key in used or location in used:
-            raise ValueError("duplicate camera or PoE port assignment")
-        if location[0] not in entries["recorders"]:
-            raise ValueError("unknown camera recorder")
-        used.update([key, location])
-        recorder = identifier(camera["recorder"])
-        display = label(camera.get("camera_name", name))
-        qualified = f"{recorder}.{display}"
-        if qualified.casefold() in used:
-            raise ValueError("duplicate qualified camera name")
-        used.add(qualified.casefold())
-        registry_rows.append((qualified, key, camera))
-    return registry_rows
+def bindings(entries):
+    """Optional Git-reviewed network annotations, keyed by recorder and immutable API ID."""
+    result = {}
+    for key, c in entries.get("cameras", {}).items():
+        identity = (identifier(c["recorder"]), label(c.get("external_id", key)))
+        if identity[0] not in entries["recorders"] or identity in result:
+            raise ValueError("unknown or duplicate recorder binding")
+        if c.get("mac"):
+            mac(c["mac"])
+        result[identity] = c
+    return result
 
 
-def read_recorders(entries, snapshot=None):
-    nvrs = {}
-    for name, recorder in entries["recorders"].items():
+def read_recorders(entries, snapshot=None, previous=None):
+    result = {}
+    for name, info in entries["recorders"].items():
         try:
-            nvrs[name] = (
-                snapshot["recorders"][name] if snapshot is not None else read_nvr(name, recorder)
-            )
+            items = snapshot["recorders"][name] if snapshot is not None else read_nvr(name, info)
+            if items is None:
+                raise ValueError("inventory unavailable")
+            result[name] = {
+                "items": items,
+                "checked": datetime.now(UTC).isoformat(),
+                "status": "Available",
+            }
         except (
             RequestException,
             RuntimeError,
@@ -112,45 +99,96 @@ def read_recorders(entries, snapshot=None):
             TypeError,
             ElementTree.ParseError,
         ):
-            nvrs[name] = None
-    return nvrs
+            last = (previous or {}).get(name)
+            result[name] = (
+                dict(last, status="Cached")
+                if last and last["checked"]
+                else {"items": [], "checked": None, "status": "Unavailable"}
+            )
+    return result
 
 
-def report(devices, registry, sample=None, *, nvrs=None):
-    entries = load(registry) if not isinstance(registry, dict) else registry
-    registry_rows = registered(entries)
-    snapshot = load(sample) if sample else None
-    observed = sightings((key for _, key, _ in registry_rows), devices, snapshot, fleet=True)
-    if nvrs is None:
-        nvrs = read_recorders(entries, snapshot)
+def inventory_rows(entries, nvrs, snapshot=None):
+    annotations = bindings(entries)
     rows = []
-    for name, key, c in registry_rows:
-        nvr = nvrs.get(c["recorder"])
-        port = nvr["ports"].get(c["port"]) if nvr else None
-        issues = []
-        if not nvr:
-            issues.append("recorder unavailable or identity mismatch")
-        elif not port or port["code"] != 1:
-            issues.append("check PoE")
-        recent = observed[key]
+    addresses = set()
+    for recorder, source in nvrs.items():
+        for item in source["items"]:
+            identity = (recorder, item["external_id"])
+            annotation = annotations.get(identity, {})
+            issues = [] if source["status"] == "Available" else ["cached NVR inventory"]
+            if annotation.get("serial") and annotation["serial"] != item.get("serial"):
+                issues.append("inventory serial mismatch")
+                annotation = {}
+            address = item.get("address")
+            if address:
+                try:
+                    address = str(ip_address(address))
+                except ValueError:
+                    # No DNS resolution, device connection or URL processing for inventory labels.
+                    address = None
+            key = mac(annotation["mac"]) if annotation.get("mac") else None
+            if not key and address and "inventory serial mismatch" not in issues:
+                addresses.add(address)
+            rows.append(
+                {
+                    "name": item["name"],
+                    "recorder": recorder,
+                    "external_id": identity[1],
+                    "address": address,
+                    "serial": item.get("serial"),
+                    "mac": key,
+                    "expected": annotation.get("expected"),
+                    "match": "Reviewed" if key else None,
+                    "last": None,
+                    "issues": issues,
+                }
+            )
+    resolved = resolve_addresses(addresses, snapshot)
+    owners = {}
+    for row in rows:
+        if not row["mac"] and "inventory serial mismatch" not in row["issues"]:
+            choices = resolved.get(row["address"], set())
+            if len(choices) == 1:
+                row["mac"] = next(iter(choices))
+                row["match"] = "Netdisco IP"
+            elif len(choices) > 1:
+                row["issues"].append("ambiguous IP mapping")
+        if row["mac"]:
+            owners.setdefault(row["mac"], []).append(row)
+        else:
+            row["issues"].append("no verified MAC mapping")
+    for matches in owners.values():
+        if len(matches) > 1:
+            for row in matches:
+                row.update(mac=None, match=None)
+                row["issues"].append("MAC assigned to multiple inventory entries")
+    return rows
+
+
+def correlate(devices, rows, snapshot=None):
+    observed = sightings((r["mac"] for r in rows if r["mac"]), devices, snapshot, fleet=True)
+    result = []
+    for item in rows:
+        row = dict(item, issues=item["issues"].copy())
+        recent = observed.get(row["mac"], [])
+        row["last"] = recent[0] if recent else None
         active = [r for r in recent if r["active"] and not r["stale"]]
-        if not active:
-            issues.append("no recent MAC observation")
+        if row["mac"] and not active:
+            row["issues"].append("no recent MAC observation")
         elif len(active) > 1:
-            issues.append("multiple active locations")
-        elif c.get("expected") and [active[0]["device"], active[0]["port"]] != c["expected"]:
-            issues.append("unexpected switch port")
-        rows.append(
-            {
-                "name": name,
-                "mac": key,
-                "recorder": c["recorder"],
-                "port": c["port"],
-                "model": nvr["model"] if nvr else None,
-                "firmware": nvr["version"] if nvr else None,
-                "poe": port,
-                "last": recent[0] if recent else None,
-                "issues": issues,
-            }
-        )
+            row["issues"].append("multiple active locations")
+        elif active and row["expected"] and [active[0]["device"], active[0]["port"]] != row["expected"]:
+            row["issues"].append("unexpected switch port")
+        result.append(row)
+    return result
+
+
+def report(devices, registry, sample=None):
+    entries = load(registry)
+    snapshot = load(sample) if sample else None
+    nvrs = read_recorders(entries, snapshot)
+    rows = correlate(devices, inventory_rows(entries, nvrs, snapshot), snapshot)
+    if any(source["status"] != "Available" for source in nvrs.values()):
+        raise RuntimeError("incomplete NVR inventory; check recorder API access")
     return rows

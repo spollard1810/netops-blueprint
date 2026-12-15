@@ -1,10 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const views = {
-  fleet: [
-    "Cameras",
-    "Camera inventory",
-    "Recorder assignments, power and last known switch connections.",
-  ],
+  fleet: ["Cameras", "Camera inventory", "Read-only NVR inventory and last known network locations."],
   recorders: [
     "Recorders",
     "Network video recorders",
@@ -89,11 +85,13 @@ function date(value) {
   const [day, time] = new Date(value).toISOString().slice(0, 19).split("T");
   return pair(day, time, "date");
 }
-const powered = (item) => item.poe?.code === 1;
+const recent = (item) =>
+  item.last?.active && !item.last.stale && !item.issues.includes("no recent MAC observation");
 const status = (item) => {
-  if (!item.poe) return pill("Unknown");
-  if (!powered(item)) return pill(item.poe.code === 0 ? "Disconnected" : "Check PoE", "red");
-  return pill("Powered", "green");
+  if (!item.mac) return pill("Unmapped", "amber");
+  if (recent(item)) return pill("Recent", "green");
+  if (!item.last) return pill("Not seen");
+  return pill(item.last.stale ? "Stale" : "Historical", "amber");
 };
 function show(next, mac = "") {
   if (page === "fleet") query = $("#filter").value;
@@ -112,7 +110,7 @@ function show(next, mac = "") {
   $("#mac").value = mac;
   $("#filter").value = page === "fleet" ? query : "";
   $("#filter").placeholder =
-    page === "fleet" ? "Search name, MAC, switch or port" : "Search name, address, model or serial";
+    page === "fleet" ? "Search name, IP, MAC, switch, port or VLAN" : "Search name, address or serial";
   $("#state").hidden = $("#sort").hidden = page !== "fleet";
   $("#state").value = state;
   $("#sort").value = sort;
@@ -131,15 +129,20 @@ function filterFleet(prefix = "", status = "all") {
   show("fleet");
 }
 function inspect(item) {
-  selected = item.mac;
+  selected = [item.recorder, item.external_id];
+  $("#trace").hidden = !item.mac;
+  $("#trace").onclick = () => {
+    $("#detail").close();
+    show("history", item.mac);
+  };
   $("#detail-title").textContent = item.name;
   const fields = [
     ["MAC address", item.mac],
     ["Recorder", item.recorder],
-    ["PoE port", item.port],
-    ["Power draw", item.poe?.watts != null ? item.poe.watts + " W" : "Unknown"],
-    ["Recorder model", item.model],
-    ["Firmware", item.firmware],
+    ["Inventory ID", item.external_id],
+    ["Camera IP", item.address],
+    ["Serial", item.serial],
+    ["MAC source", item.match],
     ["Last switch", item.last?.device],
     ["Switch port", item.last?.port],
     ["VLAN", item.last?.vlan],
@@ -183,12 +186,12 @@ function render() {
       show("recorders"),
     ),
     metric(
-      "PoE powered",
-      cameras.filter(powered).length,
+      "Recently seen",
+      cameras.filter(recent).length,
       "plug",
       "green",
-      page === "fleet" && state === "powered",
-      () => filterFleet("", "powered"),
+      page === "fleet" && state === "recent",
+      () => filterFleet("", "recent"),
     ),
     metric(
       "Needs review",
@@ -201,19 +204,16 @@ function render() {
   );
   let labels, rows, noun, empty;
   if (page === "recorders") {
-    labels = ["Recorder", "Address", "Model", "Firmware", "Cameras", "Status", ""];
+    labels = ["Recorder", "Address", "Last inventory pull (UTC)", "Cameras", "Inventory API", ""];
     noun = "recorder";
     rows = devices
-      .filter((d) =>
-        [d.name, d.address, d.serial, d.model].some((v) => v?.toLowerCase().includes(prefix)),
-      )
+      .filter((d) => [d.name, d.address, d.serial].some((v) => v?.toLowerCase().includes(prefix)))
       .map((d) => {
         const open = () => filterFleet(d.name + ".");
         return [
           entity("server", d.name, d.serial, open),
           el("span", d.address, "mono"),
-          d.model,
-          d.firmware,
+          date(d.last_pull),
           d.cameras,
           pill(d.status, d.status === "Available" ? "green" : "amber"),
           action("Cameras", open),
@@ -236,27 +236,40 @@ function render() {
       ? "No sightings on approved switches. Watching for updates."
       : "Enter a MAC address above or select a camera from the inventory.";
   } else {
-    labels = ["Camera / MAC", "Recorder", "PoE", "Last switch", "Last seen (UTC)", "Review", ""];
+    labels = [
+      "Camera / MAC",
+      "Camera IP",
+      "Network",
+      "Last switch",
+      "VLAN",
+      "Last seen (UTC)",
+      "Review",
+      "",
+    ];
     noun = "camera";
     const filtered = cameras.filter((c) => {
       if (
-        (state === "powered" && !powered(c)) ||
+        (state === "recent" && !recent(c)) ||
+        (state === "unmapped" && c.mac) ||
         (state === "attention" && !c.issues.length) ||
         (state === "missing" && c.last?.seen)
       )
         return false;
       return (
-        [c.name, c.mac, c.last?.device, c.last?.port].some((v) => v?.toLowerCase().includes(prefix)) ||
-        (/^[\da-f.:\-]+$/.test(prefix) && c.mac.replaceAll(":", "") === prefix.replace(/[:.\-]/g, ""))
+        [c.name, c.mac, c.address, c.last?.device, c.last?.port, String(c.last?.vlan ?? "")].some((v) =>
+          v?.toLowerCase().includes(prefix),
+        ) ||
+        (/^[\da-f.:\-]+$/.test(prefix) && c.mac?.replaceAll(":", "") === prefix.replace(/[:.\-]/g, ""))
       );
     });
     rows = filtered.map((c) => {
       const open = () => inspect(c);
       return [
         entity("camera", c.name, c.mac, open),
-        pair(c.recorder, "Port " + c.port),
+        c.address,
         status(c),
         pair(c.last?.device, c.last?.port),
+        c.last?.vlan,
         date(c.last?.seen),
         c.issues.length
           ? pill(c.issues.length + " issue" + (c.issues.length === 1 ? "" : "s"), "amber")
@@ -279,7 +292,9 @@ function render() {
   $("#cadence").textContent =
     page === "history" && !watched ? "" : `Auto-refresh · ${page === "history" ? 15 : 5}s`;
   if ($("#detail").open) {
-    const current = cameras.find((item) => item.mac === selected);
+    const current = cameras.find(
+      (item) => item.recorder === selected[0] && item.external_id === selected[1],
+    );
     if (current) inspect(current);
     else $("#detail").close();
   }
@@ -353,10 +368,6 @@ $("#fleet").onclick = () => filterFleet();
 $("#recorders").onclick = () => show("recorders");
 $("#history").onclick = () => show("history", watched);
 $("#back").onclick = () => show("fleet");
-$("#trace").onclick = () => {
-  $("#detail").close();
-  show("history", selected);
-};
 $("#filter").oninput = render;
 $("#sort").onchange = () => {
   sort = $("#sort").value;

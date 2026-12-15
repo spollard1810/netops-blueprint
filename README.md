@@ -45,9 +45,9 @@ netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/o
 TRACKER_DEMO=1 uvicorn netops.tracker:create_app --factory --host 127.0.0.1 --no-access-log
 ```
 
-PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **nvr-01.cam-01** → **Open MAC history**. The sample is intentionally stale; the second PoE port is disconnected. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
+PowerShell: set `$env:TRACKER_DEMO='1'` before running `uvicorn`. Open http://127.0.0.1:8000 → **Recorders** → **nvr-01** → **nvr-01.cam-01** → **Open MAC history**. The sample includes stale sightings and inventory entries without a MAC match. `netops --inventory examples/inventory.yml cameras examples/cameras.yml --sample examples/observations.yml` returns **2** for these exceptions. The demo has no login; never expose it or replace `examples/` with live data. Live HTML, API and static assets require a signed Keycloak identity with `/network-readers`. Only internal `/readyz` is anonymous.
 
-For a separate live video interface, use the optional [Frigate camera feed](docs/video.md). The tracker remains metadata-only and the existing AXIS NVR owns recording.
+The network team reads inventory from approved AXIS recorder APIs only. Netdisco supplies IP-to-MAC bindings and switch observations. The tracker never contacts individual cameras, accesses streams or manages recorder settings.
 
 ## Ownership
 
@@ -57,7 +57,7 @@ For a separate live video interface, use the optional [Frigate camera feed](docs
 | SolarWinds | candidate address for an approved NodeID | enroll targets or overwrite approved mappings |
 | NetBox | DCIM/IPAM, canonical hardware and approved cabling | infer cable or device identity from a learned MAC |
 | AWX | credential binding, schedules, approval, audit history | launch arbitrary commands or accept untrusted branches |
-| Netdisco / AXIS | switch sightings, neighbor observations, NVR identity and PoE status | claim a powered port proves camera or recording health |
+| Netdisco / AXIS | switch sightings, neighbor observations, NVR inventory and camera identifiers | infer camera health or control any camera or recorder |
 | Argo CD | Kubernetes AWX operator and instance | run device changes on cluster sync |
 
 The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; the tracker is optional. Existing NetBox, Gitea, Netdisco DB, Okta broker or AWX installations can replace local services independently. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.

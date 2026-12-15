@@ -2,7 +2,7 @@
 
 ## 1. Preview without credentials
 
-Use the [offline demo](../README.md#run-locally-no-device-access) on loopback. **Recorders** shows approved NVRs, including empty ones. Select an NVR to filter **Cameras** by its `name.` prefix. Search by camera, MAC, switch or port; use the status menu for power and exception filters. Sort by name, newest sighting or MAC. Select a camera for its details drawer, then **Open MAC history**. Back to cameras retains the filter; Cameras clears it. **Setup guide** reports counts, not credentials. Do not put production data in `examples/`.
+Use the [offline demo](../README.md#run-locally-no-device-access) on loopback. **Recorders** shows approved NVRs, including empty ones. Select an NVR to filter **Cameras** by its `name.` prefix. Search by camera, IP, MAC, switch, port or VLAN; filter by recent sightings, unmatched inventory and network exceptions. Sort by name, newest sighting or MAC. Select a camera for its details drawer, then **Open MAC history**. Back to cameras retains the filter; Cameras clears it. **Setup guide** reports counts, not credentials. Do not put production data in `examples/`.
 
 ## 2. Approve targets and connect accounts
 
@@ -10,10 +10,10 @@ Install the [Ubuntu prerequisites](ubuntu.md) and Python environment in README. 
 
 ```bash
 mkdir -p artifacts
-python -m netops.setup add-nvr inventory/cameras.yml west 198.51.100.10 LAB-NVR-01 > artifacts/candidate.yml
+python -m netops.setup add-nvr inventory/cameras.yml west 198.51.100.10 > artifacts/candidate.yml
 ```
 
-Review the proposal, verify recorder serial, canonical management IP and TLS certificate independently, and merge it into `inventory/cameras.yml`. For multiple NVRs repeat against the updated file. On the host provision `/etc/netops` (0700, owned by the deployment account). On first boot generate Compose secrets once per [Ubuntu](ubuntu.md), escrow them, move the file to `/etc/netops/compose.env` (0600). Do not regenerate for an existing DB.
+Review the proposal, verify the canonical NVR management IP and TLS certificate independently, and merge it into `inventory/cameras.yml`. For multiple NVRs repeat against the updated file. On the host provision `/etc/netops` (0700, owned by the deployment account). On first boot generate Compose secrets once per [Ubuntu](ubuntu.md), escrow them, move the file to `/etc/netops/compose.env` (0600). Do not regenerate for an existing DB.
 
 ```bash
 python -m netops.setup axis inventory/cameras.yml
@@ -33,19 +33,21 @@ The first command prompts on the terminal with hidden confirmation for each reco
 
 A credential definition is not a permission grant. Restrict use of each privileged template, require human approval, and bind the same reviewed SCM revision. Never paste a token into a survey, a snippet, a ticket or this dashboard.
 
-Run AWX `nvr_pull` with `recorder=west` to obtain candidates, or `netops --inventory inventory/devices.yml nvr-pull inventory/cameras.yml west` inside a credential-bound runner. Uses [AXIS external IP device listing](https://developer.axis.com/vapix/network-video/external-ip-device-information/) on compatible AXIS OS NVRs, not Windows Camera Station. The API provides description or external ID, serial and address; it does **not** prove the MAC or PoE jack. Review them against your site records. Add approved entries under `cameras` (the YAML key is unique, `camera_name` is the display suffix):
+**Only NVR API access is needed.** Request a read-only inventory account from the camera team for each approved recorder. With no serial pin, the only NVR request is HTTPS Digest `GET /axis-cgi/externalipdeviceinfo/list.cgi?schemaversion=2` ([AXIS external IP device listing](https://developer.axis.com/vapix/network-video/external-ip-device-information/)). If an additional serial argument is explicitly supplied, the identity check also needs read access to Basic Device Information. Do not request device management or media rights. Confirm the actual recorder API with its owner; this connector is for compatible AXIS OS NVRs, not Camera Station servers.
+
+The tracker pulls automatically. For a manual single-recorder check use AWX `nvr_pull` with `recorder=west` or `netops --inventory inventory/devices.yml nvr-pull inventory/cameras.yml west`. The camera name comes from the NVR description, falling back to external ID. The tracker never connects to returned addresses. No per-camera configuration is required. A single recent active Netdisco IP-to-MAC binding is used when available. Multiple matches, stale records, unsupported addresses and conflicting assignments are not guesses: they show as **Unmapped**. For shared address space or an independently confirmed mapping, use optional Git-reviewed annotations keyed by recorder and external ID:
 
 ```yaml
 cameras:
   west-dock:
     recorder: west
-    camera_name: Dock
+    external_id: 'dock-01'
+    serial: 'LAB-CAM-1'  # optional: do not reuse this mapping if the camera is replaced
     mac: '02:00:00:00:00:01'
-    port: 1
     expected: [leaf-01, Ethernet1]
 ```
 
-Display name: `west.Dock`. Camera names must be unique per recorder; a rename retains history by normalized MAC. An inventory change needs a tracker restart. Put **only** a reviewed `inventory.yml` (copy of devices.yml) and `cameras.yml` under `/etc/netops/inventory`. Set in `/etc/netops/compose.env`:
+Display name for description `Dock`: `west.Dock`. The NVR list drives visibility. Git annotations alone never create cameras. A changed NVR list appears on the next successful pull; changes to registered NVRs or annotations require a tracker restart. Put **only** a reviewed `inventory.yml` (copy of devices.yml) and `cameras.yml` under `/etc/netops/inventory`. Set in `/etc/netops/compose.env`:
 
 ```ini
 DATA_DIR=/etc/netops/inventory
@@ -73,11 +75,11 @@ Enable only the SSO Caddy route initially. Verify the realm, actual issuer, DNS 
 2. In a fresh private browser: portal → Okta MFA, no data before sign-in. Signed-out `/api/recorders`, `/api/cameras` and `/api/mac/020000000001` must return 401, not HTML data or a successful redirect with inventory. A user without the reader assignment must be denied. An assigned reader should see only approved devices and cameras. Verify logout and membership removal after session invalidation. Proxy sign-out alone does not terminate the corporate SSO session.
 3. Verify expired or removed assignments cannot load new records after your configured token/session lifetime. If any check fails, remove the portal route, `stack stop gateway`, revoke sessions, return to the previous reviewed config and retest. Never fall back to unauthenticated live mode. Document native app RBAC separately; tracker access grants no AWX execution rights.
 
-For an optional live video console, see the [Frigate export](video.md). Video access is separately authorized and is never implied by reader membership.
+The camera team owns camera configuration, recording and video. The network team owns only inventory correlation and network diagnostics. Restrict egress accordingly: approved NVR inventory endpoints, identity provider, DNS and database services only.
 
 ## 4. Operations and recovery
 
-One tracker process reads approved MACs in one bounded query every five seconds; NVR polling runs separately every 30 seconds. Netdisco's own collection time limits freshness. PostgreSQL B-trees support exact MAC, lower-case name prefix and last-seen order. Missing or delayed observations never erase a newer location. The registry is the visibility allowlist; retired rows remain stored. Back up this schema with the Netdisco database. Define retention before use with real asset data. The UI shows which switch last observed a MAC, not proof of its physical attachment, live video or recording.
+One tracker process batches Netdisco IP resolution and MAC observations every five seconds. It pulls inventory independently at startup and every five minutes. Failed pulls retain the last successful in-process inventory marked Cached; after restart a successful pull is required. A successful empty response is authoritative. Unmapped cameras remain visible with no location. Netdisco requires SELECT on `node_ip(ip,mac,active,time_last)` in addition to the switch observations. Netdisco's own collection time limits freshness. PostgreSQL B-trees support exact MAC, lower-case name prefix and last-seen order. Missing or delayed observations never erase a newer location. Only entries listed by approved NVRs are displayed; retired MAC rows remain stored. Back up this schema with the Netdisco database. Define retention before use with real asset data. The UI shows which switch last observed a MAC, not proof of its physical attachment, live video or recording.
 
 Use [Restic](https://restic.readthedocs.io/) 0.18.1+ on Ubuntu. Configure an initialized encrypted off-host repository and owner-only `/etc/netops/restic.env` with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE` and backend settings. Install `deploy/ubuntu/netops-backup.{service,timer}`; start the service once, verify four tagged snapshots with `restic check`, then enable the timer. Test `restic dump --tag netbox latest /netbox.dump` into a separate `pg_restore --exit-on-error` target. Never restore over a live database. Dumps do not include volumes or AWX secrets. Use separate retention and immutable storage policy. The deployment timer skips previously successful signed revisions; after a secret-only change recreate the affected services explicitly.
 
