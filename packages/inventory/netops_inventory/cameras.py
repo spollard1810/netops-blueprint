@@ -114,6 +114,9 @@ def inventory_rows(entries, nvrs, snapshot=None):
             if annotation.get("serial") and annotation["serial"] != item.get("serial"):
                 issues.append("inventory serial mismatch")
                 annotation = {}
+            site = item.get("site")
+            if annotation.get("site") and site and annotation["site"] != site:
+                issues.append("conflicting camera sites")
             address = item.get("address")
             if address:
                 try:
@@ -128,6 +131,7 @@ def inventory_rows(entries, nvrs, snapshot=None):
                 {
                     "name": item["name"],
                     "recorder": recorder,
+                    "site": annotation.get("site") or site,
                     "external_id": identity[1],
                     "address": address,
                     "serial": item.get("serial"),
@@ -194,8 +198,7 @@ def sources(entries, snapshot=None):
     return read_recorders(entries, snapshot)
 
 
-def observations(devices, entries, snapshot=None):
-    nvrs = sources(entries, snapshot)
+def observations(devices, entries, nvrs, snapshot=None):
     if any(source["status"] != "Available" for source in nvrs.values()):
         raise RuntimeError("incomplete or expired NVR inventory")
     rows = correlate(devices, inventory_rows(entries, nvrs, snapshot), snapshot)
@@ -213,4 +216,6 @@ def observations(devices, entries, snapshot=None):
 
 
 def report(devices, registry, sample=None):
-    return observations(devices, read(registry, devices), load(sample) if sample else None)
+    entries = read(registry, devices)
+    snapshot = load(sample) if sample is not None else None
+    return observations(devices, entries, sources(entries, snapshot), snapshot)

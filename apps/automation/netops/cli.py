@@ -72,9 +72,10 @@ def parser():
     cmd = job("diagnostics", write=True)
     cmd.add_argument("profile", type=Path)
     cmd.add_argument("--section", choices=["views", "access", "home", "defaults"], default="views")
-    cmd = job("camera-sync", write=True)
-    cmd.add_argument("registry", type=Path)
-    cmd.add_argument("recorder")
+    for operation in ("camera-preflight", "camera-sync"):
+        cmd = job(operation, write=operation == "camera-sync")
+        cmd.add_argument("registry", type=Path)
+        cmd.add_argument("recorder")
     cmd = job("camera-http")
     cmd.add_argument("registry", type=Path)
     cmd.add_argument("annotation")
@@ -199,6 +200,13 @@ def run(args):
             if reviewed(args, document):
                 diagnostics.apply(api, document, args.approve)
                 emit({"writes": len(document["actions"])})
+        case "camera-preflight":
+            report = camera_sync.preflight(
+                netbox.NetBox(), devices, registry.read(args.registry, devices), args.recorder
+            )
+            emit(report)
+            if report["blocked"]:
+                return 2
         case "camera-sync" | "camera-fields":
             api = netbox.NetBox()
             data = (
@@ -214,6 +222,9 @@ def run(args):
                 counts = data.get("fields", data)
                 emit({k: len(v) for k, v in counts.items() if isinstance(v, list)})
             else:
+                if data.get("missing"):
+                    emit({"blocked": True, "missing": data["missing"]})
+                    return 2
                 emit({"plan": document, "sha256": change.digest(document)})
         case "nvr-check":
             entries = registry.read(args.registry, devices)

@@ -59,7 +59,7 @@ def sightings(keys, devices, sample=None, *, fleet=False):
     grouped = {key: [] for key in keys}
     if not grouped:
         return grouped
-    switches = {d.address: d.name for d in devices}
+    switches = {d.address: d for d in devices}
     wireless = {d.address for d in devices if d.platform in {"aruba-wlc", "aruba-ap"}}
     transit = {(d.address, port) for d in devices for port in d.transit_ports}
     now = datetime.now(UTC)
@@ -102,7 +102,9 @@ def sightings(keys, devices, sample=None, *, fleet=False):
                 grouped[row["mac"]].append(row)
     for rows in grouped.values():
         for row in rows:
-            row["device"] = switches[row["switch"]]
+            device = switches[row["switch"]]
+            row["device"] = device.name
+            row["site"] = device.site
             if row["switch"] in wireless:
                 row["attachment"] = "wireless"
             elif (row["switch"], row["port"]) in transit:

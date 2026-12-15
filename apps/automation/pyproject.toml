@@ -1,9 +1,9 @@
 [project]
 name = "netops-blueprint"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-  "netops-inventory[postgres]==0.2.0",
+  "netops-inventory[postgres]==0.3.0",
   "Jinja2==3.1.6",
   "jsonschema==4.26.0",
   "pyrage==1.4.0",

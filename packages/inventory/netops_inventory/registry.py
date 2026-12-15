@@ -37,12 +37,17 @@ def bindings(entries):
         if (
             not isinstance(c, dict)
             or "recorder" not in c
-            or c.keys() - {"recorder", "external_id", "serial", "mac", "expected", "http_check_ip"}
+            or c.keys()
+            - {"recorder", "external_id", "serial", "mac", "expected", "http_check_ip", "site"}
         ):
             raise ValueError("invalid camera annotation fields")
         identity = (identifier(c["recorder"]), label(c.get("external_id", key)))
         if identity[0] not in entries["recorders"] or identity in result:
             raise ValueError("unknown or duplicate recorder binding")
+        if "site" in c and identifier(c["site"]) not in entries["recorders"][identity[0]].get(
+            "camera_sites", []
+        ):
+            raise ValueError("camera site outside reviewed recorder scope")
         if "mac" in c:
             mac(label(c["mac"]))
         if "serial" in c:
@@ -89,9 +94,18 @@ def validate(entries, devices=()):
         if (
             not isinstance(entry, dict)
             or "address" not in entry
-            or entry.keys() - {"address", "netbox_id", "serial", "camera_type_id", "camera_role_id"}
+            or entry.keys()
+            - {"address", "netbox_id", "serial", "camera_type_id", "camera_role_id", "camera_sites"}
         ):
             raise ValueError(f"{name}: unknown recorder fields; keep credentials in the vault")
+        if "camera_sites" in entry:
+            sites = entry["camera_sites"]
+            if (
+                not isinstance(sites, list)
+                or not sites
+                or len({identifier(s) for s in sites}) != len(sites)
+            ):
+                raise ValueError(f"{name}: expected distinct approved camera site slugs")
         address = str(_ip(entry["address"]))
         if address in addresses:
             raise ValueError(f"{name}: duplicate recorder or managed device address")

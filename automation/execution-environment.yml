@@ -13,9 +13,9 @@ dependencies:
     package_pip: ansible-runner==2.4.3
   system: [git, openssh-clients, python3.12-devel, gcc]
 additional_build_files:
-  - src: ../dist/netops_inventory-0.2.0-*.whl
+  - src: ../dist/netops_inventory-0.3.0-*.whl
     dest: wheels
-  - src: ../dist/netops_blueprint-0.2.0-*.whl
+  - src: ../dist/netops_blueprint-0.3.0-*.whl
     dest: wheels
   - src: ../dist/requirements.txt
     dest: wheels

@@ -19,6 +19,23 @@ python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
 
 For the real assessment supply an approved **sanitized** local JSON array of `{id,name}` from all pages of the job-template listing and a reviewed YAML capability → list-of-job-IDs map. A complete AWX page with `count`, `next: null` and `results` also works. Keep both under ignored `artifacts/`. Do not include tokens or job extra vars. Empty list marks a confirmed gap; omitted capability stays undecided. Unknown IDs fail. Unmapped jobs are preserved. Multiple write templates or both sync modes require explicit ownership review. The report does not infer field scopes, process workflow templates or authorize a change. Review those separately.
 
+## Camera cutover
+
+**First PR: assessment only.** Hand the destination agent `AGENTS.md`, this section and the [diagnostics contract](onboarding.md). Return the reuse matrix, conflicting writers, site/tenant and VRF boundaries, field mapping, a rollback owner and a proposed single recorder. Do not copy the monorepo over the destination or deploy the reference stack.
+
+1. **Offline.** Run the reuse planner above, then `python -m netops_inventory.setup check-nvrs inventory/cameras.yml --devices inventory/devices.yml` with the destination's reviewed files. Start from `examples/cameras.yml` and `examples/inventory.yml` for synthetic checks only. The public registry intentionally has no targets. Version 0.3.0 requires `camera_sites` for publication: confirm physical sites with the asset owner. Use the existing updater's assigned site, never the recorder IP or switch location. Do not migrate overlapping address spaces until correlation is scoped by VRF or a reviewed MAC is available.
+2. **Map, don't replace.** Keep the existing schema and approved writer when possible. If using the reference adapter, verify destination IDs and visibility of **all** cameras for the chosen recorder. Use a dedicated reader, not a site-limited help-desk token. Reconcile previously imported cameras without recorder + external ID keys before considering any proposed creates. Preflight holds new or renamed cameras whose proposed name already exists in the visible inventory. It cannot detect every unlinked camera: a zero-match query cannot distinguish missing inventory from insufficient read access. Compare totals with an independently reviewed roster, including when both sides are empty.
+3. **Authorized read-only trial.** Use the existing protected AWX project, one recorder, no survey-provided paths, no branch prompt, no approval parameter. Inject `NETBOX_URL`, a read-only `NETBOX_TOKEN`, and read-only `UPDATER_DSN` and `NETDISCO_DSN` via the existing vault. No NVR, SSH, device or admin credentials. Use `nvr_check` for registry-wide identity checks only when the full set is approved. The reference `camera_preflight` checks a single recorder, requires active camera fields and does not call AXIS. Missing fields are a mapping decision, **not** permission to install them.
+
+```bash
+# From the installed automation environment; replace west with the approved registry key.
+netops --inventory inventory/devices.yml camera-preflight inventory/cameras.yml west
+```
+
+Exit 0: assessment complete, not approval. Compare `inventory_checked`, `inventory_count`, `states`, `create`, `update` and `missing` with the updater and NetBox. Absent state categories count as zero. Exit 2: hold the whole recorder; inspect the reason or missing count. Exit 1: configuration, upstream or execution failure; do not promote. Schedule alerts for overdue runs as well as failures. This command reports source freshness, not a successful NetBox write or current switch health.
+
+4. **Separate second PR and change window.** Rehearse on a disposable NetBox clone. Test a multi-site NVR, denied site access, MAC replacement, an omitted camera, loss of the updater and a move from one edge port to another. Verify the second unchanged plan is empty. Inspect any `review` state; stop if site scope, totals or affected fields differ from the approved baseline. Confirm one authorized writer. Use a separately reviewed `camera_sync` plan and privileged workflow only if the adapter fills a real gap. Disable the new trigger first on failure; restore the prior signed revision and EE digest. Restore changed fields from protected pre-change evidence under a separate review. Never automatically delete or reassign devices.
+
 ## Select a module
 
 | Path | Adopt independently | Keep outside |
@@ -42,6 +59,8 @@ Have the DBA expose **one row per recorder's most recent successful complete inv
 | `serial` | text nullable | Required to match when Git pins it |
 | `checked` | timestamptz | Updater's successful inventory time, not the view query time |
 | `items` | jsonb | Array such as `[{"external_id":"c01","name":"Dock","address":"192.0.2.100","serial":"CAM01"}]`. IDs are unique strings per NVR. Name is unqualified; only ID required. |
+
+For a multi-site recorder include the approved physical NetBox site slug as `items[].site`, e.g. `{"external_id":"c01","name":"Dock","site":"harbor"}`. This comes from the existing asset mapping, not a network observation. No new database column is required. An optional Git annotation can supply a missing assignment. Conflicting assignments stop the job. The shared model in `packages/inventory/netops_inventory` owns the mapping rules and observation classification; the NetBox adapter only translates the results into approved fields and changes.
 
 Refresh atomically. A successful empty inventory is `[]`; never publish a partial list on API failure. Missing or duplicate records, mismatched IP/serial, future timestamps and snapshots older than ten minutes stop sync. Do not substitute a MAC history table for a complete camera roster. If the updater only has sightings, use the AXIS inventory API. Keep historical telemetry upstream; never write to NetBox via SQL.
 

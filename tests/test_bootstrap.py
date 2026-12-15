@@ -226,7 +226,7 @@ class Brownfield(unittest.TestCase):
             name="nvr.Dock", external_id="1", address="192.0.2.200", serial="s1", match="Reviewed"
         )
         fields = camera_sync.changes(
-            [row], {}, dict(netbox_id=2, camera_type_id=3, camera_role_id=4), 1
+            [row], {}, dict(netbox_id=2, camera_type_id=3, camera_role_id=4), {"lab": 1}
         )["create"][0]["custom_fields"]
         self.assertEqual(fields["cam_wireless"], "wlc-01 / ap1-radio1")
         self.assertIsNone(fields["cam_port"])

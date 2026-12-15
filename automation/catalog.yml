@@ -12,6 +12,7 @@ jobs:
   camera_fields: {access: write, scope: dcim-camera-field-definitions, approval: plan-sha256}
   diagnostics_views: {access: write, scope: netbox-shared-views, approval: plan-sha256}
   diagnostics_access: {access: write, scope: reviewed-site-reader-groups, approval: plan-sha256}
+  camera_preflight: {access: read, scope: one-approved-recorder, output: camera-migration-summary}
   camera_sync: {access: write, scope: one-approved-recorder, target: netbox, approval: plan-sha256}
   nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison}
   nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory}

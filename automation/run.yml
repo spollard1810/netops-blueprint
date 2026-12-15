@@ -18,6 +18,7 @@
       camera_fields: [camera-fields]
       diagnostics_views: [diagnostics, inventory/diagnostics.yml]
       diagnostics_access: [diagnostics, inventory/diagnostics.yml, --section, access]
+      camera_preflight: [camera-preflight, inventory/cameras.yml, "{{ recorder | default('') }}"]
       camera_sync: [camera-sync, inventory/cameras.yml, "{{ recorder | default('') }}"]
       camera_http: [camera-http, inventory/cameras.yml, "{{ annotation | default('') }}"]
       nvr_pull: [nvr-pull, inventory/cameras.yml, "{{ recorder | default('') }}"]
@@ -29,7 +30,7 @@
       ansible.builtin.assert:
         that:
           - operation in jobs
-          - operation not in ['camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['camera_preflight','camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation not in ['facts','sync','diode','backup','description'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'description' or ticket is match('^CHG-[0-9]+$')

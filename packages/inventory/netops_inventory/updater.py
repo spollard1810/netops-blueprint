@@ -4,7 +4,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
 
-from .model import label
+from .model import identifier, label
 
 SQL = """
 SELECT recorder, host(address) AS address, serial, checked, items
@@ -34,6 +34,7 @@ def _items(name, items):
                 "name": f"{name}.{display}",
                 "address": address,
                 "serial": label(serial) if serial is not None else None,
+                **({"site": identifier(item["site"])} if item.get("site") is not None else {}),
             }
         )
     return result

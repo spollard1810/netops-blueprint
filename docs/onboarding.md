@@ -38,12 +38,14 @@ Edit **`inventory/cameras.yml`** on a private branch. The shipped mapping is emp
 
 ```yaml
 recorders:
-  west: {address: 198.51.100.10, netbox_id: 412, camera_role_id: 15, camera_type_id: 27}
-  east: {address: 198.51.100.11, netbox_id: 413, camera_role_id: 15, camera_type_id: 27}
+  west: {address: 198.51.100.10, netbox_id: 412, camera_role_id: 15, camera_type_id: 27, camera_sites: [harbor]}
+  east: {address: 198.51.100.11, netbox_id: 413, camera_role_id: 15, camera_type_id: 27, camera_sites: [summit, orchard]}
 cameras: {}
 ```
 
-`west` is the exact NVR device name and the namespace for `west.Dock`. The optional recorder `serial` pin requires matching source data (and Basic Device Information permission for direct AXIS). `netbox_id` is the recorder's DCIM ID. For native publication use an existing dedicated camera role and approved inventory-only device type with no invented templates. New cameras inherit the recorder's site. If your recorders span sites, tenants or address spaces or need multiple camera types, adapt the existing asset mapping before enabling writes, not after. The example does not guess remote sites or models. Never commit camera exports, secrets or activity logs.
+`west` is the exact NVR device name and the namespace for `west.Dock`. The optional recorder `serial` pin requires matching source data (and Basic Device Information permission for direct AXIS). `netbox_id` is the recorder's DCIM ID. Use an existing dedicated camera role and approved inventory-only device type with no invented templates. Never commit camera exports, secrets or activity logs.
+
+**Physical sites are explicit.** `camera_sites` lists reviewed NetBox site slugs, not the recorder's location. One slug supplies the default site for new cameras. With multiple slugs, each new camera needs an approved `site` in the updater item or Git annotation. Existing owned devices keep their approved sites. Missing, contradictory or out-of-scope assignments block the recorder; never move an asset automatically. A switch observed outside the camera site goes to Review and does not replace its attachment. Resolve tenant, address-space and multiple-model policies separately before enabling writes. See [cutover](migration.md#camera-cutover).
 
 From the installed workspace, validate locally before review:
 
@@ -71,13 +73,14 @@ Use `automation/run.yml` on a protected project SHA with `operation` fixed on th
 | `diagnostics_views` | `diagnostics inventory/diagnostics.yml` | Read schema, roles, links, table configs, filters; approved create, optional role color change |
 | `diagnostics_access` | `diagnostics inventory/diagnostics.yml --section access` | Separate IAM reviewer; view dependencies, groups, sites, permissions; add object permissions only on approved apply |
 | `cameras` | `cameras inventory/cameras.yml` | Netdisco plus updater reader or all required AXIS readers |
+| `camera_preflight` | `camera-preflight inventory/cameras.yml west` | NetBox DCIM reader, Netdisco reader and updater reader only. Returns counts and source time or a hold, never an approval. |
 | `camera_sync` | `camera-sync inventory/cameras.yml west` | NetBox DCIM read, Netdisco, updater or selected AXIS reader; separate scoped add/change on approved apply |
 | `camera_http` | `camera-http inventory/cameras.yml west-dock` | updater reader or selected AXIS reader, approved HTTP egress; no camera credentials |
 | `nvr_pull` | `nvr-pull inventory/cameras.yml west` | direct AXIS only, inventory API credential for this recorder |
 
 Run `camera-fields` only if adopting the reference schema. Review the definitions with the NetBox administrator; they are attached to **all** Devices, displayed when set. Install with `--approve SHA256` on the exact reviewed plan, or use native UI provisioning. Then run `camera-sync` for one recorder, review the plan and rerun with `--approve SHA256` (AWX `approval`). A changed plan requires a fresh review. Do not feed a job's own output back as approval. Schedule read checks only until your existing change-control workflow explicitly authorizes publication. Never grant schema privileges to the recurring job. Restrict job logs to authorized operators.
 
-The reference creates inventory-status Devices and writes display names and `cam_*` custom fields only. It uses up to 50 objects per bulk REST request. No deletions, cable inference, native IPAM assignment or rewrites of existing site, role, type or unrelated fields. Missing camera IDs are reported, not retired. Previous location is retained for missing, ambiguous or older sightings. A changed serial blocks the plan. A quiet port's timestamp refresh is throttled to once daily on new sightings; use the MAC history link for precise current times. Stop concurrent writers. Each batch is separate; after partial failure inspect the NetBox change log, correct the cause and replan. A Git revert stops future scope changes but does not undo applied DCIM data.
+The reference creates inventory-status Devices and writes display names and `cam_*` custom fields only. It uses up to 50 objects per bulk REST request. No deletions, cable inference, native IPAM assignment or rewrites of existing site, role, type or unrelated fields. A missing previously owned ID blocks **all** writes for that recorder; reconcile retirement with the owner. A changed serial or different MAC also blocks publication. Missing mappings preserve a historical MAC labeled as unverified. Stale, conflicting or older evidence cannot replace a known attachment. A quiet port's published timestamp refresh is throttled to once daily on new sightings; use Netdisco for current times. Monitor the last successful inventory and sync separately. Stop concurrent writers. Each batch is separate; after partial failure inspect the NetBox change log, correct the cause and replan. A Git revert stops future scope changes but does not undo applied DCIM data.
 
 ### Source and diagnostic boundaries
 
@@ -90,6 +93,7 @@ cameras:
   west-dock:
     recorder: west
     external_id: 'dock-01'
+    site: harbor
     serial: 'LAB-CAM-1'
     mac: '02:00:00:00:00:01'
     expected: [leaf-01, Ethernet1]

@@ -3,9 +3,9 @@ recorders:
     - {name: nvr-01.cam-01, external_id: c01, serial: LAB01, address: 198.51.100.101}
     - {name: nvr-01.cam-02, external_id: c02, serial: LAB02, address: 198.51.100.102}
   nvr-02:
-    - {name: nvr-02.Reception, external_id: front, serial: LAB11, address: 198.51.100.111}
-    - {name: nvr-02.East lobby, external_id: east, serial: LAB12, address: 198.51.100.112}
-    - {name: nvr-02.Loading bay, external_id: bay, serial: LAB13, address: 198.51.100.113}
+    - {name: nvr-02.Reception, external_id: front, serial: LAB11, site: lab, address: 198.51.100.111}
+    - {name: nvr-02.East lobby, external_id: east, serial: LAB12, site: lab, address: 198.51.100.112}
+    - {name: nvr-02.Loading bay, external_id: bay, serial: LAB13, site: annex, address: 198.51.100.113}
   nvr-03:
     - {name: nvr-03.Entrance, external_id: entry, serial: LAB21, address: 198.51.100.121}
     - {name: nvr-03.Parking, external_id: garage, serial: LAB22, address: 198.51.100.122}

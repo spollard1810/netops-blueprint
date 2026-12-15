@@ -126,6 +126,7 @@ def accept():
         pin.update(
             camera_type_id=parent["device_type"]["id"],
             camera_role_id=nb.one("dcim/device-roles", slug="camera")["id"],
+            camera_sites=["lab"],
         )
         entries = {"recorders": {nvr.name: pin}}
         row = {
@@ -144,13 +145,21 @@ def accept():
                 "seen": "2026-01-01T12:00:00+00:00",
             },
         }
-        with patch.object(camera_sync.cameras, "observations", return_value=[row]):
+        source = {nvr.name: {"status": "Available", "checked": "2026-01-01T12:00:00+00:00"}}
+        with (
+            patch.dict(os.environ, UPDATER_DSN="disposable"),
+            patch.object(camera_sync.cameras, "sources", return_value=source),
+            patch.object(camera_sync.cameras, "observations", return_value=[row]) as observations,
+        ):
 
             def project():
                 doc = {"url": nb.url, **camera_sync.plan(nb, devices, entries, nvr.name)}
                 camera_sync.publish(nb, doc, change.digest(doc))
                 return doc
 
+            check = camera_sync.preflight(nb, devices, entries, nvr.name)
+            assert check["create"] == 1 and not check["blocked"] and "sha256" not in check
+            assert not nb.one("dcim/devices", cf_cam_mac=row["mac"])
             assert len(project()["create"]) == 1
             repeat = project()
             assert not repeat["create"] and not repeat["update"], repeat
@@ -174,6 +183,27 @@ def accept():
             other = nb.api(
                 "POST", "dcim/sites", json={"name": "Second campus", "slug": "second-campus"}
             )
+            pin["camera_sites"].append("second-campus")
+            remote = dict(
+                row,
+                name=nvr.name + ".Remote",
+                external_id="c02",
+                serial="L002",
+                site="second-campus",
+                mac=None,
+                last=None,
+                issues=["no verified MAC mapping"],
+            )
+            observations.return_value = [row, dict(remote, name=nvr.name)]
+            collision = camera_sync.preflight(nb, devices, entries, nvr.name)
+            assert collision["blocked"] and "name already exists" in collision["reason"]
+            observations.return_value = [row, remote]
+            assert len(project()["create"]) == 1
+            assert nb.one("dcim/devices", name=remote["name"])["site"]["id"] == other["id"]
+            observations.return_value = [row]
+            held = camera_sync.preflight(nb, devices, entries, nvr.name)
+            assert held["blocked"] and held["missing"] == 1
+            print("Read-only camera preflight, multi-site placement and shrink hold passed")
             hidden = nb.api(
                 "POST",
                 "dcim/devices",
@@ -189,6 +219,7 @@ def accept():
             viewer.groups.add(group)
             client.force_authenticate(user=viewer)
             assert nb.one("dcim/devices", filter="nd-cameras", q="Dock")["id"] == camera["id"]
+            assert not nb.one("dcim/devices", filter="nd-cameras", q="Remote")
             assert not nb.one("dcim/devices", site="second-campus")
             assert not viewer.has_perm("dcim.change_device")
             client.force_authenticate(user=user)
