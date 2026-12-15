@@ -1,0 +1,68 @@
+[
+  {
+    "NodeID": 1,
+    "IPAddress": "192.0.2.1",
+    "Caption": "access-01",
+    "MachineType": "Catalyst 9300-24T"
+  },
+  {
+    "NodeID": 2,
+    "IPAddress": "192.0.2.2",
+    "Caption": "core-01",
+    "MachineType": "Nexus 93180YC-EX"
+  },
+  {
+    "NodeID": 3,
+    "IPAddress": "192.0.2.3",
+    "Caption": "edge-01",
+    "MachineType": "Aruba 6100-24G-4SFP+"
+  },
+  {
+    "NodeID": 4,
+    "IPAddress": "192.0.2.4",
+    "Caption": "edge-02",
+    "MachineType": "Aruba 2930F-24G-4SFP+"
+  },
+  {
+    "NodeID": 5,
+    "IPAddress": "192.0.2.5",
+    "Caption": "leaf-01",
+    "MachineType": "DCS-7050SX3-48YC8-F"
+  },
+  {
+    "NodeID": 6,
+    "IPAddress": "192.0.2.6",
+    "Caption": "fw-01",
+    "MachineType": "PA-440"
+  },
+  {
+    "NodeID": 7,
+    "IPAddress": "192.0.2.7",
+    "Caption": "wan-01",
+    "MachineType": "ION 3200"
+  },
+  {
+    "NodeID": 8,
+    "IPAddress": "192.0.2.8",
+    "Caption": "access-02",
+    "MachineType": "Catalyst 9300-24T"
+  },
+  {
+    "NodeID": 9,
+    "IPAddress": "192.0.2.9",
+    "Caption": "leaf-02",
+    "MachineType": "DCS-7050SX3-48YC8-F"
+  },
+  {
+    "NodeID": 10,
+    "IPAddress": "192.0.2.10",
+    "Caption": "edge-03",
+    "MachineType": "Aruba 6100-24G-4SFP+"
+  },
+  {
+    "NodeID": 11,
+    "IPAddress": "192.0.2.11",
+    "Caption": "wan-02",
+    "MachineType": "ION 3200"
+  }
+]

@@ -1,0 +1,17 @@
+# Release gates and audit record
+
+**Status: reference only; independent audit and hardware acceptance pending.** The project cannot attest its own independence. The operations team must record reviewer identities, evidence and dates against an immutable commit and execution environment digest, not a floating branch.
+
+| Operation | Before promotion | Stop condition / recovery |
+|---|---|---|
+| Read / SWIS | approved IDs, read-only credential, compare 11 expected serials and actual address changes | missing/extra ID, duplicate IP, identity mismatch: discard proposal |
+| Sync | isolated NetBox clone; verify model, slot templates and primary interface; apply twice; second plan empty | missing template, drift or IP conflict: stop; review NetBox change log, no cascade deletes |
+| Diode | supported SDK pairing and ingestion/reconciliation logs; review metadata and field ownership | partial reconcile: stop direct writes and resolve pending batch |
+| Backup | escrowed identity, off-host archive, decryption drill and vendor completeness check | partial or rejected configuration: never rotate last good copy |
+| Device write | isolated approved switch, read-back parser, one description, backup, injected drift, retained job log | any failure: observe actual running state and use inverse reviewed change |
+| MAC / cameras | authorized MAC, correct switch, UTC freshness, unavailable NVR, absent PoE and camera moved | treat absent evidence as unknown; no reset or media capture |
+| Topology | compare both ends with approved patch schedule, diff Mermaid and verify overrides | occupied end or stale sighting: no overwrite; remove only reviewed new cable |
+| Identity | signed assertion, assigned and unassigned users, removed membership, expiry, direct proxy isolation | deny on validation failure; disable external route on uncertainty |
+| VM | record memory, CPU, disk headroom during jobs and rollout; restore databases and archive to isolated host | 80% disk or OOM: stop jobs, preserve state, resize or offload |
+
+Store protected evidence: ticket, scope, operator and independent reviewer, approved inputs and SHA-256, commit and image digest, tested vendor/model/version, before/after redacted evidence, observed result, rollback rehearsal, timestamp and expiry. Re-accept after changing a write adapter, permission boundary, platform version or credential mapping. Acceptance for one platform never implies another.

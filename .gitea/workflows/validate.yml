@@ -1,0 +1,26 @@
+name: offline-acceptance
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@v6
+        with: {version: '0.13.15'}
+      - run: uv sync --frozen --all-extras --python 3.12
+      - run: |
+          . .venv/bin/activate
+          ruff check netops tests
+          ruff format --check netops tests
+          python -m unittest discover -s tests
+          netops --inventory examples/inventory.yml validate examples/facts.json
+          netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > /tmp/links.yml
+          netops --inventory examples/inventory.yml diagram /tmp/links.yml examples/layout.yml > /tmp/topology.mmd
+          diff -u examples/topology.mmd /tmp/topology.mmd
+          ansible-playbook -i localhost, --syntax-check automation/run.yml
+      - run: |
+          cd deploy/compose
+          sh generate-env.sh
+          docker compose --profile '*' config -q

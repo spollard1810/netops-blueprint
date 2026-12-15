@@ -1,0 +1,13 @@
+# Evidence belongs in the protected review repository, not self-attested here.
+review: pending-independent-acceptance
+jobs:
+  solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal}
+  facts: {access: read, scope: one-device, output: normalized-facts}
+  mac: {access: read, scope: one-mac, output: location-history}
+  cameras: {access: read, scope: registered-assets, output: exception-report}
+  topology: {access: read, scope: known-links, output: link-proposal}
+  backup: {access: archive, scope: one-device, output: encrypted-git-commit}
+  sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256}
+  diode: {access: write, scope: one-device, target: netbox-and-diode, approval: plan-sha256}
+  cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256}
+  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256}

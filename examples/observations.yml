@@ -1,0 +1,13 @@
+recorders:
+  nvr-01:
+    model: AXIS S3008
+    version: 12.3.1
+    ports:
+      1: {code: 1, description: Connected - PoE, watts: '3.4'}
+      2: {code: 0, description: Not connected, watts: '0'}
+nodes:
+  - {mac: '02:00:00:00:00:01', switch: 192.0.2.5, port: Ethernet1, vlan: '20', active: true, seen: '2026-01-01T12:44:10+00:00'}
+  - {mac: '02:00:00:00:00:01', switch: 192.0.2.9, port: Ethernet2, vlan: '20', active: false, seen: '2026-01-01T11:40:10+00:00'}
+links:
+  - {ip: 192.0.2.5, port: Ethernet2, remote: 192.0.2.2, remote_port: Ethernet1/1}
+  - {ip: 192.0.2.9, port: Ethernet2, remote: 192.0.2.2, remote_port: Ethernet1/2}

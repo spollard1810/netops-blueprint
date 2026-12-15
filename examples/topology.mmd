@@ -1,0 +1,14 @@
+flowchart LR
+    n_access-01["access-01 / ios"]
+    n_access-02["access-02 / ios"]
+    n_core-01["Lab Core / nxos"]
+    n_edge-01["edge-01 / aoscx"]
+    n_edge-02["edge-02 / aos"]
+    n_edge-03["edge-03 / aoscx"]
+    n_fw-01["fw-01 / panos"]
+    n_leaf-01["West Leaf / eos"]
+    n_leaf-02["leaf-02 / eos"]
+    n_wan-01["wan-01 / ion"]
+    n_wan-02["wan-02 / ion"]
+    n_core-01 ---|"Ethernet1/1 to Ethernet2"| n_leaf-01
+    n_core-01 ---|"Ethernet1/2 to Ethernet2"| n_leaf-02

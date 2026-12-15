@@ -1,0 +1,23 @@
+---
+version: 3
+images:
+  base_image:
+    name: quay.io/centos/centos:stream9
+dependencies:
+  python_interpreter:
+    package_system: python3.12
+    python_path: /usr/bin/python3.12
+  ansible_core:
+    package_pip: ansible-core>=2.19,<2.21
+  ansible_runner:
+    package_pip: ansible-runner>=2.4,<3
+  system: [git, openssh-clients, python3.12-devel, gcc]
+additional_build_files:
+  - src: ../dist/netops_blueprint-*.whl
+    dest: wheels
+  - src: ../dist/requirements.txt
+    dest: wheels
+additional_build_steps:
+  append_final:
+    - COPY _build/wheels /tmp/wheels
+    - RUN /usr/bin/python3.12 -m pip install --no-cache-dir --require-hashes -r /tmp/wheels/requirements.txt && /usr/bin/python3.12 -m pip install --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels

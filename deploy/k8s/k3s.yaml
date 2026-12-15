@@ -1,0 +1,10 @@
+# /etc/rancher/k3s/config.yaml on the dedicated Ubuntu VM
+write-kubeconfig-mode: '0600'
+secrets-encryption: true
+disable: [traefik, servicelb]
+kubelet-arg:
+  - image-gc-high-threshold=75
+  - image-gc-low-threshold=65
+  - container-log-max-size=10Mi
+  - container-log-max-files=3
+  - max-pods=45

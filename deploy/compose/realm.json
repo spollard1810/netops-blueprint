@@ -1,0 +1,73 @@
+{
+  "realm": "netops",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "groups": [
+    {
+      "name": "network-readers"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "tracker",
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://${PORTAL_HOST}/oauth2/callback"
+      ],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "okta",
+      "displayName": "Okta",
+      "providerId": "saml",
+      "enabled": true,
+      "trustEmail": true,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "singleSignOnServiceUrl": "${OKTA_SSO_URL}",
+        "signingCertificate": "${OKTA_CERT}",
+        "validateSignature": "true",
+        "wantAssertionsSigned": "true",
+        "postBindingResponse": "true",
+        "postBindingAuthnRequest": "true",
+        "nameIDPolicyFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+        "syncMode": "FORCE"
+      }
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "readers",
+      "identityProviderAlias": "okta",
+      "identityProviderMapper": "saml-advanced-group-idp-mapper",
+      "config": {
+        "attributes": "[{\"key\":\"groups\",\"value\":\"netops-readers\"}]",
+        "are.attribute.values.regex": "false",
+        "group": "/network-readers",
+        "syncMode": "FORCE"
+      }
+    }
+  ]
+}

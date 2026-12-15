@@ -1,0 +1,10 @@
+---
+no_auth: false
+health_path: /health
+workers: {tasks: 2}
+schedule:
+  discoverall: null
+  macwalk: null
+  arpwalk: null
+  nbtwalk: null
+discover_no: ['0.0.0.0/0', '::/0']

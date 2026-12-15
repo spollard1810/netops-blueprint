@@ -1,0 +1,5 @@
+recorders:
+  nvr-01: {address: 198.51.100.10, serial: LAB-NVR-01}
+cameras:
+  cam-01: {mac: '02:00:00:00:00:01', recorder: nvr-01, port: 1, expected: [leaf-01, Ethernet1]}
+  cam-02: {mac: '02:00:00:00:00:02', recorder: nvr-01, port: 2}

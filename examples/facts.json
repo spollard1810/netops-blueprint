@@ -1,0 +1,57 @@
+{
+  "access-01": {
+    "model": "C9300-24T",
+    "serial": "LAB1000",
+    "version": "17.12.4"
+  },
+  "core-01": {
+    "model": "N9K-C93180YC-EX",
+    "serial": "LAB1001",
+    "version": "10.3(4a)"
+  },
+  "edge-01": {
+    "model": "JL678A",
+    "serial": "LAB1002",
+    "version": "FL.10.13.1000"
+  },
+  "edge-02": {
+    "model": "JL253A",
+    "serial": "LAB1003",
+    "version": "WC.16.11.0015"
+  },
+  "leaf-01": {
+    "model": "DCS-7050SX3-48YC8-F",
+    "serial": "LAB1004",
+    "version": "4.32.2F"
+  },
+  "fw-01": {
+    "model": "PA-440",
+    "serial": "LAB1005",
+    "version": "11.1.4"
+  },
+  "wan-01": {
+    "model": "ION 3200",
+    "serial": "LAB1006",
+    "version": "6.4.1"
+  },
+  "access-02": {
+    "model": "C9300-24T",
+    "serial": "LAB1007",
+    "version": "17.12.4"
+  },
+  "leaf-02": {
+    "model": "DCS-7050SX3-48YC8-F",
+    "serial": "LAB1008",
+    "version": "4.32.2F"
+  },
+  "edge-03": {
+    "model": "JL678A",
+    "serial": "LAB1009",
+    "version": "FL.10.13.1000"
+  },
+  "wan-02": {
+    "model": "ION 3200",
+    "serial": "LAB1010",
+    "version": "6.4.1"
+  }
+}

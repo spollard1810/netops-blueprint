@@ -1,0 +1,2 @@
+- snippet: description
+  inputs: {interface: Ethernet1, description: Camera uplink}

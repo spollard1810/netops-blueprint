@@ -1,0 +1,33 @@
+{
+  "extends": [
+    "config:recommended",
+    ":pinDigests"
+  ],
+  "automerge": false,
+  "prConcurrentLimit": 2,
+  "minimumReleaseAge": "3 days",
+  "labels": [
+    "dependencies"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "docker-compose",
+        "dockerfile",
+        "kubernetes"
+      ],
+      "groupName": "platform images",
+      "group": {
+        "commitMessageTopic": "platform images"
+      }
+    }
+  ],
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/deploy/k8s/.+\\.ya?ml$/"
+    ]
+  }
+}

@@ -1,0 +1,210 @@
+name: netops
+x-runtime: &runtime
+  restart: unless-stopped
+  logging: {driver: local, options: {max-size: 10m, max-file: '3'}}
+  pids_limit: 256
+  mem_limit: 512m
+  cpus: 0.50
+x-db: &db
+  postgres: {condition: service_healthy}
+x-nb: &nb
+  <<: *runtime
+  image: netboxcommunity/netbox:v4.7-5.1.2
+  profiles: [netbox]
+  user: netbox:root
+  mem_limit: 2048m
+  cpus: 1.25
+  volumes: [media:/opt/netbox/netbox/media]
+  environment:
+    DB_HOST: postgres
+    DB_NAME: netbox
+    DB_USER: netbox
+    DB_PASSWORD: ${NB_DB:?}
+    REDIS_HOST: cache
+    REDIS_CACHE_HOST: cache
+    REDIS_PASSWORD: ${CACHE_PASS:?}
+    REDIS_CACHE_PASSWORD: ${CACHE_PASS:?}
+    REDIS_DATABASE: '0'
+    REDIS_CACHE_DATABASE: '1'
+    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox}
+    SKIP_SUPERUSER: 'true'
+    SECRET_KEY: ${NB_SECRET:?}
+    API_TOKEN_PEPPER_1: ${NB_PEPPER:?}
+    CORS_ORIGIN_ALLOW_ALL: 'false'
+x-nd: &nd
+  NETDISCO_DB_NAME: netdisco
+  NETDISCO_DB_HOST: postgres
+  NETDISCO_DB_PORT: '5432'
+  NETDISCO_DB_USER: netdisco
+  NETDISCO_DB_PASS: ${ND_DB:?}
+  NETDISCO_CURRENT_PG_VERSION: '18'
+  DEPLOY_ADMIN_USER: 'NO'
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:18-alpine
+    command: [postgres, -c, shared_buffers=384MB, -c, max_connections=90, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=60s]
+    networks: [default, data]
+    mem_limit: 2048m
+    cpus: 1.50
+    shm_size: 256m
+    volumes: [pg:/var/lib/postgresql, ./init.sh:/docker-entrypoint-initdb.d/10-netops.sh:ro]
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN:?}
+      NB_DB: ${NB_DB:?}
+      GIT_DB: ${GIT_DB:?}
+      ND_DB: ${ND_DB:?}
+      TRACKER_DB: ${TRACKER_DB:?}
+      KC_DB_PASS: ${KC_DB_PASS:?}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  cache:
+    <<: *runtime
+    image: valkey/valkey:9.1-alpine
+    profiles: [netbox]
+    command: [sh, -c, 'exec valkey-server --requirepass "$${VALKEYCLI_AUTH}" --appendonly yes --maxmemory 320mb --maxmemory-policy noeviction']
+    environment: {VALKEYCLI_AUTH: '${CACHE_PASS:?}'}
+    volumes: [valkey:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'valkey-cli ping | grep PONG']
+      interval: 5s
+      retries: 12
+  netbox:
+    <<: *nb
+    depends_on:
+      <<: *db
+      cache: {condition: service_healthy}
+    ports: ['127.0.0.1:8081:8080']
+    healthcheck:
+      test: [CMD, /opt/netbox/health.sh]
+      interval: 15s
+      start_period: 180s
+      retries: 8
+  worker:
+    <<: *nb
+    depends_on: {netbox: {condition: service_healthy}}
+    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
+    mem_limit: 1024m
+    cpus: 0.75
+    healthcheck: {disable: true}
+  gitea:
+    <<: *runtime
+    image: docker.gitea.com/gitea:1.25.5
+    profiles: [git]
+    mem_limit: 768m
+    depends_on: *db
+    ports: ['127.0.0.1:3000:3000', '127.0.0.1:2222:22']
+    volumes: [git:/data]
+    environment:
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: postgres:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: ${GIT_DB:?}
+      GITEA__server__ROOT_URL: ${GITEA_URL:-http://localhost:3000/}
+      GITEA__server__SSH_PORT: '2222'
+      GITEA__service__DISABLE_REGISTRATION: 'true'
+      GITEA__service__REQUIRE_SIGNIN_VIEW: 'true'
+      GITEA__security__INSTALL_LOCK: 'true'
+      GITEA__repository__DEFAULT_PRIVATE: private
+  nd-init:
+    <<: *runtime
+    restart: 'no'
+    image: netdisco/netdisco:2.122000-backend
+    profiles: [netdisco, portal]
+    depends_on: *db
+    entrypoint: ''
+    user: postgres
+    command: [/home/netdisco/bin/netdisco-env, /home/netdisco/bin/netdisco-updatedb.sh]
+    environment: *nd
+  nd-grants:
+    image: postgres:18-alpine
+    restart: 'no'
+    profiles: [netdisco, portal]
+    depends_on: {nd-init: {condition: service_completed_successfully}}
+    environment: {PGPASSWORD: '${ND_DB:?}'}
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker;']
+  nd-web:
+    <<: *runtime
+    image: netdisco/netdisco:2.122000-web
+    command: [foreground, --workers=2]
+    mem_limit: 640m
+    profiles: [netdisco]
+    depends_on: {nd-grants: {condition: service_completed_successfully}}
+    environment: *nd
+    volumes: [./netdisco:/home/netdisco/environments:ro]
+    ports: ['127.0.0.1:5000:5000']
+  nd-backend:
+    <<: *runtime
+    image: netdisco/netdisco:2.122000-backend
+    profiles: [netdisco]
+    depends_on: {nd-grants: {condition: service_completed_successfully}}
+    environment: *nd
+    volumes: [./netdisco:/home/netdisco/environments:ro]
+    mem_limit: 1024m
+    init: true
+  tracker:
+    <<: *runtime
+    build: ../..
+    profiles: [portal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: {nd-grants: {condition: service_completed_successfully}}
+    volumes: ['${DATA_DIR:-../../examples}:/inventory:ro']
+    env_file: [{path: .env.axis, required: false}]
+    environment:
+      TRACKER_DATA: /inventory
+      NETDISCO_DSN: postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco
+    networks: [data, frontend]
+  keycloak:
+    <<: *runtime
+    profiles: [sso]
+    image: quay.io/keycloak/keycloak:26.5.5
+    mem_limit: 1536m
+    cpus: 1.0
+    depends_on: *db
+    command: [start, --import-realm]
+    volumes: [./realm.json:/opt/keycloak/data/import/netops.json:ro]
+    ports: ['127.0.0.1:8082:8080']
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASS:?}
+      KC_HOSTNAME: https://${SSO_HOST:-sso.example.invalid}
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN:?}
+      OKTA_SSO_URL: ${OKTA_SSO_URL:-https://okta.example.invalid/sso}
+      OKTA_CERT: ${OKTA_CERT:-not-configured}
+      PORTAL_HOST: ${PORTAL_HOST:-tracker.example.invalid}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+      KC_CACHE: local
+  gateway:
+    <<: *runtime
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.14.3
+    profiles: [portal]
+    depends_on: [tracker]
+    networks: [frontend]
+    ports: ['127.0.0.1:4180:4180']
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://${SSO_HOST:-sso.example.invalid}/realms/netops
+      OAUTH2_PROXY_CLIENT_ID: tracker
+      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?}
+      OAUTH2_PROXY_REDIRECT_URL: https://${PORTAL_HOST:-tracker.example.invalid}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_SECURE: 'true'
+      OAUTH2_PROXY_REVERSE_PROXY: 'true'
+      OAUTH2_PROXY_EMAIL_DOMAINS: '*'
+      OAUTH2_PROXY_ALLOWED_GROUPS: /network-readers
+      OAUTH2_PROXY_UPSTREAMS: http://tracker:8000/
+      OAUTH2_PROXY_REQUEST_LOGGING: 'false'
+volumes: {pg: {}, media: {}, git: {}, valkey: {}}
+networks: {frontend: {}, data: {internal: true}}
