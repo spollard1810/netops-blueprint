@@ -47,6 +47,11 @@ DESIGN AND SCOPE
   dependencies. AWX executes approved operations; Git records reviewed intent.
   Keep one writer per field and scope; never publish the same data through
   both NetBox REST and Diode. Never write to NetBox or Netdisco tables.
+- Assess existing config comparison, hardware staging, SWIS enrollment,
+  interface observation and site diagram writers before adopting 0.4.0.
+  Use docs/operations.md#device-lifecycle. No NodeID fabrication, automatic
+  approval, duplicate monitoring jobs, learned-MAC ownership or cable writes.
+  Verify SWIS on a licensed non-production instance before any promotion.
 - Cameras are network endpoints, not a video-management project. Prefer the
   existing updater's complete read-only PostgreSQL snapshot. Direct AXIS NVR
   API use is a separately approved inventory-only alternative. No video,

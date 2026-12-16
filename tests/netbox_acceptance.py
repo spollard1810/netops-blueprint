@@ -36,10 +36,15 @@ def accept():
     client = APIClient()
 
     def api(self, method, path, **kwargs):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        data = kwargs.get("json", kwargs.get("params"))
+        if "files" in kwargs:
+            data = dict(kwargs["data"], image=SimpleUploadedFile(*kwargs["files"]["image"]))
         response = getattr(client, method.lower())(
             "/api/" + path + "/",
-            kwargs.get("json", kwargs.get("params")),
-            format="json",
+            data,
+            format="multipart" if "files" in kwargs else "json",
             HTTP_HOST="localhost",
         )
         if not 200 <= response.status_code < 300:
@@ -250,6 +255,10 @@ def accept():
             writes = netbox.sync(live, apply=True, expected=netbox.sync(live))
             assert writes and not netbox.sync(live)
             print("Live FRR converged:", len(live), "routers,", len(writes), "REST writes")
+        if os.environ.get("LIFECYCLE_LAB") == "1":
+            from lifecycle_acceptance import exercise
+
+            exercise(root, devices, nb)
         transaction.set_rollback(True)
 
 

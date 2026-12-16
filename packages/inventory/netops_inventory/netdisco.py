@@ -177,6 +177,8 @@ def neighbors(devices, sample=None):
     )
     links = set()
     for row in rows:
+        if row["ip"] not in names or row["remote"] not in names:
+            continue
         if (row["ip"], row["port"]) in transit or (row["remote"], row["remote_port"]) in transit:
             continue
         a = (names[row["ip"]], row["port"])

@@ -6,6 +6,11 @@
 |---|---|---|
 | Read / SWIS | approved IDs, read-only credential, compare 13 expected serials and actual address changes | missing/extra ID, duplicate IP, identity mismatch: discard proposal |
 | Sync | isolated NetBox clone; verify model, slot templates and primary interface; apply twice; second plan empty | missing template, drift or IP conflict: stop; review NetBox change log, no cascade deletes |
+| New admission | Approved site/type/role, planned registration, explicit active promotion and independent hostname and monitoring gates | Unknown serial, missing management port, wrong tenant, address reuse or competing writer: stop |
+| SolarWinds enrollment | Rehearse `sh lab/lifecycle.sh`, then a licensed lab: ID readback, ICMP and SNMPv3 credential reference, actual poll results, duplicate and restart tests | Timeout or partial write: inspect node, pin verified NodeID and replan; never blindly retry creation |
+| Config comparison | Two real encrypted revisions including unchanged content, privileged artifact review and wrong-key failure | No plaintext or keys in AWX, Git, ticket or CI artifacts |
+| Port observations | Confirm port aliases, owner, walk age, movement, unrelated field preservation and second empty plan | Missing walk or endpoint, transit, identity change or excessive cardinality: hold switch, not bulk-clear |
+| Site map | Render scoped observations twice, review PNG, check authorized display and unauthorized media access policy | Wrong site, exposed media, manual attachment collision or partial input: retain previous artifact |
 | Diode | supported SDK pairing and ingestion/reconciliation logs; review metadata and field ownership | partial reconcile: stop direct writes and resolve pending batch |
 | Backup | escrowed identity, off-host archive, decryption drill and vendor completeness check | partial or rejected configuration: never rotate last good copy |
 | Device write | isolated approved switch, read-back parser, one description, backup, injected drift, retained job log | any failure: observe actual running state and use inverse reviewed change |

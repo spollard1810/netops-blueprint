@@ -8,6 +8,13 @@
     inventory_path: inventory/devices.yml
     jobs:
       solarwinds: [solarwinds]
+      register: [register, "changes/{{ ticket | default('') }}.yml"]
+      identity: [identity, "changes/{{ ticket | default('') }}.yml"]
+      solarwinds_add: "{{ ['solarwinds-add', 'changes/' ~ (ticket | default('')) ~ '.yml'] + (['--netbox-id', admission_device_id | string] if admission_device_id is defined else []) }}"
+      config_diff: [config-diff, "{{ asset | default('') }}", "{{ before_rev | default('') }}", "{{ after_rev | default('') }}"]
+      port_fields: [port-fields]
+      port_sync: [port-sync, "{{ asset | default('') }}", "inventory/ports/{{ site_id | default('') }}.yml"]
+      site_image: [site-image, "topology/{{ site_id | default('') }}"]
       facts: [collect, "{{ asset | default('') }}"]
       sync: [sync, "{{ asset | default('') }}", --sink, netbox]
       diode: [sync, "{{ asset | default('') }}", --sink, diode]
@@ -26,15 +33,23 @@
       cables: [cables, topology/approved.yml]
       mac: [mac, "{{ mac_address | default('') }}"]
   tasks:
+    - name: Limit the monitoring workflow to its upstream ticket
+      ansible.builtin.assert:
+        that:
+          - ticket == admission_ticket
+          - admission_device_id | string is match('^[1-9][0-9]*$')
+      when: operation == 'solarwinds_add' and (admission_ticket is defined or admission_device_id is defined)
     - name: Reject unbounded targets and invalid approvals
       ansible.builtin.assert:
         that:
           - operation in jobs
           - operation not in ['camera_preflight','camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation not in ['facts','sync','diode','backup','description'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation != 'description' or ticket is match('^CHG-[0-9]+$')
-          - approval | default('') == '' or (operation in ['sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
+          - operation not in ['facts','sync','diode','backup','description','config_diff','port_sync'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['description','register','identity','solarwinds_add'] or ticket is match('^CHG-[0-9]+$')
+          - operation not in ['port_sync','site_image'] or site_id is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation != 'config_diff' or (before_rev is match('^[a-f0-9]{40}$') and after_rev is match('^[a-f0-9]{40}$'))
+          - approval | default('') == '' or (operation in ['register','identity','solarwinds_add','port_fields','port_sync','site_image','sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
     - name: Run bounded job from the checked-out project
       ansible.builtin.command:
         chdir: "{{ root }}"
@@ -42,10 +57,16 @@
       register: outcome
       changed_when: operation == 'backup' or (approval | default('') != '' and 'already converged' not in outcome.stdout)
       failed_when: outcome.rc not in [0,2]
+    - name: Carry the reviewed ticket to the next workflow node without propagating approval
+      ansible.builtin.set_stats:
+        data:
+          admission_ticket: "{{ ticket }}"
+          admission_device_id: "{{ (outcome.stdout | from_json).netbox_id }}"
+      when: operation == 'register' and approval | default('') != '' and outcome.rc == 0
     - name: Publish plan or observation to authorized workflow viewers
       ansible.builtin.debug:
         var: outcome.stdout
-    - name: Alert on camera or recorder conflicts
+    - name: Alert on inventory conflicts
       ansible.builtin.fail:
         msg: Review inventory report before promotion
       when: outcome.rc != 0

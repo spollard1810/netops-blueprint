@@ -10,6 +10,8 @@
 
 This public repository is **reference material only**. Never use it as an AWX project, Argo CD sync source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
 
+**Device lifecycle · 0.4.0:** [Register a planned device, provision a switch hostname, enroll in SolarWinds, compare encrypted backups and publish Netdisco observations](docs/operations.md#device-lifecycle). Rehearse with `sh lab/lifecycle.sh` on a clean Linux builder. The included SWIS simulator is not a licensed SolarWinds instance.
+
 **Camera migration · 0.3.0:** [Start with one read-only preflight](docs/migration.md#camera-cutover). Existing recorder definitions now need explicit `camera_sites` for publication. NetBox is a consumer of the shared inventory model, not the owner of live observations.
 
 13 network devices in the Ubuntu PoC. [Production design](docs/scale.md): 1,300 switches and about 10,000 cameras. Not certified capacity.
@@ -25,6 +27,8 @@ flowchart LR
   awx --> hw[Approved device or controller]
   hw --> f[Normalized facts]
   f --> nb[NetBox]
+  nb -->|Active and approved| enrollment[AWX SolarWinds enrollment]
+  enrollment -->|NodeID proposal| pr
   f --> diode[Optional external Diode]
   diode --> nb
   types[Git-pinned hardware catalog] --> nb
@@ -32,6 +36,8 @@ flowchart LR
   age --> archive[Separate Git archive]
   nd[Netdisco observations] --> pr
   pr --> chart[Editable Mermaid]
+  chart -->|Reviewed site image| nb
+  nd -->|Approved port observations| nb
   axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
   pg --> awx
   nd --> awx

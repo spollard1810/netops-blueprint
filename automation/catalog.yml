@@ -1,6 +1,13 @@
 # Evidence belongs in the protected review repository, not self-attested here.
 review: pending-independent-acceptance
 jobs:
+  register: {access: write, scope: one-ticket, target: planned-netbox-device, approval: plan-sha256}
+  identity: {access: write, scope: one-approved-switch, target: running-hostname, approval: plan-sha256}
+  solarwinds_add: {access: write, scope: one-active-approved-device, target: orion-node-and-pollers, approval: plan-sha256}
+  config_diff: {access: read, scope: two-device-revisions, output: change-counts-only}
+  port_fields: {access: write, scope: interface-fields, target: netbox, approval: plan-sha256}
+  port_sync: {access: write, scope: one-switch-reviewed-ports, target: netbox-interface-observations, approval: plan-sha256}
+  site_image: {access: write, scope: one-site, target: netbox-image-attachment, approval: plan-sha256}
   solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only}
   bootstrap: {access: write, scope: approved-site-wave, target: switch-mac-notifications, approval: plan-sha256}

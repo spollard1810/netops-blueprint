@@ -9,38 +9,47 @@ import pyrage
 from netops_inventory.model import Device
 
 
-def save(device: Device, config: bytes) -> str:
-    if not config:
-        raise ValueError("cannot back up empty configuration")
+def archive_remote():
     remote = os.environ["BACKUP_REMOTE"]
     url = urlsplit(remote)
     if url.scheme != "ssh" or not url.hostname or url.password or url.query or url.fragment:
         raise ValueError("use an SSH remote with a repository-scoped deploy key")
-    recipients = [pyrage.x25519.Recipient.from_str(k) for k in os.environ["AGE_RECIPIENTS"].split()]
-    if not recipients:
+    return remote
+
+
+def recipients():
+    keys = [pyrage.x25519.Recipient.from_str(k) for k in os.environ["AGE_RECIPIENTS"].split()]
+    if not keys:
         raise ValueError("backup recipients required")
-    encrypted = pyrage.encrypt(config, recipients)
+    return keys
+
+
+def archive_git(directory, *args):
+    return subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
+            *args,
+        ],
+        cwd=directory,
+        capture_output=True,
+        check=True,
+        timeout=90,
+    ).stdout
+
+
+def save(device: Device, config: bytes) -> str:
+    if not config:
+        raise ValueError("cannot back up empty configuration")
+    remote = archive_remote()
+    encrypted = pyrage.encrypt(config, recipients())
     with TemporaryDirectory() as directory:
 
         def git(*args):
-            return (
-                subprocess.run(
-                    [
-                        "git",
-                        "-c",
-                        "core.hooksPath=/dev/null",
-                        "-c",
-                        "core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
-                        *args,
-                    ],
-                    cwd=directory,
-                    capture_output=True,
-                    check=True,
-                    timeout=90,
-                )
-                .stdout.decode()
-                .strip()
-            )
+            return archive_git(directory, *args).decode().strip()
 
         git("clone", "--depth=1", "--branch", "main", "--no-checkout", "--", remote, ".")
         git("read-tree", "HEAD")

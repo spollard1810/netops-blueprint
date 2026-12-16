@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pyrage
 from jsonschema import ValidationError
 
-from netops import backup, change, collectors, diode, netbox
+from netops import backup, change, collectors, config_diff, diode, netbox
 from netops.catalog import components, definition
 from netops.snippets import render
 from netops_inventory import source
@@ -237,6 +237,22 @@ class WriteTests(unittest.TestCase):
                 GIT_CONFIG_VALUE_0=remote,
             ):
                 rev = backup.save(self.device, b"private configuration")
+                identity = Path(tmp) / "identity"
+                identity.write_text(str(key))
+                os.environ["AGE_IDENTITY_FILE"] = str(identity)
+                same = backup.save(self.device, b"private configuration")
+                after = backup.save(self.device, b"changed configuration")
+                self.assertFalse(config_diff.compare(self.device, rev, same)["changed"])
+                artifact = Path(tmp) / "patch.age"
+                report = config_diff.compare(self.device, rev, after, artifact)
+                self.assertEqual((report["added"], report["removed"], report["hunks"]), (1, 1, 1))
+                self.assertNotIn("configuration", json.dumps(report))
+                self.assertIn(b"-private configuration", pyrage.decrypt(artifact.read_bytes(), [key]))
+                with self.assertRaisesRegex(ValueError, "commit IDs"):
+                    config_diff.compare(self.device, "HEAD", after)
+                identity.write_text(str(pyrage.x25519.Identity.generate()))
+                with self.assertRaises(pyrage.DecryptError):
+                    config_diff.compare(self.device, rev, after)
             blob = git("-C", str(repo), "show", rev + ":leaf-01.age")
             self.assertNotIn(b"private configuration", blob)
             self.assertEqual(pyrage.decrypt(blob, [key]), b"private configuration")

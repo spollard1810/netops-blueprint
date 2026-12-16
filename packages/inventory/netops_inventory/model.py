@@ -50,7 +50,7 @@ class Device:
     site: str
     role: str
     model: str
-    source_id: str
+    source_id: str | None  # Only a staged provisioning request may lack a NodeID.
     element_id: str = ""
     transit_ports: tuple[str, ...] = ()
 
@@ -73,7 +73,7 @@ class Device:
         if not isinstance(self.transit_ports, (list, tuple)):
             raise ValueError("transit_ports must be a list")
         object.__setattr__(self, "transit_ports", tuple(label(p, 64) for p in self.transit_ports))
-        if not re.fullmatch(r"[1-9][0-9]{0,9}", self.source_id):
+        if self.source_id is not None and not re.fullmatch(r"[1-9][0-9]{0,9}", self.source_id):
             raise ValueError("expected quoted SolarWinds NodeID")
         if self.platform == "ion":
             if not re.fullmatch(r"[0-9]{1,40}", self.element_id):
@@ -103,6 +103,8 @@ def inventory(path: Path) -> list[Device]:
     devices = [Device(**record) for record in load(path)]
     if not devices:
         raise ValueError("empty inventory")
+    if any(d.source_id is None for d in devices):
+        raise ValueError("pending SolarWinds registration cannot enter operational inventory")
     for field in ("name", "address", "source_id", "element_id"):
         values = [getattr(d, field) for d in devices if getattr(d, field)]
         if len(set(values)) != len(values):

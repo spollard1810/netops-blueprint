@@ -1,5 +1,13 @@
 # Disposable FRR and NetBox lab
 
+## Device lifecycle lab
+
+From a clean workspace with Docker Compose, Git, OpenSSL, Python 3.12, `uv sync --locked --all-packages --all-extras` and the virtual environment activated, run `sh lab/lifecycle.sh`. It creates a new internal Compose project, tests actual NetBox APIs and the pinned Netdisco database schema with synthetic rows, renders two Mermaid site diagrams and exercises an ephemeral loopback HTTPS SWIS simulator. No credential or vendor firmware input. No management traffic. The simulator implements only the query and creation operations used here, not the Orion UI, permissions, real SNMP or poller execution. For a fast simulator-only test run `python -m unittest discover -s tests -p test_lifecycle.py`. Only use disposable databases; the full lab removes its own volumes at exit.
+
+For real compatibility, obtain an approved [SolarWinds evaluation](https://documentation.solarwinds.com/en/success_center/orionplatform/content/core-centralized-licensing-evaluation.htm) or existing staging tenant. Follow the [vendor installation guide](https://documentation.solarwinds.com/en/success_center/orionplatform/content/install-new-deployment.htm) and release-specific Windows Server/SQL requirements on a separate isolated VM, not the Ubuntu PoC. Use a trusted certificate, a nonproduction engine and a single owned lab address reachable by that engine. Review SWIS permissions, trial capacity and credential ID with the monitoring owner. Disable external alert delivery. Verify actual ICMP samples and optional SNMPv3 data from the console, correct NodeID and no duplicate after a repeat plan. The simulator alone is not a production gate.
+
+## Routing lab
+
 Run on an approved isolated Linux Docker host with Python 3.12+, Compose 2.30+, OpenSSL, a free `198.18.77.0/24` container subnet and no existing `netops-frr` project. Use a separate clean clone. Never copy production dotenv, vault files, firmware, user credentials or live inventory into this lab. The lab has no published ports. The Compose network and the router fabric are internal. No network mode host, privileged containers, device passthrough or SSH to the routers. Data passes through the lab runner via explicit Docker exec/copy.
 
 ```bash

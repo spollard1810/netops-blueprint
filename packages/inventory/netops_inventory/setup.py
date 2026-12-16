@@ -31,6 +31,7 @@ BINDINGS = {
     "Refresh inbox": ((), ("REFRESH_INBOX_DSN",)),
     "Camera updater": ((), ("UPDATER_DSN",)),
     "Archive": (("BACKUP_REMOTE", "AGE_RECIPIENTS"), ()),
+    "Archive review": (("BACKUP_REMOTE",), ("AGE_IDENTITY_FILE",)),
 }
 
 
@@ -54,6 +55,10 @@ def credential_types(registry=None):
             )
             env[key] = "{{ " + field + " }}"
         injectors = {"env": env}
+        if name == "Archive review":
+            fields[-1]["multiline"] = True
+            injectors["file"] = {"template": "{{ age_identity_file }}"}
+            env["AGE_IDENTITY_FILE"] = "{{ tower.filename }}"
         if name == "Switch":
             fields.append(
                 {

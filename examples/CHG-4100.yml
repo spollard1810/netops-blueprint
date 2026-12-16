@@ -1,0 +1,15 @@
+# New assets do not receive a synthetic SolarWinds NodeID.
+ticket: CHG-4100
+device:
+  name: leaf-03
+  address: 192.0.2.14
+  site: lab
+  platform: eos
+  role: leaf
+  model: DCS-7050SX3-48YC8-F
+serial: LAB1013
+management_interface: Management1
+previous_hostname: staging-03
+engine_id: 1
+# Omit for ICMP only. Existing Orion read-only SNMPv3 credential reference.
+credential_id: 7

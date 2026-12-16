@@ -18,6 +18,7 @@ x-nb: &nb
   environment:
     DB_HOST: postgres
     DB_NAME: netbox
+    MEDIA_ROOT: /opt/netbox/netbox/media
     DB_USER: netbox
     DB_PASSWORD: ${NB_DB:?}
     REDIS_HOST: cache

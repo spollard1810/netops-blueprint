@@ -698,7 +698,7 @@ wheels = [
 
 [[package]]
 name = "netops-blueprint"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "apps/automation" }
 dependencies = [
     { name = "jinja2" },
@@ -734,7 +734,7 @@ provides-extras = ["ssh", "diode", "runner"]
 
 [[package]]
 name = "netops-inventory"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "packages/inventory" }
 dependencies = [
     { name = "defusedxml" },

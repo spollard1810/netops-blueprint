@@ -16,11 +16,16 @@ from . import (
     camera_sync,
     change,
     collectors,
+    config_diff,
     diagnostics,
     diode,
     netbox,
+    portmap,
+    provision,
     recorders,
     refresh,
+    site_map,
+    solarwinds,
     topology,
 )
 from .catalog import components, definition
@@ -44,6 +49,19 @@ def parser():
         return cmd
 
     job("solarwinds", sample=True)
+    for name in ("register", "identity", "solarwinds-add"):
+        cmd = job(name, write=True)
+        cmd.add_argument("ticket", type=Path)
+        if name == "solarwinds-add":
+            cmd.add_argument("--netbox-id", type=int)
+    cmd = job("config-diff", target=True)
+    cmd.add_argument("before")
+    cmd.add_argument("after")
+    cmd.add_argument("--output", type=Path)
+    job("port-fields", write=True)
+    job("port-sync", target=True, write=True).add_argument("policy", type=Path)
+    job("site-source").add_argument("directory", type=Path)
+    job("site-image", write=True).add_argument("directory", type=Path)
     job("site-check").add_argument("policy", type=Path)
     cmd = job("bootstrap", write=True)
     cmd.add_argument("policy", type=Path)
@@ -82,7 +100,7 @@ def parser():
     cmd = job("nvr-pull")
     cmd.add_argument("registry", type=Path)
     cmd.add_argument("recorder")
-    job("neighbors", sample=True)
+    job("neighbors", sample=True).add_argument("--site")
     cmd = job("diagram")
     cmd.add_argument("links", type=Path)
     cmd.add_argument("layout", type=Path)
@@ -110,6 +128,34 @@ def run(args):
             raise ValueError("device not in approved inventory")
         device = matches[0]
     match args.cmd:
+        case "register" | "identity" | "solarwinds-add":
+            order, hardware = provision.read(args.ticket, devices, args.library)
+            if args.cmd == "register":
+                emit(provision.register(order, hardware, args.approve))
+            elif args.cmd == "identity":
+                emit(provision.identity(order, hardware, args.library, args.approve))
+            else:
+                emit(
+                    solarwinds.enroll(
+                        order, hardware, devices, args.approve, expected_device_id=args.netbox_id
+                    )
+                )
+        case "config-diff":
+            emit(config_diff.compare(device, args.before, args.after, args.output))
+        case "port-fields" | "port-sync":
+            api = netbox.NetBox()
+            if args.cmd == "port-fields":
+                document = portmap.schema(api)
+            else:
+                cfg = portmap.scope(args.policy, devices)
+                document = portmap.plan(api, device, cfg["switches"][device.name])
+            if reviewed(args, document):
+                writes = portmap.publish(api, document, args.approve)
+                emit({"writes": writes, "status": "verified" if writes else "already converged"})
+        case "site-source":
+            print(site_map.render(devices, args.directory), end="")
+        case "site-image":
+            emit(site_map.publish(netbox.NetBox(), devices, args.directory, args.approve))
         case "site-check":
             policy, _ = bootstrap.site(devices, args.policy)
             if policy["site"] != args.policy.stem:
@@ -240,7 +286,10 @@ def run(args):
             if any(r["issues"] for r in rows):
                 return 2
         case "neighbors":
-            print(yaml.safe_dump(netdisco.neighbors(devices, args.sample), sort_keys=False), end="")
+            scope = [d for d in devices if not args.site or d.site == args.site]
+            if not scope:
+                raise ValueError("unknown site")
+            print(yaml.safe_dump(netdisco.neighbors(scope, args.sample), sort_keys=False), end="")
         case "diagram":
             print(topology.diagram(devices, load(args.links), load(args.layout)))
         case "cables":
