@@ -1,0 +1,8 @@
+# Synthetic controller IDs. Use new, unbound target credentials during migration.
+organization: 1
+mount: netops
+scope: poc
+credentials:
+  solarwinds-read: {source: 201, target: 301, templates: [41]}
+  switch-read: {source: 202, target: 302, templates: [14]}
+  switch-write: {source: 203, target: 303, templates: [42]}

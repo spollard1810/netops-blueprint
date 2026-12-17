@@ -1,5 +1,7 @@
 # Network operations blueprint
 
+**Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [local credential GUI and mTLS](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
+
 **Already running NetBox and AWX?** Give your agent the [copy-ready migration prompt](AGENT_PROMPT.md), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). Start with an assessment, not an install. Compose and K3s are for a separate lab.
 
 | Stage | Repository for operational changes | Identity |

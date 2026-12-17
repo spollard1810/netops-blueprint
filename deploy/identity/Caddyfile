@@ -1,0 +1,15 @@
+{
+  admin off
+  auto_https disable_redirects
+}
+
+https://:8443 {
+  bind {$BIND_ADDRESS:0.0.0.0}
+  tls /tls/server.crt /tls/server.key
+  reverse_proxy https://vault:8200 {
+    transport http {
+      tls_trust_pool file /tls/ca.crt
+      tls_client_auth /tls/client.crt /tls/client.key
+    }
+  }
+}

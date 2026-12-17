@@ -1,0 +1,33 @@
+# For an existing Istio sidecar mesh ONLY. Example dedicated namespaces; not applied by Argo.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default, namespace: netops-pilot}
+spec:
+  mtls: {mode: STRICT}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default, namespace: netops-secrets}
+spec:
+  mtls: {mode: STRICT}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: vault-clients, namespace: netops-secrets}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: vault}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/netops-pilot/sa/awx-controller
+              - cluster.local/ns/netops-pilot/sa/credential-ui-gateway
+      to:
+        - operation: {ports: ['8200']}
+    - from:
+        - source:
+            principals: [cluster.local/ns/netops-secrets/sa/vault]
+      to:
+        - operation: {ports: ['8200', '8201']}

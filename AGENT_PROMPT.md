@@ -16,6 +16,12 @@ docs/{migration,identity,onboarding,operations,admission,switch-bootstrap,
 scale,refresh-queue,acceptance}.md. Lab and Ubuntu instructions are NOT an
 installation plan for the existing environment.
 
+For a replacement assessment read docs/cutover.md and docs/credential-onboarding.md.
+Map every service, version, data volume, workflow trigger, credential reference,
+key owner, client identity, TLS boundary, stable endpoint and rollback owner.
+Design the private stopped-source handover, but do not operate on either stack.
+Use synthetic mock endpoints only. Do not enroll devices or suppress alerts.
+
 CURRENT STATE — PRESERVE IT
 - The private Gitea project is the sole operational Git source during the PoC.
   Keep its existing branch protections, CI, webhooks, AWX project and history.

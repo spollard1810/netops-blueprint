@@ -12,6 +12,10 @@ for file in changes/CHG-*.yml; do
     python -m netops.provision "$file" --inventory inventory/devices.yml
 done
 python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
+python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
+python -m tools.migration.bindings examples/awx/bindings.yml examples/awx/operations.yml
+ansible-playbook -i localhost, --syntax-check automation/credential-links.yml
+python -m lab.awx_links
 netops --inventory examples/inventory.yml validate examples/facts.json
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

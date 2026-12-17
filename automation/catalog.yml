@@ -1,6 +1,10 @@
 # Evidence belongs in the protected review repository, not self-attested here.
 review: pending-independent-acceptance
 jobs:
+  compliance: {access: read, scope: one-device, output: baseline-or-approved-or-drift}
+  impact: {access: read, scope: one-site, output: dependency-impact-and-coverage}
+  profile_preview: {access: read, scope: one-switch, output: location-delta-only}
+  hardware_matrix: {access: read, scope: approved-inventory, output: evidence-gaps}
   register: {access: write, scope: one-ticket, target: planned-netbox-device, approval: plan-sha256}
   identity: {access: write, scope: one-approved-switch, target: running-hostname, approval: plan-sha256}
   solarwinds_add: {access: write, scope: one-active-approved-device, target: orion-node-and-pollers, approval: plan-sha256}

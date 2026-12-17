@@ -67,7 +67,7 @@ class Orion:
 
 
 @contextmanager
-def simulator():
+def simulator(*, monitoring=None):
     state = Orion()
     password = secrets.token_urlsafe(24)
     expected = "Basic " + base64.b64encode(f"lab:{password}".encode()).decode()
@@ -84,13 +84,15 @@ def simulator():
                 return self.send_error(503)
             try:
                 payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if action == "Query":
+                if monitoring is not None and action.startswith("Lab/"):
+                    value = monitoring.dispatch(action[4:], payload)
+                elif action == "Query":
                     value = {"results": state.query(payload["query"], payload["parameters"])}
                 elif action.startswith("Create/"):
                     value = state.create(action[7:], payload)
                 else:
                     return self.send_error(404)
-            except (KeyError, ValueError):
+            except (KeyError, TypeError, ValueError):
                 return self.send_error(400)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

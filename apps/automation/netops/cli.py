@@ -3,6 +3,7 @@ import json
 import sys
 import time
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -19,9 +20,12 @@ from . import (
     config_diff,
     diagnostics,
     diode,
+    maintenance,
     netbox,
     portmap,
+    profiles,
     provision,
+    qualification,
     recorders,
     refresh,
     site_map,
@@ -58,6 +62,16 @@ def parser():
     cmd.add_argument("before")
     cmd.add_argument("after")
     cmd.add_argument("--output", type=Path)
+    cmd = job("compliance", target=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("observed")
+    for name in ("hardware-matrix", "profile-preview"):
+        cmd = job(name, target=name == "profile-preview")
+        cmd.add_argument("facts", type=Path)
+        cmd.add_argument("policy", type=Path)
+    cmd = job("impact", target=True)
+    cmd.add_argument("policy", type=Path)
+    cmd.add_argument("snapshot", type=Path)
     job("port-fields", write=True)
     job("port-sync", target=True, write=True).add_argument("policy", type=Path)
     job("site-source").add_argument("directory", type=Path)
@@ -142,6 +156,26 @@ def run(args):
                 )
         case "config-diff":
             emit(config_diff.compare(device, args.before, args.after, args.output))
+        case "compliance":
+            result = config_diff.compliance(device, load(args.policy), args.observed)
+            emit(result)
+            if result["status"] == "drift":
+                return 2
+        case "hardware-matrix":
+            rows = qualification.matrix(devices, load(args.facts), load(args.policy), args.library)
+            emit(rows)
+            if any(row["pending"] and row["devices"] for row in rows):
+                return 2
+        case "profile-preview":
+            facts = load(args.facts)[device.name]
+            definition(args.library, device, Facts(**facts))
+            emit(profiles.preview(device, facts, load(args.policy)))
+        case "impact":
+            emit(
+                maintenance.report(
+                    devices, load(args.policy), load(args.snapshot), device.name, datetime.now(UTC)
+                )
+            )
         case "port-fields" | "port-sync":
             api = netbox.NetBox()
             if args.cmd == "port-fields":

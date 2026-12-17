@@ -233,7 +233,7 @@ class WriteTests(unittest.TestCase):
                 AGE_RECIPIENTS=str(key.to_public()),
                 BACKUP_REMOTE=remote,
                 GIT_CONFIG_COUNT="1",
-                GIT_CONFIG_KEY_0="url." + repo.as_uri() + ".insteadOf",
+                GIT_CONFIG_KEY_0="url." + repo.as_posix() + ".insteadOf",
                 GIT_CONFIG_VALUE_0=remote,
             ):
                 rev = backup.save(self.device, b"private configuration")
@@ -243,6 +243,19 @@ class WriteTests(unittest.TestCase):
                 same = backup.save(self.device, b"private configuration")
                 after = backup.save(self.device, b"changed configuration")
                 self.assertFalse(config_diff.compare(self.device, rev, same)["changed"])
+                policy = {"device": self.device.name, "baseline": rev, "approved": {}}
+                self.assertEqual(
+                    config_diff.compliance(self.device, policy, same)["status"], "baseline"
+                )
+                self.assertEqual(config_diff.compliance(self.device, policy, after)["status"], "drift")
+                policy["approved"][after] = "CHG-1077"
+                observed = backup.save(self.device, b"changed configuration")
+                report = config_diff.compliance(self.device, policy, observed)
+                self.assertEqual(report["matching_tickets"], ["CHG-1077"])
+                self.assertNotIn("configuration", json.dumps(report))
+                wrong = policy | {"device": "leaf-02"}
+                with self.assertRaises(ValueError):
+                    config_diff.compliance(self.device, wrong, observed)
                 artifact = Path(tmp) / "patch.age"
                 report = config_diff.compare(self.device, rev, after, artifact)
                 self.assertEqual((report["added"], report["removed"], report["hunks"]), (1, 1, 1))

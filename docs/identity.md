@@ -2,6 +2,8 @@
 
 ## Current deployment
 
+For the optional local Vault GUI, dedicated read/write bindings and machine identity rehearsal use [credential onboarding](credential-onboarding.md). No federation prerequisite.
+
 Keep each application's existing login method. The PoC uses local accounts in private Gitea, NetBox, AWX and other installed services. A link from NetBox to Netdisco or AWX is navigation, **not** a shared login or a permission grant. Each destination must enforce access itself. If an application cannot enforce an operator's scope, withhold access and route the request to the responsible team.
 
 Before proposing any changes, record the service, account type, non-secret identity reference, owner, site/tenant scope, effective permissions, dependent jobs and recovery owner in the **private** assessment. Include individual grants as well as groups. Preserve existing users, IDs, histories, memberships, credentials and schedules. Never copy passwords, hashes, tokens, private keys or session data into the assessment. Do not create replacements, link accounts by matching names, reset passwords, disable logins or change device AAA.

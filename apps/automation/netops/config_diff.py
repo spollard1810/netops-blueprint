@@ -30,8 +30,8 @@ def _lines(platform, data):
     return text.splitlines(keepends=True)
 
 
-def compare(device, before, after, output=None):
-    for rev in (before, after):
+def _snapshots(device, *revisions):
+    for rev in revisions:
         if not re.fullmatch("[0-9a-f]{40}", rev):
             raise ValueError("supply full archive commit IDs")
     identity = Path(os.environ["AGE_IDENTITY_FILE"]).read_text(encoding="utf-8")
@@ -43,13 +43,35 @@ def compare(device, before, after, output=None):
     with TemporaryDirectory() as directory:
         git = partial(archive_git, directory)
         git("init", "--bare")
-        git("fetch", "--no-tags", "--depth=1", "--", archive_remote(), before, after)
+        git("fetch", "--no-tags", "--depth=1", "--", archive_remote(), *dict.fromkeys(revisions))
 
         def snapshot(rev):
             blob = git("cat-file", "blob", f"{rev}:{device.name}.age")
             return _lines(device.platform, pyrage.decrypt(blob, keys))
 
-        left, right = snapshot(before), snapshot(after)
+        return {rev: snapshot(rev) for rev in dict.fromkeys(revisions)}
+
+
+def compliance(device, policy, observed):
+    if set(policy) != {"device", "baseline", "approved"} or policy["device"] != device.name:
+        raise ValueError("expected device-specific baseline policy")
+    baseline = policy["baseline"]
+    approved = policy["approved"]
+    if not isinstance(approved, dict) or len(approved) > 10 or baseline in approved:
+        raise ValueError("invalid approved revisions")
+    if any(not re.fullmatch(r"CHG-[0-9]+", ticket) for ticket in approved.values()):
+        raise ValueError("expected approved change tickets")
+    contents = _snapshots(device, baseline, observed, *approved)
+    matches = [ticket for rev, ticket in approved.items() if contents[observed] == contents[rev]]
+    status = (
+        "baseline" if contents[observed] == contents[baseline] else "approved" if matches else "drift"
+    )
+    return {"device": device.name, "observed": observed, "status": status, "matching_tickets": matches}
+
+
+def compare(device, before, after, output=None):
+    snapshots = _snapshots(device, before, after)
+    left, right = snapshots[before], snapshots[after]
     result = {
         "device": device.name,
         "before": before,

@@ -1,0 +1,4 @@
+asset: leaf-01
+serial: LAB1004
+version: 4.32.2F
+location: {before: staging, after: lab-rack-4}

@@ -1,0 +1,11 @@
+# Exact hardware / release tuples, not a list of certified releases. No pass evidence shipped.
+cohorts:
+  - {platform: ios, model: Catalyst 9300-24T, release: '17.12.4'}
+  - {platform: ios, model: Catalyst 2960-24PC-L, release: '15.0(2)SE11'}
+  - {platform: nxos, model: Nexus 93180YC-EX, release: '10.3(4a)'}
+  - {platform: aoscx, model: Aruba 6100-24G-4SFP+, release: FL.10.13.1000}
+  - {platform: aos, model: Aruba 2930F-24G-4SFP+, release: WC.16.11.0015}
+  - {platform: eos, model: DCS-7050SX3-48YC8-F, release: 4.32.2F}
+  - {platform: panos, model: PA-440, release: '11.1.4'}
+  - {platform: ion, model: ION 3200, release: '6.4.1'}
+evidence: []
