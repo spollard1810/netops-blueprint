@@ -56,9 +56,13 @@ def collect_nodes(query):
             "SELECT TOP 500 NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID > @cursor ORDER BY NodeID",
             cursor=cursor,
         )
-        if not batch or any(int(row["NodeID"]) <= cursor for row in batch):
+        if not batch or len(batch) > min(500, total - len(result)):
             raise ValueError("incomplete SolarWinds result")
-        cursor = int(batch[-1]["NodeID"])
+        for row in batch:
+            node = row["NodeID"]
+            if type(node) is not int or node <= cursor:
+                raise ValueError("unordered or duplicate SolarWinds NodeID")
+            cursor = node
         result.extend(batch)
     if (
         len(result) != total

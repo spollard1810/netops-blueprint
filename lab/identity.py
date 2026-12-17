@@ -25,7 +25,11 @@ def compose(*args, data=None, check=True):
         ["docker", "compose", "-p", "netops-identity-lab", "-f", "lab/identity.compose.yml", *args],
         stdin=subprocess.DEVNULL if data is None else None,
         cwd=ROOT,
-        env=dict(os.environ, IDENTITY_DIR=WORK.as_posix()),
+        env=dict(
+            os.environ,
+            IDENTITY_DIR=WORK.as_posix(),
+            IDENTITY_UID=str(os.getuid() if os.name == "posix" else 0),
+        ),
         input=data,
         capture_output=True,
         check=check,

@@ -70,7 +70,7 @@ def project(spec, raw):
             raise ValueError("unexpected ION identity")
         return {"hostname": element["name"]}
     text = raw.decode("utf-8")
-    if re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", text):
+    if re.search(r"(?im)^[ \t]*(?:%|invalid input|access denied)|--more--", text):
         raise ValueError("partial configuration")
     tree = get_hconfig(DRIVERS[platform], text)
     rows = [line.text for line in tree]
@@ -81,7 +81,13 @@ def project(spec, raw):
     state = {"hostname": host}
     values = spec["values"]
     if "ntp" in values:
-        state["ntp"] = _servers(rows, r"ntp server (.+)")
+        # Address membership only. Never collapse VRF, key or source selectors into global NTP.
+        if any(
+            r.startswith("ntp server ") and not re.fullmatch(r"ntp server [0-9.]+(?: prefer)?", r)
+            for r in rows
+        ):
+            raise ValueError("unsupported NTP server attributes")
+        state["ntp"] = _servers(rows, r"ntp server ([0-9.]+)(?: prefer)?")
     if "dns" in values:
         state["dns"] = _servers(rows, r"ip (?:name-server|dns server-address(?: priority \d+)?) (.+)")
     if "logging" in values:
@@ -99,7 +105,9 @@ def project(spec, raw):
     if "vlans" in values:
         state["vlans"] = _vlans(rows)
     for port, entry in values.get("interfaces", {}).items():
-        lines = ports.get(port, [])
+        if port not in ports:
+            raise ValueError("managed interface not present in evidence")
+        lines = ports[port]
         if any(
             re.match(
                 r"(?:switchport (?:mode )?trunk|vlan trunk|channel-group |lag |lacp |port-channel )", r

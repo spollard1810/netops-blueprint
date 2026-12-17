@@ -48,13 +48,18 @@ def _eligible(batch):
         "dcim/devices",
         params={
             "name": names,
-            "limit": len(names),
+            "limit": 2 * len(names),
             "fields": "name,serial,status,site,role,device_type,tags,primary_ip4,primary_ip6",
         },
     )
-    records = {row["name"]: row for row in page["results"]}
-    if page["next"] or page["count"] != len(records) or records.keys() - set(names):
-        raise ValueError("ambiguous or incomplete NetBox response")
+    if page["next"] or page["count"] != len(page["results"]):
+        raise ValueError("incomplete NetBox response")
+    records = {}
+    for row in page["results"]:
+        name = row["name"]
+        records[name] = None if name in records else row
+    if records.keys() - set(names):
+        raise ValueError("unexpected NetBox response")
     allowed = set()
     for work, target in batch:
         try:
@@ -101,15 +106,22 @@ def cycle(db, scope, capacity, per_site, high_water):
         observed = _observations(t.device.address for _, t in current)
         done = []
         expired = []
+        busy = []
         for row, t in current:
             last = _identity(t, observed)
             if last and row["claimed_at"] <= last <= row["stamp"]:
                 done.append(row["lease"])
             elif row["expires"] <= row["stamp"]:
-                expired.append(row["lease"])
+                # Native work may still be queued. Release our slot without counting a
+                # failure; the next preflight checks successful walk time and busy state.
+                if observed.get(t.device.address, {}).get("busy"):
+                    busy.append(row["lease"])
+                else:
+                    expired.append(row["lease"])
         inbox.complete(db, done)
+        inbox.defer(db, busy, "native-busy", 30)
         inbox.defer(db, expired, "unconfirmed", 30, failed=True)
-        active_count = len(current) - len(done) - len(expired)
+        active_count = len(current) - len(done) - len(expired) - len(busy)
     else:
         active_count = 0
     if active_count >= capacity or not (ready["tick"] or ready["pending"]):
@@ -148,7 +160,7 @@ def cycle(db, scope, capacity, per_site, high_water):
         else:
             send.append((lease, {"device": t.device.address, "action": t.action}))
     inbox.defer(db, blocked, "identity-or-baseline", 0, blocked=True)
-    inbox.defer(db, stale, "slow-preflight", 30, failed=True)
+    inbox.defer(db, stale, "slow-preflight", 30)
     inbox.complete(db, satisfied)
     for delay, leases in waiting.items():
         inbox.defer(db, leases, "busy-or-cooldown", delay)

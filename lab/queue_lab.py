@@ -123,6 +123,14 @@ def exercise(db):
         def cycle():
             return dispatch.cycle(db, scope, 2, 1, 20)
 
+        db.execute("INSERT INTO public.admin VALUES ('10.20.0.1','running','macsuck')")
+        assert cycle() == 0 and not state()["lease"]
+        assert state()["attempts"] == 0 and state()["failure"] == "native-busy"
+        submit.assert_not_called()
+        db.execute("TRUNCATE public.admin")
+        db.execute("UPDATE refresh.work SET not_before=now()")
+        assert inbox.claim(db, 1, 1)
+        db.execute("UPDATE refresh.work SET expires=now()-interval '1 second'")
         cycle()
         assert state()["attempts"] == 1 and state()["failure"] == "unconfirmed"
         for attempt in (2, 3):

@@ -175,7 +175,7 @@ def grant(name):
     # Only the owner-managed exact role can read this leaf. The feed reader gets no jobs access.
     if name not in PROFILES:
         raise ValueError("unrecognized role")
-    root = json.loads((identity.RECOVERY / "vault.json").read_text())["root_token"]
+    root = identity.admin_token()
     role = "job-" + name
     url = "auth/approle/role/" + role
     identity.vault(
@@ -200,7 +200,7 @@ def disable(name):
         raise ValueError("unknown profile")
     path = identity.STATE / "jobs" / (name + ".json")
     if path.exists():
-        root = json.loads((identity.RECOVERY / "vault.json").read_text())["root_token"]
+        root = identity.admin_token()
         role = "job-" + name
         identity.vault(
             "sys/policies/acl/" + role,

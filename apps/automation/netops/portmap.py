@@ -12,7 +12,7 @@ from . import bootstrap, change, collectors
 
 FIELDS = {
     "nd_macs": ("Learned MACs and VLANs", "longtext"),
-    "nd_polled": ("Netdisco snapshot (UTC hour)", "datetime"),
+    "nd_polled": ("Last published MAC change (UTC hour)", "datetime"),
 }
 
 

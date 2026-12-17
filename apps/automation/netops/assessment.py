@@ -19,7 +19,7 @@ from netops_inventory.model import label
 from . import change, config_diff, intent
 from .intent_parse import project, resources
 
-VERSION = "1:hier-config-3.7.1"
+VERSION = "2:hier-config-3.7.1"
 ORDER = (
     "unknown",
     "stale",
@@ -71,6 +71,8 @@ def classify(key, mode, want, old, actual, approved):
     if mode == "required" and isinstance(a, list):
         if set(a) <= set(c):
             return "compliant" if set(a) <= set(b) else "verify"
+        # Required membership is unordered even for otherwise ordered resources (DNS).
+        a = sorted(set(a))
         b, c = sorted(set(a) & set(b)), sorted(set(a) & set(c))
     if a == b == c:
         return "compliant"

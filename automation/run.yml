@@ -87,7 +87,7 @@
         data:
           intent_result: '{{ outcome.stdout | from_json }}'
       when: operation in ['intent_audit','intent_report']
-    - name: Alert on inventory conflicts
+    - name: Hold workflow on incomplete evidence, drift or inventory conflicts
       ansible.builtin.fail:
-        msg: Review inventory report before promotion
+        msg: Review job findings before promotion. No remediation is authorized.
       when: outcome.rc != 0

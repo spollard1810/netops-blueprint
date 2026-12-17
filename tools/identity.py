@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -15,6 +16,45 @@ STATE = Path("state")
 BASE = STATE / "identity"
 CLIENT = BASE / "sync"
 RECOVERY = STATE / "escrow"
+CUSTODY = STATE / "external-custody"
+ADMIN_FILE = Path("/run/netops/vault-admin.token")
+
+
+def admin_token():
+    """Use a short-lived operator token after the one-time bootstrap has been retired."""
+    if not CUSTODY.exists():
+        return json.loads((RECOVERY / "vault.json").read_text())["root_token"]
+    with os.fdopen(os.open(ADMIN_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+        meta = os.fstat(stream.fileno())
+        if meta.st_uid or not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o077:
+            raise ValueError("expected root-only operator token on tmpfs")
+        token = stream.read().strip()
+    info = vault("auth/token/lookup-self", token=token)["data"]
+    if "root" in info["policies"] or not 0 < info["ttl"] <= 900:
+        raise ValueError("use a scoped non-root token valid for at most 15 minutes")
+    return token
+
+
+def retire_bootstrap():
+    """Finish a verified external Shamir ceremony. Never export, print or generate shares."""
+    recovery = RECOVERY / "vault.json"
+    if not (STATE / "installed").exists() or not (STATE / "vault-ready").exists():
+        raise ValueError("finish installation before changing recovery custody")
+    status = vault("sys/seal-status")
+    if status["sealed"] or status["type"] != "shamir" or not 2 <= status["t"] < status["n"]:
+        raise ValueError("verify a redundant external unseal quorum before retiring bootstrap")
+    if CUSTODY.exists():
+        unseal()
+    else:
+        root = json.loads(recovery.read_text())["root_token"]
+        if vault("sys/rekey/init", token=root)["started"]:
+            raise ValueError("finish rekey verification first")
+        save(CUSTODY, {"cluster_id": status["cluster_id"], "threshold": status["t"]})
+    if recovery.exists():
+        root = json.loads(recovery.read_text())["root_token"]
+        vault("auth/token/revoke-self", {}, root)
+        recovery.unlink()
+    print("External Vault quorum required on restart. Bootstrap token retired.")
 
 
 def save(path, value):
@@ -197,11 +237,19 @@ def unseal():
             time.sleep(1)
     recovery = RECOVERY / "vault.json"
     if not initialized:
-        if recovery.exists() or (STATE / "vault-ready").exists():
+        if recovery.exists() or CUSTODY.exists() or (STATE / "vault-ready").exists():
             raise ValueError("Refusing to initialize missing Vault data")
         save(recovery, vault("sys/init", {"secret_shares": 1, "secret_threshold": 1}))
-    if vault("sys/seal-status")["sealed"]:
-        if not recovery.exists():
+    status = vault("sys/seal-status")
+    if CUSTODY.exists():
+        pin = json.loads(CUSTODY.read_text())
+        if status["sealed"]:
+            raise ValueError("Vault sealed: custodians must unseal via the trusted UI")
+        if status.get("cluster_id") != pin["cluster_id"] or status["t"] < pin["threshold"]:
+            raise ValueError("changed Vault custody")
+        return
+    if status["sealed"]:
+        if not recovery.exists() or status["t"] != 1:
             raise ValueError("Vault sealed: operator must supply escrowed key via UI")
         if vault("sys/unseal", {"key": json.loads(recovery.read_text())["keys"][0]})["sealed"]:
             raise ValueError("unseal failed")

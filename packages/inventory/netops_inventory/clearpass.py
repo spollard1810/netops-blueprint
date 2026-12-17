@@ -17,7 +17,7 @@ def fetch(name, client, request, secret):
     else:
         raise ValueError("ClearPass requires client credentials or a bearer key")
     result = []
-    seen = set()
+    previous = 0
     total = None
     while True:
         page = json.loads(
@@ -48,11 +48,11 @@ def fetch(name, client, request, secret):
             key = item["id"]
             if (
                 type(key) is not int
-                or key in seen
+                or key <= previous
                 or item["status"] not in ("Known", "Unknown", "Disabled")
             ):
                 raise ValueError("ambiguous endpoint")
-            seen.add(key)
+            previous = key
             result.append({"id": key, "mac": mac(item["mac_address"]), "status": item["status"]})
         if len(result) == total:
             return result

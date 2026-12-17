@@ -1,10 +1,14 @@
+import json
+import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from lab.operations import EX, NOW, rehearse, setup
 from netops import change, maintenance, profiles, qualification, transition
 from netops_inventory.model import load
+from tools import identity
 from tools.migration.bindings import compile_links
 from tools.migration.cutover import CHECKS, STATE
 from tools.migration.cutover import assess as cutover
@@ -12,6 +16,42 @@ from tools.migration.ownership import assess
 
 
 class IdentityTests(unittest.TestCase):
+    def test_custody_refuses_single_share_pending_rekey_and_downgrade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            custody = state / "external-custody"
+            recovery = state / "vault.json"
+            recovery.write_text(json.dumps({"root_token": "lab", "keys": ["lab"]}))
+            for flag in ("installed", "vault-ready"):
+                (state / flag).touch()
+            status = {"sealed": False, "t": 1, "n": 1, "type": "shamir", "cluster_id": "alpha"}
+            with (
+                patch.object(identity, "STATE", state),
+                patch.object(identity, "RECOVERY", state),
+                patch.object(identity, "CUSTODY", custody),
+                patch.object(identity, "vault") as vault,
+            ):
+                vault.return_value = status
+                with self.assertRaisesRegex(ValueError, "quorum"):
+                    identity.retire_bootstrap()
+                quorum = status | {"t": 2, "n": 3}
+                vault.side_effect = [quorum, {"started": True}]
+                with self.assertRaisesRegex(ValueError, "verification"):
+                    identity.retire_bootstrap()
+                self.assertTrue(recovery.exists())
+                self.assertFalse(custody.exists())
+                vault.side_effect = [quorum, {"started": False}, None]
+                identity.retire_bootstrap()
+                self.assertFalse(recovery.exists())
+                self.assertEqual(json.loads(custody.read_text())["threshold"], 2)
+                for invalid in (status, quorum | {"cluster_id": "other"}, quorum | {"sealed": True}):
+                    vault.side_effect = [{"initialized": True}, invalid]
+                    with self.assertRaises(ValueError):
+                        identity.unseal()
+                vault.side_effect = [{"initialized": False}]
+                with self.assertRaisesRegex(ValueError, "missing Vault data"):
+                    identity.unseal()
+
     def test_source_fence_and_rollback_divergence(self):
         source = {
             app: dict.fromkeys((*fields, "local_accounts"), "b" * 64) | {"version": "1.0"}

@@ -66,6 +66,42 @@ class Intent(unittest.TestCase):
             assessment.classify("ntp", "authoritative", ["a"], ["a"], ["b", "a"], True), "drift"
         )
 
+    def test_exit_gate_requires_evidence_across_entire_scope(self):
+        for status in assessment.ORDER:
+            expected = 0 if status in {"compliant", "exception"} else 2
+            for op in ("audit", "report", "fleet"):
+                single = {"status": status}
+                if op == "fleet":
+                    result = {"devices": [{"status": "compliant"}, single]}
+                    params = [str(self.policy), "revisions.json"]
+                else:
+                    result = single
+                    params = ["access-01", str(self.policy), OBS]
+                args = parser().parse_args(["--inventory", str(INV), "intent-" + op, *params])
+                with (
+                    patch.object(intent_jobs, "run", return_value=result),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(run(args), expected, (op, status))
+
+    def test_normalization_does_not_mislabel_partial_evidence(self):
+        raw = self.data[OBS][1]
+        preferred = raw.replace(b"ntp server 192.0.2.50", b"ntp server 192.0.2.50 prefer")
+        self.assertEqual(intent_parse.project(self.spec, preferred)["ntp"], ["192.0.2.50"])
+        for sample in (
+            raw.replace(b"ntp server ", b"ntp server vrf green "),
+            raw.split(b"interface ")[0],
+            raw + b"\n   % Incomplete command\n",
+        ):
+            meta = self.data[OBS][0] | {"digest": sha256(sample).hexdigest()}
+            with patch.object(assessment, "evidence", return_value=self.data | {OBS: (meta, sample)}):
+                self.assertEqual(
+                    assessment.evaluate(DEV[0], self.spec, OBS, now=NOW)["status"], "unknown"
+                )
+        self.assertEqual(
+            assessment.classify("dns", "required", ["b", "a"], ["a", "b"], ["a"], True), "drift"
+        )
+
     def test_render_hierarchy_and_parse_all_examples(self):
         self.assertNotIn("192.0.2.10", self.spec["rendered"])
         self.assertIn("198.51.100.11", self.spec["rendered"])

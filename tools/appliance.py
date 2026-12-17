@@ -102,6 +102,8 @@ def main(command, *args):
         identity.unseal()
     elif command == "stop":
         identity.compose("stop")
+    elif command == "retire-bootstrap" and args == ("--verified-external-quorum",):
+        identity.retire_bootstrap()
     elif command == "unseal":
         identity.unseal()
     elif command == "reports":

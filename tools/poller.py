@@ -34,7 +34,10 @@ def install(ensure, org, inventory):
         local_path="netops",
     )
     ee = ensure(
-        "execution_environments", "NetOps pinned", image="netops.local/ee:0.6.0-rc1", pull="never"
+        "execution_environments",
+        "NetOps pinned",
+        image="netops.local/ee:" + Path("VERSION").read_text().strip(),
+        pull="never",
     )
     kind = ensure(
         "credential_types",
@@ -145,7 +148,7 @@ def grant(policy, source):
     access = ["sources/" + name]
     if policy["mode"] == "apply" and policy["enroll"]:
         access.append("writers/" + name)
-    vault_token = json.loads((identity.RECOVERY / "vault.json").read_text())["root_token"]
+    vault_token = identity.admin_token()
 
     def put(path, body):
         return identity.vault(path, body, vault_token)
@@ -222,9 +225,9 @@ def control(action, path=None):
             raise TimeoutError("AWX job timed out")
         if action not in ["bind", "pause"]:
             raise ValueError("expected bind, run or pause")
-        if ids.get("schedule"):
-            api("PATCH", f"schedules/{ids['schedule']}", json={"enabled": False})
         if action == "pause":
+            if ids.get("schedule"):
+                api("PATCH", f"schedules/{ids['schedule']}", json={"enabled": False})
             return
         policy = load(Path(path))
         validate(policy)
@@ -237,6 +240,11 @@ def control(action, path=None):
         actual = api("GET", job + "/credentials")["results"]
         if any(c["id"] != ids.get("credential") for c in actual):
             raise ValueError("unexpected job credential")
+        if identity.CUSTODY.exists():
+            identity.admin_token()
+        # Invalid policy edits must not interrupt the last reviewed schedule.
+        if ids.get("schedule"):
+            api("PATCH", f"schedules/{ids['schedule']}", json={"enabled": False})
         inputs = {"binding": grant(policy, source)}
         if ids.get("credential"):
             api("PATCH", f"credentials/{ids['credential']}", json={"inputs": inputs})

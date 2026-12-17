@@ -1,4 +1,4 @@
-# NetOps 0.6.0-rc1 · dedicated Ubuntu PoC
+# NetOps 0.6.0-rc2 · dedicated Ubuntu PoC
 
 Start with the [single operator environment file and Vault references](environment.md). [Configuration compliance](intent.md) is optional and observation-first. Neither changing a profile nor enabling collection grants approval to remediate a device. Keep all integrations disabled until onboarding is approved.
 
@@ -12,7 +12,7 @@ Obtain the public key from a trusted channel and separately compare its DER SHA-
 
 ```sh
 set -e
-file=netops-0.6.0-rc1-offline.tar.gz
+file=netops-0.6.0-rc2-offline.tar.gz
 openssl pkey -pubin -in release.pub -outform DER | sha256sum
 openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in "$file.sha256" -sigfile "$file.sig"
 sha256sum -c "$file.sha256"
@@ -43,7 +43,17 @@ Use `https://localhost:PORT` in a private profile trusting the verified `state/i
 | Argo CD | 18443 | admin | argo |
 | Vault | 18200 | operator (userpass) | vault |
 
-Create named operators with appropriate rights before sharing. Replace bootstrap access in coordination with tool owners: the poller binding CLI currently needs the local AWX admin and Vault bootstrap authority. The lab stores its single unseal share, root token and issuer key under `state/escrow` on the same machine for unattended recovery. This is **not production-grade separation**. Before live credentials, integrate external custody/auto-unseal, least-privilege administration and audit, off-host recovery, scoped NetBox and AWX RBAC and approved network policy. mTLS protects the credential store and AWX machine gateway, not every Compose or cluster connection. Do not use the disposable `lab.identity` stack alongside this installation.
+Create named operators with appropriate rights before sharing. Replace bootstrap access in coordination with tool owners: the poller binding CLI needs the local AWX admin and scoped Vault provisioning authority after bootstrap. By default the lab stores its single unseal share, root token and issuer key under `state/escrow` on the same machine for unattended recovery. This is **not production-grade separation**. Before live credentials, integrate external custody/auto-unseal, least-privilege administration and audit, off-host recovery, scoped NetBox and AWX RBAC and approved network policy. mTLS protects the credential store and AWX machine gateway, not every Compose or cluster connection. Do not use the disposable `lab.identity` stack alongside this installation.
+
+## Separate Vault recovery before using real credentials
+
+This is an **optional, irreversible operator ceremony**, not an installer step. Prefer a managed external Vault in production. The following changes custody of the appliance's Vault unseal shares, not its storage, TLS issuer, AWX encryption key, VM administrator or backup administration. It trades unattended unseal for operator presence. The PoC single-host failure domain remains.
+
+1. Obtain change approval, verify an isolated restore and pause scheduled work. Separately arrange trusted recovery of the appliance CA and backups. Configure Vault audit devices and test a non-root administrative identity before revoking bootstrap. Use the existing enterprise credential service to provide a short-lived Vault administration token when required. For profile management scope its rights to the exact `sys/policies/acl/job-NAME` and `auth/approle/role/job-NAME` paths, role ID read and secret ID creation/destruction; for the separate poller use `awx-poller`. Policy management is privileged; never grant this identity to an execution job. Include `auth/token/lookup-self` read. Review [HashiCorp hardening](https://developer.hashicorp.com/vault/docs/concepts/production-hardening).
+2. Use [Vault's native rekey protocol](https://developer.hashicorp.com/vault/api-docs/system/rekey) over verified TLS with independent custodians. Use three verified, distinct OpenPGP recipients, threshold two, `require_verification=true`, `backup=false`. Do not place private keys on the guest. Each custodian must receive and independently verify their encrypted share. Use the verification nonce and the new shares to finish the quorum. If verification fails, cancel the pending rekey with the ceremony owner; never discard a working recovery set. Do not transmit secrets in shell arguments, tickets, Git or logs.
+3. Verify a seal/unseal drill with independent operators and the new quorum. Only then run `sudo netopsctl retire-bootstrap --verified-external-quorum`. This checks the active Shamir threshold, records a nonsecret cluster pin, revokes the original root token and removes its obsolete local recovery file. The flag attests to the external ceremony; software cannot establish independent custody. If interrupted after revocation, confirm the token is invalid and the cluster pin and quorum are correct before an authorized operator removes the obsolete file. Restrict historical snapshots containing prior keys. Never restore a pre-ceremony snapshot as though it had external custody.
+4. After restart the gateway starts but Vault stays sealed. Two custodians must unseal via the verified Vault UI. Then run `sudo netopsctl start` and `sudo netopsctl doctor`, verify the private Git ref and enable approved schedules separately. A sealed Vault is a deliberate hold, not an empty installation. Never initialize it again. Configure monitoring to alert on a failed boot unit or unavailable secret service.
+5. Existing job AppRoles continue without an operator token. For `configure` with enabled profiles, profile revocation or `poller bind`, supply a scoped non-root token valid for at most 15 minutes in `/run/netops/vault-admin.token` (root-owned tmpfs directory 0700, regular file 0600, not a symlink). Revoke it and remove the temporary file immediately afterward. No fallback to a local root token. Keep `state/external-custody` with restored data. A real deployment must establish segregated operators, durable off-host recovery, alerting and CA rotation separately.
 
 ## Add a source
 
@@ -78,7 +88,7 @@ sudo netopsctl poller run
 sudo netopsctl poller pause
 ```
 
-Binding creates or updates a native schedule and transfers that source from the host timer to AWX. The old file is historical, not a second polling loop. Inspect AWX Jobs and the `reconciliation` artifact. `pause` disables the schedule, not manual launches. To resume, bind the reviewed policy again. After approval, `mode: apply` and a new bind authorize recurring writes for that exact policy; do not grant binding or AWX template edit rights to ordinary operators. Binding uses root-only bootstrap material to install a scoped Vault AppRole. The job resolves upstream credentials at launch. Scope changes require rebind; rotate old AppRole secret IDs when decommissioning access. Do not enable ticketed enrollment and scheduled enrollment on the same device.
+Binding creates or updates a native schedule and transfers that source from the host timer to AWX. The old file is historical, not a second polling loop. Inspect AWX Jobs and the `reconciliation` artifact. `pause` disables the schedule, not manual launches. To resume, bind the reviewed policy again. After approval, `mode: apply` and a new bind authorize recurring writes for that exact policy; do not grant binding or AWX template edit rights to ordinary operators. Binding uses the operator token after bootstrap retirement (otherwise the initial bootstrap authority) to install a scoped Vault AppRole. The job resolves upstream credentials at launch. Scope changes require rebind; rotate old AppRole secret IDs when decommissioning access. Do not enable ticketed enrollment and scheduled enrollment on the same device.
 
 * Import: exact identity and pre-existing site, role and type → create an **Inventory** device with source-qualified `orion_key`, `orion_ip` and `orion_model`. No active status, switch contact, IPAM assignment or cables. Drift or an existing unowned record is a conflict.
 * Enroll: only Active, untenantized records explicitly tagged `solarwinds-approved` with matching serial and primary IP. Create a missing ICMP node, verify, associate its returned NodeID and reconcile status/response-time pollers. No arbitrary SNMP credentials. Disabled pollers, ambiguous identities or vanished bound nodes require review. After an uncertain create, verify the object independently and reconcile the binding; never guess a NodeID. No automatic deletes, unmanage, or name/address overwrites.

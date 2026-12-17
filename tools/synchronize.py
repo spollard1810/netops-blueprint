@@ -1,6 +1,5 @@
 """One snapshot per approved source. NetBox Data Files are not operational devices."""
 
-import fcntl
 import json
 import os
 import time
@@ -134,6 +133,8 @@ def write_snapshot(name, doc):
 
 
 def run(cfg):
+    import fcntl
+
     with (STATE / "sync.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         errors = []

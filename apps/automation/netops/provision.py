@@ -137,6 +137,8 @@ def register(order, hardware, approval):
     change.authorize(plan, approval)
     if not plan["actions"]:
         return {"status": "already converged", "netbox_id": plan["device_id"]}
+    if registration(netbox.NetBox(), order, hardware) != plan:
+        raise ValueError("NetBox state changed after approval; replan")
     registration(netbox.NetBox(True), order, hardware)
     final = registration(netbox.NetBox(), order, hardware)
     if final["actions"]:

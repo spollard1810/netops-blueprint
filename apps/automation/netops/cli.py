@@ -152,7 +152,7 @@ def run(args):
         emit(result)
         if args.cmd in ("intent-report", "intent-audit", "intent-fleet"):
             if any(
-                row["status"] in {"stale", "unknown", "conflict", "expired", "unsupported"}
+                row["status"] not in {"compliant", "exception"}
                 for row in result.get("devices", [result])
             ):
                 return 2

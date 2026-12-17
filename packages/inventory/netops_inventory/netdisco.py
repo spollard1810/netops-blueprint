@@ -112,6 +112,8 @@ def sightings(keys, devices, sample=None, *, fleet=False):
             seen = row["seen"]
             if isinstance(seen, str):
                 seen = datetime.fromisoformat(seen)
+            if seen is not None and seen.utcoffset() is None:
+                raise ValueError("Netdisco observation needs an explicit time zone")
             row["seen"] = seen.astimezone(UTC).isoformat() if seen else None
             age = (now - seen).total_seconds() if seen else None
             row["stale"] = age is None or age < 0 or age > max_age

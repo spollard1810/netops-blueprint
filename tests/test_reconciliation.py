@@ -1,10 +1,12 @@
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
 
 from automation.reconcile import Cycle, validate
 from lab.swis import Orion
 from netops_inventory.model import inventory, load
+from tools import poller
 from tools.site_policy import waves
 
 
@@ -51,6 +53,49 @@ class Reconciliation(unittest.TestCase):
             return self.orion.create(action.removeprefix("Create/"), payload)
 
         return Cycle(nb, swis, self.policy).run()
+
+    def test_invalid_policy_cannot_pause_the_working_schedule(self):
+        ids = {"project": 1, "job": 2, "inventory": 3, "ee": 4, "schedule": 5}
+        job = {
+            "name": poller.NAME,
+            "project": 1,
+            "inventory": 3,
+            "execution_environment": 4,
+            "playbook": "reconcile.yml",
+            "allow_simultaneous": False,
+            "ask_variables_on_launch": False,
+        }
+        with (
+            patch("tools.poller.admin"),
+            patch("tools.poller.json.loads", return_value=ids),
+            patch.object(Path, "read_text", return_value="{}"),
+            patch(
+                "tools.poller.call",
+                side_effect=[
+                    job,
+                    {"results": [{"enabled": True, "node_state": "ready", "capacity": 1}]},
+                ],
+            ) as api,
+            self.assertRaisesRegex(ValueError, "explicit policy"),
+        ):
+            poller.control("bind", "invalid.yml")
+        self.assertEqual([c.args[1] for c in api.call_args_list], ["GET", "GET"])
+
+    def test_unowned_node_after_partial_create_never_auto_binds(self):
+        self.orion.create(
+            "Orion.Nodes",
+            {
+                "IPAddress": self.enroll["address"],
+                "Caption": self.enroll["name"],
+                "EngineID": 1,
+                "ObjectSubType": "ICMP",
+            },
+        )
+        result = self.cycle()
+        self.assertTrue(result["conflicts"])
+        self.assertNotIn("orion_key", self.device["custom_fields"])
+        self.assertEqual(len(self.orion.nodes), 14)
+        self.assertFalse(self.orion.pollers)
 
     def test_disabled_or_mismatched_intent_cannot_enroll(self):
         original = deepcopy(self.device)

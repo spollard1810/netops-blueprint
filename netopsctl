@@ -16,7 +16,7 @@ case ${1:-help} in
   boot) sh automation/foundation.sh up; platform start ;;
   stop) touch state/stopped; systemctl stop netops-sync.timer netops-sync.service; platform stop; controllers stop; sh automation/foundation.sh stop ;;
   status|doctor|verify) sh automation/foundation.sh status; controllers status; platform "$1"; systemctl is-active netops-sync.timer ;;
-  environment|configure|sync|sources|certs|unseal|reports|poller|site-plan) platform "$@" ;;
+  environment|configure|sync|sources|certs|unseal|reports|poller|site-plan|retire-bootstrap) platform "$@" ;;
   logs) [[ ${2:-} =~ ^(netbox|gitea|worker|nd-web|nd-backend|health|cache|postgres)$ ]] || exit 2
         docker compose --env-file state/foundation/compose.env -f deploy/compose/compose.yaml logs --tail=100 "$2" ;;
   backup|restore)
@@ -27,5 +27,5 @@ case ${1:-help} in
     fi
     exec bash automation/release-ops.sh "$@" ;;
   upgrade|rollback) exec bash automation/release-ops.sh "$@" ;;
-  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | certs | environment [example|validate FILE|check PROFILE|bindings|project|run PROFILE OP ...] | configure FILE | poller bind FILE | poller run | poller pause | sync | sources | reports SOURCE | unseal | backup | restore | upgrade | rollback'; exit 2 ;;
+  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | certs | environment [example|validate FILE|check PROFILE|bindings|project|run PROFILE OP ...] | configure FILE | poller bind FILE | poller run | poller pause | sync | sources | reports SOURCE | unseal | retire-bootstrap --verified-external-quorum | backup | restore | upgrade | rollback'; exit 2 ;;
 esac

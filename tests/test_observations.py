@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from netops import topology
+from netops import dispatch, inbox, topology
 from netops_inventory import axis, cameras, netdisco
 from netops_inventory.model import inventory, load
 
@@ -14,6 +14,42 @@ SAMPLE = EX / "observations.yml"
 
 
 class Observations(unittest.TestCase):
+    def test_duplicate_name_only_blocks_ambiguous_switch(self):
+        batch = []
+        rows = []
+        for i, device in enumerate(DEV[:2], start=1):
+            batch.append(({"lease": i}, inbox.Target(device, {"serial": str(i)}, "macsuck")))
+            rows.append(
+                {
+                    "name": device.name,
+                    "serial": str(i),
+                    "status": {"value": "active"},
+                    "site": {"slug": device.site},
+                    "role": {"slug": device.role},
+                    "device_type": {"model": device.model},
+                    "tags": [{"slug": "netdisco-approved"}],
+                    "primary_ip4": {"address": device.address + "/32"},
+                }
+            )
+        with patch("netops.dispatch.NetBox") as api:
+            page = {"count": 3, "next": None, "results": [*rows, rows[0]]}
+            api.return_value.api.return_value = page
+            self.assertEqual(dispatch._eligible(batch), {2})
+            page["next"] = "more"
+            with self.assertRaises(ValueError):
+                dispatch._eligible(batch)
+
+    def test_ambiguous_local_time_is_not_a_fresh_sighting(self):
+        row = {
+            "switch": DEV[0].address,
+            "port": "Gi1/0/1",
+            "active": True,
+            "seen": "2026-12-16T02:01:01",
+            "mac": "02:00:00:00:00:01",
+        }
+        with self.assertRaisesRegex(ValueError, "time zone"):
+            netdisco.sightings([row["mac"]], DEV, {"nodes": [row]})
+
     def test_lookup_and_camera_exceptions(self):
         self.assertEqual(
             [r["device"] for r in netdisco.history("0200.0000.0001", DEV, SAMPLE)],

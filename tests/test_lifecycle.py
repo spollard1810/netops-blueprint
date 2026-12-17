@@ -10,7 +10,7 @@ from unittest.mock import patch
 import yaml
 
 from lab.swis import simulator
-from netops import config_diff, portmap, provision, solarwinds
+from netops import change, config_diff, portmap, provision, solarwinds
 from netops_inventory import intake, source, swis
 from netops_inventory.model import inventory, load
 
@@ -90,6 +90,16 @@ class Enrollment(unittest.TestCase):
             self.assertEqual(state.nodes[-1]["ObjectSubType"], "ICMP")
             self.assertEqual(len(state.pollers), 2)
             self.assertFalse(state.settings)
+
+    def test_registration_stops_if_prerequisites_change_after_review(self):
+        plan = {"model": 1, "actions": [{"method": "POST", "path": "dcim/devices"}]}
+        with (
+            patch("netops.provision.registration", side_effect=[plan, plan | {"model": 2}]),
+            patch("netops.provision.netbox.NetBox") as client,
+            self.assertRaisesRegex(ValueError, "changed after approval"),
+        ):
+            provision.register(ORDER, MODEL, change.digest(plan))
+        self.assertTrue(all(not call.args for call in client.call_args_list))
 
     def test_no_unmapped_operational_devices(self):
         with tempfile.TemporaryDirectory() as directory:
