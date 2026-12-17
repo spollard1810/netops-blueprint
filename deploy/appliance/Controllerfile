@@ -1,0 +1,30 @@
+{
+  admin off
+  auto_https disable_redirects
+}
+https://:18448 {
+  bind 10.42.0.1
+  tls /tls/server.crt /tls/server.key {
+    client_auth {
+      mode require_and_verify
+      trust_pool file /tls/ca.crt
+    }
+  }
+  @netbox path /api/dcim/* /api/ipam/ip-addresses/*
+  handle @netbox {
+    reverse_proxy 127.0.0.1:8081 {
+      header_up Host localhost
+      header_up X-Forwarded-Host localhost
+    }
+  }
+  @vault path /v1/auth/approle/login /v1/netops/data/sources/* /v1/netops/data/writers/*
+  handle @vault {
+    reverse_proxy https://127.0.0.1:18201 {
+      transport http {
+        tls_trust_pool file /tls/ca.crt
+        tls_client_auth /tls/client.crt /tls/client.key
+      }
+    }
+  }
+  respond 403
+}

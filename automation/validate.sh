@@ -29,6 +29,9 @@ netops --inventory examples/inventory.yml neighbors --sample examples/observatio
 netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
 diff -u examples/topology.mmd "$work/topology.mmd"
 ansible-playbook -i localhost, --syntax-check automation/run.yml
+ansible-playbook -i localhost, --syntax-check automation/reconcile.yml
+for file in install.sh netopsctl automation/controllers.sh automation/enable-sync.sh automation/package.sh automation/release-ops.sh; do bash -n "$file"; done
+sh -n automation/foundation.sh
 python -m netops_inventory.setup check-nvrs examples/cameras.yml --devices examples/inventory.yml
 if [ -f inventory/devices.yml ]; then
     python -m netops_inventory.setup check-nvrs --devices inventory/devices.yml

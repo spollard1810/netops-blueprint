@@ -26,7 +26,7 @@ class Onboarding(unittest.TestCase):
     def test_pull_only_returns_inventory_fields(self):
         with (
             patch.dict(os.environ, AXIS_NVR_02_USER="reader", AXIS_NVR_02_PASSWORD="fixture"),
-            patch("netops_inventory.cameras.request") as request,
+            patch("netops_inventory.axis.request") as request,
         ):
             request.return_value.content = b"<DeviceResponse><ListDevicesSuccess><Device><Id>c01</Id><Description>Dock</Description><Port>554</Port><Username>sample</Username><Serialnumber>SN01</Serialnumber><Address>198.51.100.1</Address></Device></ListDevicesSuccess></DeviceResponse>"
             self.assertEqual(

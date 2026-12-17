@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from netops import topology
-from netops_inventory import cameras, netdisco
+from netops_inventory import axis, cameras, netdisco
 from netops_inventory.model import inventory, load
 
 EX = Path("examples")
@@ -28,11 +28,11 @@ class Observations(unittest.TestCase):
     def test_recorder_serial_pin_stops_wrong_recorder(self):
         with (
             patch.dict(os.environ, AXIS_NVR_01_USER="test", AXIS_NVR_01_PASSWORD="test"),
-            patch("netops_inventory.cameras.request") as call,
+            patch("netops_inventory.axis.request") as call,
         ):
             call.return_value.json.return_value = {"data": {"propertyList": {"SerialNumber": "wrong"}}}
             with self.assertRaises(ValueError):
-                cameras.read_nvr("nvr-01", load(EX / "cameras.yml")["recorders"]["nvr-01"])
+                axis.read_nvr("nvr-01", load(EX / "cameras.yml")["recorders"]["nvr-01"])
             self.assertEqual(call.call_count, 1)
 
     def test_moved_or_ambiguous_camera(self):
@@ -69,7 +69,7 @@ class Observations(unittest.TestCase):
         with (
             patch("netops_inventory.netdisco.query", side_effect=[rows, []]) as query,
             patch(
-                "netops_inventory.cameras.read_nvr",
+                "netops_inventory.axis.read_nvr",
                 side_effect=lambda name, _: load(SAMPLE)["recorders"][name] if name == "nvr-01" else [],
             ),
         ):

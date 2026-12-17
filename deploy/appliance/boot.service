@@ -1,0 +1,14 @@
+[Unit]
+Description=Start NetOps PoC services and unlock the lab credential store
+After=docker.service network-online.target
+Requires=docker.service
+ConditionPathExists=/srv/netops/state/installed
+ConditionPathExists=!/srv/netops/state/stopped
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/netops
+ExecStart=/usr/local/bin/netopsctl boot
+TimeoutStartSec=720
+UMask=0077
+[Install]
+WantedBy=multi-user.target

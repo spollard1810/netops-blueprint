@@ -67,7 +67,10 @@ class Orion:
 
 
 @contextmanager
-def simulator(*, monitoring=None):
+def simulator(*, monitoring=None, appliance=False):
+    if appliance and not Path("/srv/netops/state/disposable-vm").exists():
+        raise ValueError("guest-only simulator requires disposable marker")
+    host, port = ("10.42.0.1", 19443) if appliance else ("127.0.0.1", 0)
     state = Orion()
     password = secrets.token_urlsafe(24)
     expected = "Basic " + base64.b64encode(f"lab:{password}".encode()).decode()
@@ -103,7 +106,7 @@ def simulator(*, monitoring=None):
             # No request bodies or access logs in CI.
             return
 
-    with tempfile.TemporaryDirectory() as temp, HTTPServer(("127.0.0.1", 0), Handler) as server:
+    with tempfile.TemporaryDirectory() as temp, HTTPServer((host, port), Handler) as server:
         cert = Path(temp) / "lab.pem"
         key = Path(temp) / "lab.key"
         subprocess.run(
@@ -119,7 +122,7 @@ def simulator(*, monitoring=None):
                 "-subj",
                 "/CN=localhost",
                 "-addext",
-                "subjectAltName=IP:127.0.0.1",
+                f"subjectAltName=IP:{host}",
                 "-keyout",
                 str(key),
                 "-out",
@@ -137,7 +140,7 @@ def simulator(*, monitoring=None):
             yield (
                 state,
                 {
-                    "SWIS_URL": f"https://127.0.0.1:{server.server_port}",
+                    "SWIS_URL": f"https://{host}:{server.server_port}",
                     "SWIS_USER": "lab",
                     "SWIS_PASSWORD": password,
                     "REQUESTS_CA_BUNDLE": str(cert),

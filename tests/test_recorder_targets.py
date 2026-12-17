@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from netops import camera_sync, change, recorders
-from netops_inventory import cameras, registry, setup, updater
+from netops_inventory import axis, cameras, registry, setup, updater
 from netops_inventory.model import inventory
 from netops_inventory.placement import Hold
 
@@ -255,7 +255,7 @@ class RecorderPolicy(unittest.TestCase):
     def test_preflight_never_contacts_recorders_or_accepts_stale_sources(self):
         pin = dict(netbox_id=1, camera_sites=["lab"], camera_type_id=2, camera_role_id=3)
         entries = {"recorders": {"west": pin}}
-        with patch.dict(os.environ, {}, clear=True), patch.object(cameras, "read_nvr") as nvr:
+        with patch.dict(os.environ, {}, clear=True), patch.object(axis, "read_nvr") as nvr:
             self.assertTrue(camera_sync.preflight(None, [], entries, "west")["blocked"])
             nvr.assert_not_called()
         with (
@@ -342,7 +342,7 @@ class RecorderPolicy(unittest.TestCase):
     def test_external_mode_never_falls_back_to_live_polling(self):
         with (
             patch.object(updater, "read", side_effect=OSError("offline")),
-            patch.object(cameras, "read_nvr") as nvr,
+            patch.object(axis, "read_nvr") as nvr,
         ):
             with self.assertRaises(OSError):
                 cameras.sources({"recorders": {"west": {"address": "192.0.2.1"}}})

@@ -1,12 +1,22 @@
 # Network operations blueprint
 
+**Full appliance · 0.5.0-rc1:** [Verify and install the signed Ubuntu release](docs/appliance.md). No agent or migration required. Includes local accounts, persistent Vault, AWX, Argo CD, NetBox diagnostics, Netdisco, Gitea and recurring inventory intake. The dedicated VM installer requires the built archive, not a Git checkout. [Source configuration](examples/appliance/sources.yml) · [SolarWinds ↔ AWX ↔ NetBox policy](examples/appliance/reconcile.yml) · [API repair index](docs/api-index.md). External connections and writer schedules start disabled.
+
+**Compose-only alternative.** On a fresh, dedicated Ubuntu VM with Docker Compose v2.30+, Git, OpenSSL and curl, use the [first boot runbook](docs/ubuntu.md#first-boot) and the [infrastructure-only prompt](AGENT_PROMPT.md#fresh-poc). From the reviewed private checkout:
+
+```sh
+sh automation/foundation.sh init
+```
+
+This starts empty NetBox, Netdisco, Gitea and Gatus with PostgreSQL, Valkey and workers. Localhost only. No job migration, network credentials, production inventory, Okta, or prior database required. Set up local administrators separately. Use `status`, `stop` and `up` for the same installation. Add [empty AWX and Argo CD](docs/ubuntu.md#awx--argo-cd) separately when the base is working.
+
 **Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [local credential GUI and mTLS](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
 
-**Already running NetBox and AWX?** Give your agent the [copy-ready migration prompt](AGENT_PROMPT.md), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). Start with an assessment, not an install. Compose and K3s are for a separate lab.
+**Changing an existing NetBox or AWX?** Give your agent the [migration prompt](AGENT_PROMPT.md#existing-environment), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). A fresh PoC elsewhere does not require this assessment.
 
 | Stage | Repository for operational changes | Identity |
 |---|---|---|
-| PoC | Existing **private Gitea** project, protected branches and existing AWX jobs | Existing local logins, groups and service accounts |
+| PoC | **Private Gitea**; no imported jobs required | Local accounts; leave existing systems intact |
 | After PoC acceptance | Private GitHub Enterprise, after a reviewed [cutover](docs/migration.md#github-enterprise-cutover) | Keep current application logins; follow the destination Git host's access policy |
 | Optional later project | Same private operational repository | Evaluate [Okta federation](docs/identity.md) separately |
 

@@ -1,6 +1,6 @@
 # Ubuntu 24.04 LTS single-VM runbook
 
-Lab bootstrap only. For existing AWX and NetBox, use the [migration guide](migration.md) instead. Use a dedicated private VM. No HA: a VM failure takes out the control plane. Eight vCPU, 32 GB RAM (~29.8 GiB), 100 GB disk (~93 GiB). Budgets below are **design targets**, not measurements. Do not host camera footage, IOSv, a CI build farm or a local Diode stack on this VM.
+Use a dedicated private VM for the fresh PoC. Existing services can keep running elsewhere. Only use the [migration guide](migration.md) if connecting to or replacing them. No HA: a VM failure takes out the control plane. Eight vCPU, 32 GB RAM (~29.8 GiB), 100 GB disk (~93 GiB). Budgets below are **design targets**, not measurements. Do not host camera footage, IOSv, a CI build farm or a local Diode stack on this VM.
 
 | Envelope | CPU share target | RAM GiB | Disk GiB |
 |---|---:|---:|---:|
@@ -19,21 +19,40 @@ Keep at least 20 GiB free; budget ~24 GiB for images across both runtimes and 7 
 
 **Fresh, isolated lab only.** Never run these user creation commands against existing services. Reuse existing local accounts for the working PoC. Do not enable the `sso` profile, import the realm or deploy a broker. The lab init script reserves an empty Keycloak database and generated credentials for the optional rehearsal; it does not start Keycloak.
 
-1. Install patched [Docker Engine and Compose v2.30+](https://docs.docker.com/engine/install/ubuntu/), Git, OpenSSL, Caddy, unattended-upgrades and systemd-timesyncd. Limit inbound access to the approved management network, TLS and admin SSH. Keep Kubernetes API private. Use a separate management DNS zone with trusted TLS, time sync and upstream backups. Do not publish PostgreSQL, Valkey, Docker or Kubernetes sockets. Docker administration is root-equivalent.
-2. Put the reviewed tree at `/srv/netops`. `cd deploy/compose && sh generate-env.sh` once; protect `.env` and escrow its contents. For the first local run:
+1. Install patched [Docker Engine and Compose v2.30+](https://docs.docker.com/engine/install/ubuntu/), Git, curl and OpenSSL. Use the local Linux Docker engine, not a remote context. Reserve loopback ports 2222, 3000, 5000, 8081 and 8083. Docker administration is root-equivalent. Use a fresh dedicated host, not another team's VM or an older `netops` checkout. No Kubernetes or Python prerequisites for this step.
+2. Put the reviewed private tree at `/srv/netops`. From that directory:
 
-```bash
-docker compose --profile git --profile netbox --profile netdisco up -d
-docker compose ps -a
-docker compose exec --user git gitea gitea admin user create --username bootstrap --email admin@example.org --admin --random-password
-docker compose exec netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py createsuperuser
+```sh
+sh automation/foundation.sh init     # once; starts a new netops-poc-<id> project
+sh automation/foundation.sh status   # container state and local HTTP endpoints
 ```
+
+Escrow `state/foundation/compose.env` outside the VM and keep the checkout private. No default human password. On a fresh install, run these separately in a private interactive terminal, not CI or an agent log:
+
+```sh
+sh automation/foundation.sh admin gitea     # save the random bootstrap password
+sh automation/foundation.sh admin netbox    # interactive createsuperuser
+sh automation/foundation.sh admin netdisco  # initial administrator via netdisco-deploy
+```
+
+For Netdisco confirm prerequisites after taking a backup, answer **yes** to database setup (this is where it prompts for the initial administrator), skip OUI and MIB downloads. Its password prompt may echo. Test each login through an SSH tunnel from your workstation:
+
+```sh
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 -L 127.0.0.1:8081:127.0.0.1:8081 -L 127.0.0.1:5000:127.0.0.1:5000 -L 127.0.0.1:8083:127.0.0.1:8083 operator@poc-vm
+```
+
+Open `http://localhost:3000/` (Gitea), `http://127.0.0.1:8081/` (NetBox), `http://127.0.0.1:5000/` (Netdisco) and `http://127.0.0.1:8083/` (Gatus). Allow a minute for Gatus samples. A listening endpoint is not proof of a working account. Run `sh automation/foundation.sh stop` then `sh automation/foundation.sh up` and verify the accounts still work. **Stop here for infrastructure only.** No migration or live inventory required.
+
+If startup is interrupted, correct the error and use `up`. Never run `down -v` or regenerate credentials. The generated project ID ties this checkout to its own containers and volumes. Use `sh automation/foundation.sh status` for troubleshooting. Do not share resolved Compose config. This first boot is loopback-only, not a production TLS or mTLS deployment.
 
 The profiles share a PostgreSQL 18 cluster, separate DB owners and an unprivileged Netdisco reader login (`tracker`, retained for existing DB compatibility); the init script runs on **first empty volume only**. Two Valkey logical DBs, no eviction. `nd-init` and `nd-grants` should exit 0. Authenticated Netdisco only; add a local administrator using the upstream `netdisco-deploy` user creation flow or restore your existing authenticated database. No discovery credentials, sweep or scheduling policy is provided; connect existing approved observation feeds. The isolated DB is empty on first start. Keep the Netdisco UI loopback-only. Use `NETDISCO_DSN` pointing to an existing restricted reader with `sslmode=verify-full` if consuming off-host data; use equivalent column grants from `nd-grants` and a verified CA. AWX pods must use a private routable DB endpoint (not Docker DNS or `localhost`); use a managed database with TLS or schedule these reads alongside Compose. Do not publish a plaintext database for AWX.
 
+## Optional private service integration
+
+Install Caddy, configure trusted TLS, time sync, updates, admin network restrictions and off-host backups before connecting shared services.
 3. Before enabling remote access set `GITEA_URL=https://git.<domain>/`, `NB_HOSTS` to space-separated allowed hosts including `localhost 127.0.0.1 netbox`, configure trusted HTTPS origins and secure cookies per [NetBox Docker](https://github.com/netbox-community/netbox-docker), then follow [identity](identity.md). Set `GIT_HOST` and `NETBOX_HOST` for the baseline Caddyfile. Loopback bindings are 3000 Gitea, 2222 Git SSH, 8081 NetBox and 5000 Netdisco. Port 8082 is only used in the optional broker rehearsal. Use a private SSH endpoint for backup pushes from AWX (a dedicated Gitea SSH service or private forwarding with source ACLs). Never use plain HTTP for production credentials.
 4. Gitea: create private `network/blueprint`, seed protected `main` and a **separate** initialized `network/config-archive` main. Only the backup deploy key can append there; prohibit force pushes and branch deletion. Enforce two reviewers on main for automation, CI, deployment, secrets references and change requests. Require passing `.gitea/workflows/validate.yml` on isolated Linux runners with Docker CLI, not the daemon socket, and no production access. Mirror and digest-pin third-party actions and container images before promotion. Run Renovate on a separate scheduled runner using `deploy/ubuntu/renovate.cjs`, `RENOVATE_REPOSITORY=network/blueprint`, `RENOVATE_PLATFORM=gitea`, `RENOVATE_ENDPOINT=https://git.<domain>/api/v1/`, `RENOVATE_TOKEN` from its credential store, `RENOVATE_CONFIG_FILE` pointing to the config. Bot opens PRs only. Use Ubuntu unattended security updates with maintenance-window reboots. Keep device firmware remediation under the vendor's lifecycle tooling and change policy.
-5. For signed Compose GitOps, use a clean dedicated clone, a read-only deploy key, GnuPG trust limited to release signers, signed merge commits and protected main. Move `.env` to `/etc/netops/compose.env` (0600), set `COMPOSE_PROFILES=git,netbox,netdisco` there for the full local-account lab (or only the profiles you own), and use `--env-file` for subsequent manual commands. Without selected profiles only PostgreSQL starts. Verify the service list with `docker compose --env-file /etc/netops/compose.env -f deploy/compose/compose.yaml config --services` from the repository root. Install the units in `deploy/ubuntu` to `/etc/systemd/system`, `systemctl daemon-reload`, enable `netops-update.timer` **only after** accepting the selected profiles. The deployment account has Docker access: a trusted commit is privileged. No arbitrary PRs. Git must already be running for reconciliation; recover locally from a verified mirror if not. Revert via new signed commit. Argo manages Kubernetes only.
+5. For signed Compose GitOps, use a clean dedicated clone, a read-only deploy key, GnuPG trust limited to release signers, signed merge commits and protected main. On ownership transfer move `state/foundation/compose.env` to `/etc/netops/compose.env` (0600, readable by the deployment user). Retain `COMPOSE_PROJECT_NAME=netops-poc-<id>` and the profiles so the original volumes are used. Retire the foundation launcher; use `--env-file /etc/netops/compose.env` thereafter, with no project override in the shell. Verify with `docker compose --env-file /etc/netops/compose.env -f deploy/compose/compose.yaml ps -a` before enabling any writer. Install the units in `deploy/ubuntu` to `/etc/systemd/system`, `systemctl daemon-reload`, enable `netops-update.timer` **only after** accepting the selected profiles. The deployment account has Docker access: a trusted commit is privileged. No arbitrary PRs. Git must already be running for reconciliation; recover locally from a verified mirror if not. Revert via new signed commit. Argo manages Kubernetes only.
 
 ## AWX + Argo CD
 
@@ -48,6 +67,19 @@ kubectl -n awx create secret generic network-secret-key --from-file=secret_key=/
 ```
 
 Generate long random single-line files **without trailing newline** in an external vault, then inject. Configure Argo private repository credentials and CA using its repository integration. Substitute your real HTTPS Gitea URL in `deploy/k8s/apps.yaml` via review. `kubectl apply -f deploy/k8s/apps.yaml`; sync `netops-operator` first, wait for Established AWX CRDs and a Ready controller, then sync `netops-awx`. Manual sync protects database upgrades. Restricted AppProject can still install cluster RBAC; review operator revisions as cluster-admin code. Non-HA Argo has Dex, notifications and ApplicationSet scaled to zero; use existing local access and RBAC. OIDC is a separate future option. For private setup use `kubectl -n awx port-forward svc/network-service 8043:80` or approved TLS ingress. Build and configure jobs per [operations](operations.md).
+
+**Empty controller option:** for a new isolated cluster without a repository connection, use the namespace, Argo install and secret commands above, then the following **instead of** applying `apps.yaml`. Use only a verified kubeconfig for the new PoC cluster. Keep direct management and Argo ownership mutually exclusive.
+
+```sh
+kubectl apply --server-side -k deploy/k8s/operator
+kubectl wait --for=condition=Established crd/awxs.awx.ansible.com --timeout=120s
+kubectl -n awx rollout status deployment/awx-operator-controller-manager --timeout=300s
+kubectl apply -k deploy/k8s/awx
+kubectl -n awx wait --for=condition=Successful awx/network --timeout=900s
+kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
+```
+
+Verify private login using port forwarding. Do not add projects, inventories, schedules or network credentials. AWX may include upstream sample objects. Existing jobs remain on their original controller; adopting any job is a later decision.
 
 ## Recovery
 

@@ -1,0 +1,22 @@
+---
+- name: Reconcile approved SolarWinds and NetBox identities
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Read both inventories and verify any approved changes
+      ansible.builtin.command:
+        argv: [/opt/netops/python/bin/python3.12, '{{ playbook_dir }}/reconcile.py']
+      environment:
+        PYTHONPATH: /opt/netops/lib
+      register: outcome
+      failed_when: outcome.rc not in [0, 2]
+      changed_when: outcome.rc in [0, 2] and (((outcome.stdout | from_json).created_devices + (outcome.stdout | from_json).created_nodes + (outcome.stdout | from_json).created_pollers + (outcome.stdout | from_json).bound_ids) > 0)
+    - name: Publish a secret-free convergence report
+      ansible.builtin.set_stats:
+        data:
+          reconciliation: '{{ outcome.stdout | from_json }}'
+    - name: Hold conflicting records for review
+      ansible.builtin.fail:
+        msg: 'Reconciliation conflicts: {{ (outcome.stdout | from_json).conflicts }}'
+      when: outcome.rc == 2

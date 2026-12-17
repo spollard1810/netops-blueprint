@@ -7,72 +7,22 @@ from ipaddress import ip_address
 
 from defusedxml import ElementTree
 from requests import RequestException
-from requests.auth import HTTPDigestAuth
 
-from .model import identifier, label, load
+from . import axis
+from .model import identifier, load
 from .netdisco import mac, port_power, resolve_addresses, sightings
-from .registry import bindings, prefix, read
-from .source import request
-
-
-def _inventory(xml, name):
-    listed = ElementTree.fromstring(xml).find("./ListDevicesSuccess")
-    if listed is None:
-        raise ValueError("AXIS inventory unavailable")
-    rows = []
-    ids = set()
-    for device in listed.findall("Device"):
-        external_id = label(device.findtext("Id"))
-        if external_id in ids:
-            raise ValueError("duplicate recorder inventory ID")
-        ids.add(external_id)
-        display = label(device.findtext("Description") or external_id)
-        address = device.findtext("Address")
-        rows.append(
-            {
-                "name": f"{name}.{display}",
-                "external_id": external_id,
-                "serial": device.findtext("Serialnumber"),
-                "address": label(address, 253) if address else None,
-            }
-        )
-    return rows
-
-
-def read_nvr(name, recorder):
-    address = ip_address(recorder["address"])
-    origin = "https://" + (str(address) if address.version == 4 else f"[{address}]") + "/axis-cgi/"
-    key = prefix(name)
-    auth = HTTPDigestAuth(os.environ[key + "_USER"], os.environ[key + "_PASSWORD"])
-    # Some operators are granted the inventory endpoint only. Never fall back after a failed pin.
-    if recorder.get("serial"):
-        props = request(
-            "POST",
-            origin + "basicdeviceinfo.cgi",
-            auth=auth,
-            json={
-                "apiVersion": "1.0",
-                "method": "getProperties",
-                "params": {"propertyList": ["SerialNumber"]},
-            },
-        ).json()["data"]["propertyList"]
-        if props["SerialNumber"] != recorder["serial"]:
-            raise ValueError("recorder identity mismatch")
-    response = request(
-        "GET", origin + "externalipdeviceinfo/list.cgi", params={"schemaversion": 2}, auth=auth
-    )
-    return _inventory(response.content, name)
+from .registry import bindings, read
 
 
 def pull(registry, name):
-    return read_nvr(name, read(registry)["recorders"][identifier(name)])
+    return axis.read_nvr(name, read(registry)["recorders"][identifier(name)])
 
 
 def read_recorders(entries, snapshot=None, previous=None):
     def fetch(name):
         info = entries["recorders"][name]
         try:
-            items = snapshot["recorders"][name] if snapshot is not None else read_nvr(name, info)
+            items = snapshot["recorders"][name] if snapshot is not None else axis.read_nvr(name, info)
             if items is None:
                 raise ValueError("inventory unavailable")
             return {

@@ -1,14 +1,10 @@
 """Bounded reads for one approved management address or ION controller element."""
 
-import json
 import os
 import re
-from ipaddress import ip_address
 
-from defusedxml import ElementTree
-
+from netops_inventory import ion, panos
 from netops_inventory.model import Device, Facts
-from netops_inventory.source import endpoint, request
 
 DRIVERS = {
     "ios": "cisco_ios",
@@ -107,68 +103,10 @@ def read_switch(session, device, backup):
     return facts, config.encode()
 
 
-def panos(device, backup):
-    address = device.address if ip_address(device.address).version == 4 else f"[{device.address}]"
-
-    def api(**data):
-        result = request(
-            "POST",
-            f"https://{address}/api/",
-            headers={"X-PAN-KEY": os.environ["PANOS_API_KEY"]},
-            data=data,
-        )
-        root = ElementTree.fromstring(result.content)
-        if root.get("status") != "success":
-            raise ValueError("PAN-OS rejected operation")
-        return root
-
-    system = api(type="op", cmd="<show><system><info></info></system></show>").find("./result/system")
-    if system is None:
-        raise ValueError("no system information")
-    facts = Facts(*(system.findtext(k) for k in ("model", "serial", "sw-version")))
-    if not backup:
-        return facts, None
-    config = api(type="config", action="show", xpath="/config").find("./result/config")
-    if config is None or not len(config):
-        raise ValueError("empty PAN-OS configuration")
-    from xml.etree.ElementTree import tostring
-
-    return facts, tostring(config, encoding="utf-8")
-
-
-def ion(device, backup):
-    def get(path):
-        return request(
-            "GET",
-            endpoint("ION_URL") + "/sdwan/" + path,
-            headers={"Authorization": "Bearer " + os.environ["ION_TOKEN"]},
-        ).json()
-
-    element = get("v3.2/api/elements/" + device.element_id)
-    site_id = str(element["site_id"])
-    if str(element["id"]) != device.element_id or not site_id.isdecimal():
-        raise ValueError("unexpected ION identity")
-    ports = get(f"v4.21/api/sites/{site_id}/elements/{device.element_id}/interfaces")
-    if ports.get("next_query") or ports.get("count", len(ports["items"])) > len(ports["items"]):
-        raise ValueError("partial ION interface response")
-    facts = Facts(
-        element["model"],
-        element["serial_number"],
-        element["software_version"],
-        tuple(p["name"] for p in ports["items"]),
-    )
-    snapshot = (
-        json.dumps({"element": element, "interfaces": ports["items"]}, sort_keys=True).encode()
-        if backup
-        else None
-    )
-    return facts, snapshot
-
-
 def collect(device: Device, *, backup: bool = False) -> tuple[Facts, bytes | None]:
     if device.platform == "panos":
-        return panos(device, backup)
+        return panos.collect(device, backup)
     if device.platform == "ion":
-        return ion(device, backup)
+        return ion.collect(device, backup)
     with connect(device) as session:
         return read_switch(session, device, backup)

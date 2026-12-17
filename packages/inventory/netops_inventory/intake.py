@@ -2,44 +2,13 @@
 
 import argparse
 import json
-import os
 import re
 from collections import Counter
 from ipaddress import ip_address
 from pathlib import Path
 
+from . import swis
 from .model import inventory, label, load
-from .source import endpoint, request
-
-
-def snapshot():
-    """One bounded SWIS snapshot with a matching independent count; never contact a node."""
-    url = endpoint("SWIS_URL") + "/SolarWinds/InformationService/v3/Json/Query"
-    auth = (os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"])
-
-    def query(statement, **params):
-        return request("POST", url, auth=auth, json={"query": statement, "parameters": params}).json()[
-            "results"
-        ]
-
-    total = query("SELECT COUNT(NodeID) AS Total FROM Orion.Nodes")[0]["Total"]
-    result = []
-    cursor = 0
-    while len(result) < total:
-        batch = query(
-            "SELECT TOP 500 NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID > @cursor ORDER BY NodeID",
-            cursor=cursor,
-        )
-        if not batch or any(int(row["NodeID"]) <= cursor for row in batch):
-            raise ValueError("incomplete SolarWinds result")
-        cursor = int(batch[-1]["NodeID"])
-        result.extend(batch)
-    if (
-        len(result) != total
-        or query("SELECT COUNT(NodeID) AS Total FROM Orion.Nodes")[0]["Total"] != total
-    ):
-        raise ValueError("inventory changed; rerun the review")
-    return result
 
 
 def assess(rows, approved):
@@ -98,5 +67,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if bool(args.export) == args.swis:
         parser.error("select one export file or --swis")
-    rows = snapshot() if args.swis else load(args.export)
+    rows = swis.snapshot() if args.swis else load(args.export)
     print(json.dumps(assess(rows, inventory(args.approved) if args.approved else []), indent=2))

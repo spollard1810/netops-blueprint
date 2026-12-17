@@ -10,7 +10,7 @@ from django.conf import settings
 
 from lab.swis import simulator
 from netops import change, portmap, provision, site_map, solarwinds
-from netops_inventory import source
+from netops_inventory import source, swis
 
 
 def exercise(root, devices, api):
@@ -36,7 +36,8 @@ def exercise(root, devices, api):
         assert result["inventory_proposal"]["source_id"] == "14"
         approved = replace(order.device, source_id="14")
         assert (
-            source.proposal([approved], source.swis([approved]))[0]["address"] == order.device.address
+            source.proposal([approved], swis.approved_nodes([approved]))[0]["address"]
+            == order.device.address
         )
         assert len(state.pollers) == 4 and len(state.nodes) == 14
         repeat = solarwinds.enroll(replace(order, node_id=14), hardware, devices, None)["plan"]

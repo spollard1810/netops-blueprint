@@ -28,4 +28,8 @@ secrets/
 artifacts/
 state/
 dist/
+/offline/
+/manifests/
+/deploy/compose/offline.yaml
+/deploy/appliance/identity-offline.yaml
 build/

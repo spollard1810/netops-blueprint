@@ -1,4 +1,32 @@
-# Migration agent prompt
+# Network operations agent prompts
+
+## Fresh PoC
+
+Use this first for new infrastructure. Give the agent a reviewed private copy containing `automation/foundation.sh`. No existing jobs or application data are needed.
+
+```text
+Stand up empty infrastructure, not a migration. Read AGENTS.md and docs/ubuntu.md.
+Target a dedicated, approved Ubuntu 24.04 VM (8 vCPU, 32 GB RAM, ~100 GB).
+Confirm the host, local Docker context, free ports, disk and install path. Do not
+stop anything to free ports. If the target isn't confirmed fresh, report the
+conflict and stop. No changes to existing systems, DNS, remotes or accounts.
+
+From the reviewed private checkout run sh automation/foundation.sh init once
+on the approved new host. On a repeat use status or up, never recreate state.
+Report service readiness, loopback URLs, secret escrow location (not values),
+and operator steps for first local admin login. Have the operator create
+accounts privately. Check persistence after stop/up. No job migration, switch
+or SolarWinds credentials, inventory, polling, webhooks, triggers, SSO, vault
+lab, or production data. Do not point automation at the public repository.
+
+Stop after the base is healthy. Separately propose the empty AWX and Argo CD
+stage on a new dedicated K3s cluster; do not use an ambient kubeconfig. No
+application sync or AWX job imports. Report what was verified vs deferred.
+```
+
+## Existing environment
+
+Only use this prompt when explicitly assessing integration or replacement.
 
 Open your **existing private Gitea checkout** as the working project. Supply this blueprint separately as a read-only reference at a reviewed revision. Paste the block below into the agent. Do not send company information to this public repository.
 

@@ -95,8 +95,9 @@ class InventoryTests(unittest.TestCase):
     @patch.dict(
         os.environ, PANOS_API_KEY="test", ION_URL="https://controller.invalid", ION_TOKEN="test"
     )
-    @patch("netops.collectors.request")
-    def test_controller_snapshots(self, request):
+    @patch("netops_inventory.ion.request")
+    @patch("netops_inventory.panos.request")
+    def test_controller_snapshots(self, request, ion_request):
         from types import SimpleNamespace
 
         request.side_effect = [
@@ -109,7 +110,7 @@ class InventoryTests(unittest.TestCase):
         facts, config = collectors.collect(DEV[5], backup=True)
         self.assertEqual(facts, Facts(**RAW["fw-01"]))
         self.assertIn(b"<devices", config)
-        request.side_effect = [
+        ion_request.side_effect = [
             SimpleNamespace(
                 json=lambda: {
                     "id": "100006",

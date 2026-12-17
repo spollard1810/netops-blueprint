@@ -25,24 +25,6 @@ def request(method, url, **kwargs):
     return response
 
 
-def swis(devices: list[Device]) -> list[dict]:
-    rows = []
-    for start in range(0, len(devices), 100):
-        params = {f"id{i}": int(d.source_id) for i, d in enumerate(devices[start : start + 100])}
-        bind = ",".join("@" + k for k in params)
-        response = request(
-            "POST",
-            endpoint("SWIS_URL") + "/SolarWinds/InformationService/v3/Json/Query",
-            auth=(os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"]),
-            json={
-                "query": f"SELECT NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID IN ({bind})",
-                "parameters": params,
-            },
-        )
-        rows.extend(response.json()["results"])
-    return rows
-
-
 def proposal(devices: list[Device], rows: list[dict]) -> list[dict]:
     by_id = {str(row["NodeID"]): row for row in rows}
     if len(by_id) != len(rows) or by_id.keys() != {d.source_id for d in devices}:

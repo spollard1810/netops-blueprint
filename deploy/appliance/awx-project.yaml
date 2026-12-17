@@ -1,0 +1,11 @@
+spec:
+  extra_volumes: |
+    - name: automation-library
+      configMap:
+        name: netops-automation
+  task_extra_volume_mounts: &project |
+    - name: automation-library
+      mountPath: /var/lib/awx/projects/netops
+      readOnly: true
+  web_extra_volume_mounts: *project
+  ee_extra_volume_mounts: *project

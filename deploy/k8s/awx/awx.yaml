@@ -6,6 +6,18 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   replicas: 1
+  image_version: 24.6.1
+  control_plane_ee_image: quay.io/ansible/awx-ee:24.6.1
+  init_container_image: quay.io/ansible/awx-ee
+  init_container_image_version: 24.6.1
+  image_pull_policy: IfNotPresent
+  ee_images:
+    - name: AWX EE 24.6.1
+      image: quay.io/ansible/awx-ee:24.6.1
+  postgres_image: quay.io/sclorg/postgresql-15-c9s
+  postgres_image_version: latest@sha256:60d26c871acef3980287384c0d0dbd8cdddcbbac367ff40f88c15553cc387599
+  redis_image: docker.io/redis
+  redis_image_version: 7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
   service_type: clusterip
   ingress_type: none
   admin_password_secret: network-admin

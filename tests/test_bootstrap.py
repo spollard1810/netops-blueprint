@@ -9,7 +9,7 @@ from unittest.mock import patch
 import yaml
 
 from netops import bootstrap, camera_sync, collectors, refresh, topology
-from netops_inventory import cameras, intake, netdisco
+from netops_inventory import cameras, intake, netdisco, swis
 from netops_inventory.model import Device, Facts, inventory, load
 
 EX = Path("examples")
@@ -236,7 +236,7 @@ class Brownfield(unittest.TestCase):
             )
 
     @patch.dict(os.environ, SWIS_URL="https://swis.invalid", SWIS_USER="lab", SWIS_PASSWORD="lab")
-    @patch("netops_inventory.intake.request")
+    @patch("netops_inventory.swis.request")
     def test_complete_swis_pages_and_conflicts(self, request):
         def reply(rows):
             return SimpleNamespace(json=lambda: {"results": rows})
@@ -244,11 +244,11 @@ class Brownfield(unittest.TestCase):
         rows = load(EX / "swis.json")
         total = reply([{"Total": len(rows)}])
         request.side_effect = [total, reply(rows[:5]), reply(rows[5:]), total]
-        self.assertEqual(intake.snapshot(), rows)
+        self.assertEqual(swis.snapshot(), rows)
         self.assertEqual(request.call_args_list[2].kwargs["json"]["parameters"]["cursor"], 5)
         request.side_effect = [total, reply(rows[:5]), reply([])]
         with self.assertRaises(ValueError):
-            intake.snapshot()
+            swis.snapshot()
         rows[0]["IPAddress"] = rows[1]["IPAddress"]
         rows[2]["IPAddress"] = "192.0.2.222"
         rows[3]["IPAddress"] = None

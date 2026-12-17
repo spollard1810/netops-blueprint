@@ -89,7 +89,10 @@ services:
     command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
     mem_limit: 1024m
     cpus: 0.75
-    healthcheck: {disable: true}
+    healthcheck:
+      test: [CMD, pgrep, -P, '1', -f, 'manage.py rqworker']
+      interval: 10s
+      retries: 6
   gitea:
     <<: *runtime
     image: docker.gitea.com/gitea:1.25.5@sha256:f846d26a4fc389c5806a580a765e00bfdd1fd181e6f2060da98ea2669d914472

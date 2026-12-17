@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from netops_inventory import cameras, connectivity, netdisco, registry, source
+from netops_inventory import cameras, connectivity, netdisco, registry, source, swis
 from netops_inventory.model import Facts, inventory, load
 
 from . import (
@@ -211,7 +211,7 @@ def run(args):
             else:
                 emit(bootstrap.execute(policy, scope, args.library, args.wave, args.approve))
         case "solarwinds":
-            raw = load(args.sample) if args.sample else source.swis(devices)
+            raw = load(args.sample) if args.sample else swis.approved_nodes(devices)
             print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")
         case "validate":
             raw = load(args.facts)
