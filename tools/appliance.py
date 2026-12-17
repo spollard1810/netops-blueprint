@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 
 import requests
+import yaml
 
 from netops_inventory.model import identifier
 
-from . import identity, provision_apps, synchronize
+from . import environment, identity, provision_apps, synchronize
 from .identity import STATE
 
 
@@ -68,7 +69,16 @@ def verify(config):
 
 def main(command, *args):
     cfg = synchronize.configuration()
-    if command == "initialize":
+    if command == "environment":
+        if args and args[0] == "validate" and len(args) == 2:
+            print(json.dumps(environment.describe(synchronize.configuration(Path(args[1]))), indent=2))
+        elif args == ("example",):
+            print(environment.SAMPLE.read_text(), end="")
+        else:
+            if "profiles" not in cfg:
+                raise ValueError("run netopsctl environment example then configure the reviewed file")
+            environment.command(cfg, args)
+    elif command == "initialize":
         identity.initialize(cfg)
         provision_apps.initialize(cfg)
     elif command == "configure":
@@ -77,6 +87,10 @@ def main(command, *args):
         synchronize.install_config(Path(args[0]))
         subprocess.run(["bash", "automation/enable-sync.sh"], check=True)
         synchronize.run(synchronize.configuration())
+    elif command == "site-plan":
+        from .site_policy import main as site_plan
+
+        site_plan(args)
     elif command == "poller":
         from . import poller
 
@@ -133,4 +147,23 @@ def main(command, *args):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    try:
+        main(*sys.argv[1:])
+    except (
+        KeyError,
+        ValueError,
+        AttributeError,
+        TypeError,
+        OSError,
+        RuntimeError,
+        subprocess.SubprocessError,
+        requests.RequestException,
+        yaml.YAMLError,
+    ) as exc:
+        print(
+            "Operation stopped:",
+            type(exc).__name__,
+            "— check the reviewed settings, status and service permissions.",
+            file=sys.stderr,
+        )
+        sys.exit(1)

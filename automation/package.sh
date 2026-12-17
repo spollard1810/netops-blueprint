@@ -13,7 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 root=$work/netops
 mkdir -p "$root"/{manifests,sbom}
-for entry in VERSION install.sh netopsctl deploy automation tools apps packages examples tests snippets inventory catalog docs lab .gitignore .gitattributes .python-version README.md AGENT_PROMPT.md AGENTS.md pyproject.toml uv.lock renovate.json; do
+for entry in VERSION install.sh netopsctl deploy automation tools apps packages examples tests snippets inventory intent catalog docs lab .gitignore .gitattributes .python-version README.md AGENT_PROMPT.md AGENTS.md pyproject.toml uv.lock renovate.json; do
   cp -a "$entry" "$root/"
 done
 if find "$root" \( -type l -o -name '*.key' -o -name '*.pem' -o -name '*.env' -o -name '.env*' -o -name '*.password' -o -name '*.log' -o -name __pycache__ -o -name generated -o -name offline.yaml -o -name identity-offline.yaml \) -print | grep .; then echo 'Unexpected local artifacts; use a clean source export'; exit 1; fi

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import requests
 
-from netops import camera_sync, change, diagnostics, portmap
+from netops import camera_sync, change, diagnostics, intent_netbox, portmap
 from netops.netbox import NetBox
 from netops_inventory import setup
 from netops_inventory.model import load
@@ -175,6 +175,8 @@ def netbox():
         try:
             fields = {"url": api_url, "fields": camera_sync.schema(nb)}
             camera_sync.publish(nb, fields, change.digest(fields))
+            compliance = intent_netbox.definitions(nb)
+            intent_netbox.apply(nb, compliance, change.digest(compliance))
             ports = portmap.schema(nb)
             portmap.publish(nb, ports, change.digest(ports))
             cfg = diagnostics.profile(load(Path("inventory/diagnostics.yml")))

@@ -21,10 +21,13 @@ PLATFORM = STATE / "platform.json"
 
 def configuration(path=PLATFORM):
     cfg = load(path)
-    if (
-        cfg.keys() != {"sources", "hostname", "controllers", "interval_minutes", "certificate_days"}
-        or type(cfg["controllers"]) is not bool
-    ):
+    if "profiles" in cfg:
+        from .environment import validate
+
+        validate(cfg)
+    elif cfg.keys() != {"sources", "hostname", "controllers", "interval_minutes", "certificate_days"}:
+        raise ValueError("unexpected platform settings")
+    if type(cfg["controllers"]) is not bool:
         raise ValueError("invalid platform configuration")
     if type(cfg["interval_minutes"]) is not int or not 1 <= cfg["interval_minutes"] <= 1440:
         raise ValueError("interval must be 1..1440 minutes")
@@ -60,6 +63,16 @@ def install_config(path):
             raise ValueError(
                 "pause and review the AWX schedule separately; do not change its source or interval here"
             )
+    if "profiles" in previous and "profiles" not in cfg:
+        raise ValueError("keep the complete private environment file")
+    if "profiles" in cfg:
+        from .environment import disable, grant
+
+        for name, rule in cfg["profiles"].items():
+            if rule["enabled"]:
+                grant(name)
+            elif previous.get("profiles", {}).get(name, {}).get("enabled"):
+                disable(name)
     save(PLATFORM, cfg)
 
 

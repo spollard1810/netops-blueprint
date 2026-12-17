@@ -49,6 +49,15 @@ fi
 install -m 755 netopsctl /usr/local/bin/netopsctl
 install -d -m 0750 state/published
 export PYTHONPATH=/srv/netops/apps/automation:/srv/netops/packages/inventory:/srv/netops
+# Convert the single private YAML/JSON input after Ubuntu's YAML runtime is available.
+python3 - <<'PY'
+from tools.identity import save
+from tools.synchronize import PLATFORM, configuration
+cfg = configuration()
+if any(source.get('enabled') for source in cfg['sources'].values()) or any(p['enabled'] for p in cfg.get('profiles',{}).values()):
+    raise SystemExit('Disable integrations on first boot; enable with netopsctl configure after Vault setup.')
+save(PLATFORM, cfg)
+PY
 APPLIANCE_HOST=$(jq -er .hostname state/platform.json)
 export APPLIANCE_HOST
 python3 - <<'PY'
@@ -58,7 +67,7 @@ from netops_inventory.model import load
 from tools.synchronize import configuration
 configuration()
 widgets=diagnostics.widgets(diagnostics.profile(load(Path('inventory/diagnostics.yml'))))
-widgets[0]['config']['content']+=' · [Inventory feeds](/core/data-sources/)'
+widgets[0]['config']['content']+=' · [Inventory feeds](/core/data-sources/) · [Compliance](/dcim/devices/?cf_ni_state__empty=false&include_columns=name,site,cf_ni_state,cf_ni_observed,cf_ni_valid_until,cf_ni_findings)'
 file=Path('state/extra.py')
 file.write_text('DEFAULT_DASHBOARD = '+repr(widgets)+'\n')
 file.chmod(0o640)

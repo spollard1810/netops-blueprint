@@ -8,6 +8,10 @@ __pycache__/
 lab/generated/
 .env
 .env.*
+/environment.yml
+/inventory/environment.yml
+*.private.yml
+*.receipt.age
 *.env
 *.qcow2
 *.bin

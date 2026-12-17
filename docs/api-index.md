@@ -6,6 +6,10 @@ Run the test commands below from an activated locked checkout with `python -m un
 
 | Symptom | Edit here | Targeted tests |
 |---|---|---|
+| Configuration policies, normalized comparisons, review exceptions, cache | `A/intent.py`, `A/intent_parse.py`, `A/assessment.py`, `intent/` | `tests.test_intent tests.test_workflows` |
+| Native intent, compliance fields and isolated canary | `A/intent_netbox.py`, `A/intent_change.py`, `A/intent_jobs.py` | `tests.test_intent` and disposable `tests/netbox_acceptance.py` |
+| Single-file settings and Vault job roles | `tools/environment.py`, `tools/synchronize.py`, `examples/appliance/environment.yml` | `tests.test_intent tests.test_feeds` |
+| Offline approval-scoped import waves (`netopsctl site-plan SCOPE INVENTORY RAW_EXPORT OUTPUT_DIR`) | `tools/site_policy.py` | `tests.test_reconciliation` |
 | SWIS login, URL, SWQL paging, node reads | `I/swis.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`); `I/intake.py` validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
 | ClearPass OAuth2, endpoints, count or MAC format | `I/clearpass.py` | `tests.test_feeds` |
 | AXIS XML, Digest or approved bearer endpoint | `I/axis.py`; `I/cameras.py` correlates observations, not transport | `tests.test_feeds tests.test_observations tests.test_onboarding` |

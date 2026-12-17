@@ -7,6 +7,14 @@
     root: "{{ playbook_dir | dirname }}"
     inventory_path: inventory/devices.yml
     jobs:
+      intent_fields: [intent-fields]
+      intent_preview: [intent-preview, "{{ asset | default('') }}", inventory/intent/policy.yml]
+      intent_publish: [intent-publish, "{{ asset | default('') }}", inventory/intent/policy.yml]
+      intent_audit: [intent-audit, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}"]
+      intent_report: [intent-report, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}"]
+      intent_fleet: [intent-fleet, inventory/intent/policy.yml, /runner/observations/revisions.json]
+      intent_adopt: [intent-adopt, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}", --candidate, "/runner/proposals/{{ asset | default('') }}-{{ after_rev | default('') }}.yml.age"]
+      intent_change: [intent-change, "{{ asset | default('') }}", inventory/intent/policy.yml, "changes/{{ ticket | default('') }}.yml"]
       solarwinds: [solarwinds]
       register: [register, "changes/{{ ticket | default('') }}.yml"]
       identity: [identity, "changes/{{ ticket | default('') }}.yml"]
@@ -47,6 +55,9 @@
       ansible.builtin.assert:
         that:
           - operation in jobs
+          - operation not in ['intent_preview','intent_publish','intent_audit','intent_report','intent_adopt','intent_change'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['intent_audit','intent_report','intent_adopt'] or after_rev is match('^[a-f0-9]{40}$')
+          - operation != 'intent_change' or ticket is match('^CHG-[0-9]+$')
           - operation not in ['camera_preflight','camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation not in ['facts','sync','diode','backup','description','config_diff','port_sync','impact','profile_preview','compliance'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
@@ -54,13 +65,13 @@
           - operation not in ['port_sync','site_image','impact'] or site_id is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - operation != 'compliance' or after_rev is match('^[a-f0-9]{40}$')
           - operation != 'config_diff' or (before_rev is match('^[a-f0-9]{40}$') and after_rev is match('^[a-f0-9]{40}$'))
-          - approval | default('') == '' or (operation in ['register','identity','solarwinds_add','port_fields','port_sync','site_image','sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
+          - approval | default('') == '' or (operation in ['intent_fields','intent_publish','intent_change','register','identity','solarwinds_add','port_fields','port_sync','site_image','sync','diode','description','cables','camera_fields','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
     - name: Run bounded job from the checked-out project
       ansible.builtin.command:
         chdir: "{{ root }}"
         argv: "{{ ['netops','--inventory',inventory_path] + jobs[operation] + (['--approve',approval] if approval | default('') else []) }}"
       register: outcome
-      changed_when: operation == 'backup' or (approval | default('') != '' and 'already converged' not in outcome.stdout)
+      changed_when: operation in ['backup','intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0,2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
       failed_when: outcome.rc not in [0,2]
     - name: Carry the reviewed ticket to the next workflow node without propagating approval
       ansible.builtin.set_stats:
@@ -71,6 +82,11 @@
     - name: Publish plan or observation to authorized workflow viewers
       ansible.builtin.debug:
         var: outcome.stdout
+    - name: Record scoped compliance evidence without forwarding approval
+      ansible.builtin.set_stats:
+        data:
+          intent_result: '{{ outcome.stdout | from_json }}'
+      when: operation in ['intent_audit','intent_report']
     - name: Alert on inventory conflicts
       ansible.builtin.fail:
         msg: Review inventory report before promotion

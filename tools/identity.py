@@ -20,8 +20,9 @@ RECOVERY = STATE / "escrow"
 def save(path, value):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".new")
-    with tmp.open("x") as out:
-        os.fchmod(out.fileno(), 0o600)
+    with os.fdopen(
+        os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="\n"
+    ) as out:
         out.write(value if isinstance(value, str) else json.dumps(value, sort_keys=True))
         out.flush()
         os.fsync(out.fileno())
@@ -225,7 +226,7 @@ def initialize(config):
     put(
         "sys/policies/acl/source-editor",
         {
-            "policy": 'path "netops/metadata/*" { capabilities = ["list", "read"] }\npath "netops/data/sources/*" { capabilities = ["read","create","update"] }\npath "netops/data/writers/*" { capabilities = ["read","create","update"] }'
+            "policy": 'path "netops/metadata/*" { capabilities = ["list", "read"] }\npath "netops/data/sources/*" { capabilities = ["read","create","update"] }\npath "netops/data/writers/*" { capabilities = ["read","create","update"] }\npath "netops/data/jobs/*" { capabilities = ["create","update"] }'
         },
     )
     put(

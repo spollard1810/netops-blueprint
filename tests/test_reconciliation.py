@@ -1,8 +1,11 @@
 import unittest
 from copy import deepcopy
+from pathlib import Path
 
 from automation.reconcile import Cycle, validate
 from lab.swis import Orion
+from netops_inventory.model import inventory, load
+from tools.site_policy import waves
 
 
 class Reconciliation(unittest.TestCase):
@@ -79,6 +82,24 @@ class Reconciliation(unittest.TestCase):
         self.orion.nodes.pop()
         self.assertTrue(self.cycle()["conflicts"])
         self.assertEqual(len(self.orion.nodes), 13)
+
+    def test_site_plans_are_bounded_and_do_not_admit_discovery(self):
+        scope = load(Path("examples/appliance/site.yml"))
+        devices = inventory(Path("examples/inventory.yml"))
+        rows = load(Path("examples/swis.json"))
+        docs = waves(scope, devices, rows)
+        self.assertEqual([[i["node_id"] for i in doc["import"]] for doc in docs], [[1, 8], [12]])
+        self.assertTrue(all(d["mode"] == "plan" and not d["enroll"] for d in docs))
+        self.assertEqual(docs, waves(scope, devices, list(reversed(rows))))
+        for wrong in (
+            rows[1:],
+            rows + [dict(rows[0], NodeID=70)],
+            [dict(rows[0], MachineType="Other"), *rows[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                waves(scope, devices, wrong)
+        with self.assertRaises(ValueError):
+            waves(scope | {"wave_size": 101}, devices, rows)
 
     def test_collision_and_disjoint_scopes(self):
         self.orion.nodes[0]["IPAddress"] = self.enroll["address"]

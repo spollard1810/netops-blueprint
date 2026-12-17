@@ -1,0 +1,2 @@
+lldp: true
+vlans: [20, 200, 400]

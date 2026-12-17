@@ -267,6 +267,27 @@ class WriteTests(unittest.TestCase):
                 identity.write_text(str(pyrage.x25519.Identity.generate()))
                 with self.assertRaises(pyrage.DecryptError):
                     config_diff.compare(self.device, rev, after)
+                os.environ["AGE_IDENTITY_FILE"] = str(identity)
+                identity.write_text(str(key))
+                evidence = Facts(self.device.model, "LAB1004", "4.32.2F")
+                config = b"hostname leaf-01\nntp server 192.0.2.50\n"
+                receipt = backup.save(self.device, config, facts=evidence)
+                meta, body = config_diff._snapshots(self.device, receipt, evidence=True)[receipt]
+                self.assertEqual(body, config)
+                self.assertEqual(meta["serial"], "LAB1004")
+                from netops import assessment, intent
+
+                report = assessment.evaluate(
+                    self.device, intent.resolve(self.device, EX / "intent/policy.yml"), receipt
+                )
+                self.assertEqual(report["status"], "baseline_review")
+                self.assertNotIn("192.0.2.50", json.dumps(report))
+                self.assertEqual(
+                    assessment.evaluate(
+                        self.device, intent.resolve(self.device, EX / "intent/policy.yml"), rev
+                    )["status"],
+                    "unknown",
+                )
             blob = git("-C", str(repo), "show", rev + ":leaf-01.age")
             self.assertNotIn(b"private configuration", blob)
             self.assertEqual(pyrage.decrypt(blob, [key]), b"private configuration")

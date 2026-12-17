@@ -5,6 +5,7 @@ import json
 import os
 import re
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
@@ -30,7 +31,7 @@ def _lines(platform, data):
     return text.splitlines(keepends=True)
 
 
-def _snapshots(device, *revisions):
+def _snapshots(device, *revisions, evidence=False):
     for rev in revisions:
         if not re.fullmatch("[0-9a-f]{40}", rev):
             raise ValueError("supply full archive commit IDs")
@@ -47,7 +48,16 @@ def _snapshots(device, *revisions):
 
         def snapshot(rev):
             blob = git("cat-file", "blob", f"{rev}:{device.name}.age")
-            return _lines(device.platform, pyrage.decrypt(blob, keys))
+            raw = pyrage.decrypt(blob, keys)
+            if not evidence:
+                return _lines(device.platform, raw)
+            data = git("cat-file", "blob", f"{rev}:{device.name}.receipt.age")
+            receipt = json.loads(pyrage.decrypt(data, keys))
+            if receipt["digest"] != sha256(raw).hexdigest() or any(
+                receipt[k] != getattr(device, k) for k in ("name", "platform", "address", "model")
+            ):
+                raise ValueError("snapshot scope mismatch")
+            return receipt, raw
 
         return {rev: snapshot(rev) for rev in dict.fromkeys(revisions)}
 

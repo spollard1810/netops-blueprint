@@ -64,7 +64,7 @@ def current(session, interface):
     return lines[0].strip() if lines else ""
 
 
-def apply_change(device, document, approval):
+def apply_change(device, document, approval, *, recheck=None):
     from . import backup
 
     authorize(document, approval)
@@ -79,7 +79,11 @@ def apply_change(device, document, approval):
             return {"status": "already converged"}
         if actual != change["before"]:
             raise ValueError("unexpected current description")
-        revision = backup.save(device, config)
+        if recheck:
+            recheck(facts, config)
+        revision = backup.save(device, config, facts=facts)
+        if recheck:
+            recheck(*collectors.read_switch(session, device, True))
         if current(session, port) != actual:
             raise ValueError("interface changed during backup")
         command = "description " + change["after"] if change["after"] else "no description"

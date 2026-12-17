@@ -116,7 +116,7 @@ if ! test -f state/loaded-controllers; then
   fi
   zstdcat manifests/ee.tar.zst | k3s ctr images import --platform linux/amd64 --digests - >/dev/null
   k3s ctr images list > state/image-index
-  awk '$1=="netops.local/ee:0.5.0-rc1" && $3=="sha256:c93716339ed241258ce28382f0e7dfe269d5d92c46520010954e8b2fa1908be6" {found=1} END {exit !found}' state/image-index
+  awk -v ref="netops.local/ee:$(cat VERSION)" -v digest="$(cat deploy/appliance/ee.lock)" '$1==ref && $3==digest {found=1} END {exit !found}' state/image-index
   while read -r tag digest; do
     case "$tag" in redis:*) tag=docker.io/library/$tag;; esac
     awk -v ref="$tag" -v hash="$digest" '$1==ref && $3==hash {found=1} END {exit !found}' state/image-index || { echo "Controller image mismatch: $tag"; exit 1; }

@@ -52,6 +52,9 @@ def parser():
             cmd.add_argument("--sample", type=Path)
         return cmd
 
+    from .intent_jobs import register
+
+    register(job)
     job("solarwinds", sample=True)
     for name in ("register", "identity", "solarwinds-add"):
         cmd = job(name, write=True)
@@ -136,11 +139,24 @@ def reviewed(args, document):
 
 def run(args):
     devices = inventory(args.inventory)
+    device = None
     if hasattr(args, "name"):
         matches = [d for d in devices if d.name == args.name]
         if not matches:
             raise ValueError("device not in approved inventory")
         device = matches[0]
+    if args.cmd.startswith("intent-"):
+        from .intent_jobs import run as intent_run
+
+        result = intent_run(devices, device, args)
+        emit(result)
+        if args.cmd in ("intent-report", "intent-audit", "intent-fleet"):
+            if any(
+                row["status"] in {"stale", "unknown", "conflict", "expired", "unsupported"}
+                for row in result.get("devices", [result])
+            ):
+                return 2
+        return 0
     match args.cmd:
         case "register" | "identity" | "solarwinds-add":
             order, hardware = provision.read(args.ticket, devices, args.library)
@@ -232,7 +248,7 @@ def run(args):
                 return 0
             row = definition(args.library, device, facts)
             if args.cmd == "backup":
-                emit({"snapshot": backup.save(device, config)})
+                emit({"snapshot": backup.save(device, config, facts=facts)})
                 return 0
             records = [(device, facts, row)]
             indirect = args.sink == "diode"

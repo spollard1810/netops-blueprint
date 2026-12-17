@@ -1,4 +1,6 @@
-# NetOps 0.5.0-rc1 · dedicated Ubuntu PoC
+# NetOps 0.6.0-rc1 · dedicated Ubuntu PoC
+
+Start with the [single operator environment file and Vault references](environment.md). [Configuration compliance](intent.md) is optional and observation-first. Neither changing a profile nor enabling collection grants approval to remediate a device. Keep all integrations disabled until onboarding is approved.
 
 Start here for a clean VM. No agent, previous environment, migration, access to switches or federation is required. This is a **single-host evaluation release**, not HA, a managed secret service or a certified production image. Do not run a second writer against an existing site. Do not replace a current install with this command.
 
@@ -10,7 +12,7 @@ Obtain the public key from a trusted channel and separately compare its DER SHA-
 
 ```sh
 set -e
-file=netops-0.5.0-rc1-offline.tar.gz
+file=netops-0.6.0-rc1-offline.tar.gz
 openssl pkey -pubin -in release.pub -outform DER | sha256sum
 openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in "$file.sha256" -sigfile "$file.sig"
 sha256sum -c "$file.sha256"
@@ -65,6 +67,8 @@ sudo netopsctl sync
 Configure validates and persists the registry, runs once and enables the timer. The next run resolves the latest Vault values. Inspect NetBox → Network Diagnostics → Inventory feeds → Network inventory · review only. A failed, empty or smaller collection keeps the previous file. Check its `checked` UTC and the per-source result; a completed NetBox job does not guarantee all sources were fresh. Data files contain network identifiers: restrict Data Files and Data Sources to trusted staff; these are not per-site device ACLs. `reports NAME` prints the private last snapshot. The camera device projection is separately gated by [onboarding](onboarding.md); it does not infer physical location from NVR address. Netdisco is empty and discovery disabled by default.
 
 ## Reconciliation, not bidirectional copying
+
+To avoid duplicate entry, run `python -m tools.site_policy examples/appliance/site.yml examples/inventory.yml examples/swis.json /private/new-plans` from the locked checkout. With private data supply the approved inventory, role/model mapping, exact site and complete raw `Orion.Nodes` export. Each file is an independent review-only plan, limited to 100 per wave. Unknown nodes do not enter a plan. Address conflicts or changed approved identities block generation. Never bind waves in a loop: the appliance has one current poller binding. Review each wave separately with one writer; binding a different policy replaces the prior scheduled scope. No automatic enrollment from discovered devices.
 
 One AWX template owns a **single** Orion authority, separate read and write secrets and a bounded allowlist. No device passwords, external execution credentials or operational schedules ship enabled. Prepare the approved site, role, and device type in NetBox. Copy `examples/appliance/reconcile.yml` into private reviewed Git. Use existing NetBox slugs, exact Orion NodeID, caption, address and machine type. For the reverse direction pin the NetBox ID, name, serial, primary IP and Orion engine. Use `[]` for an unused direction. Never overlap names or addresses. Max 100 per direction. Test on a non-production instance before promotion.
 

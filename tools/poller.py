@@ -34,7 +34,7 @@ def install(ensure, org, inventory):
         local_path="netops",
     )
     ee = ensure(
-        "execution_environments", "NetOps pinned", image="netops.local/ee:0.5.0-rc1", pull="never"
+        "execution_environments", "NetOps pinned", image="netops.local/ee:0.6.0-rc1", pull="never"
     )
     kind = ensure(
         "credential_types",

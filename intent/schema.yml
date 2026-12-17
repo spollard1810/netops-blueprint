@@ -1,0 +1,31 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+additionalProperties: false
+minProperties: 1
+properties:
+  hostname: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
+  ntp: {$ref: '#/$defs/servers'}
+  dns: {$ref: '#/$defs/servers'}
+  logging: {$ref: '#/$defs/servers'}
+  lldp: {type: boolean}
+  vlans: {type: array, minItems: 1, uniqueItems: true, items: {$ref: '#/$defs/vlan'}}
+  interfaces:
+    type: object
+    minProperties: 1
+    propertyNames: {pattern: '^(?:GigabitEthernet|FastEthernet|Ethernet|TenGigabitEthernet|)[0-9]+(?:/[0-9]+){0,3}$', maxLength: 48}
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required: [profile]
+      properties:
+        profile: {enum: [camera, wireless-ap, workstation, uplink, mesh-transit, protected]}
+        description: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9 ._:/-]{0,62}$'}
+        access_vlan: {$ref: '#/$defs/vlan'}
+$defs:
+  servers:
+    type: array
+    items: {type: string, format: ipv4}
+    minItems: 1
+    maxItems: 16
+    uniqueItems: true
+  vlan: {type: integer, minimum: 1, maximum: 4094}

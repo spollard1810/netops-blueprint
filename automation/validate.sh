@@ -6,6 +6,8 @@ uv sync --locked --all-packages --all-extras
 ruff check apps packages tools tests lab automation
 ruff format --check apps packages tools tests lab automation
 python -m unittest discover -s tests
+netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml > /dev/null
+python -m tools.environment examples/appliance/environment.yml > /dev/null
 python -m netops.provision examples/CHG-4100.yml --inventory examples/inventory.yml
 for file in changes/CHG-*.yml; do
     [ -f "$file" ] || continue

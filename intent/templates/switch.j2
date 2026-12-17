@@ -1,0 +1,34 @@
+{# Managed sections only. Do not treat this preview as a replacement configuration. #}
+{% set config %}
+{% set os = device.platform.slug %}
+{% set cfg = netops_intent %}
+{% if cfg.hostname is defined %}
+hostname {% if os == 'aos' %}"{{ cfg.hostname }}"{% else %}{{ cfg.hostname }}{% endif %}
+{% endif %}
+{% for ip in cfg.ntp | default([]) %}
+ntp server {{ ip }}
+{% endfor %}
+{% for ip in cfg.dns | default([]) %}
+{% if os in ['aos','aoscx'] %}ip dns server-address {% if os == 'aos' %}priority {{ loop.index }} {% endif %}{{ ip }}{% else %}ip name-server {{ ip }}{% endif %}
+{% endfor %}
+{% for ip in cfg.logging | default([]) %}
+logging {% if os in ['ios','eos'] %}host {% elif os == 'nxos' %}server {% endif %}{{ ip }}
+{% endfor %}
+{% if cfg.lldp is defined %}
+{% if not cfg.lldp %}no {% endif %}{% if os == 'nxos' %}feature lldp{% else %}lldp run{% endif %}
+{% endif %}
+{% for vid in cfg.vlans | default([]) %}
+vlan {{ vid }}
+{% endfor %}
+{% for port, values in (cfg.interfaces | default({})) | dictsort %}
+interface {{ port }}
+{% if values.description is defined %}
+ {{ 'name' if os == 'aos' else 'description' }} {{ values.description | tojson if os == 'aos' else values.description }}
+{% endif %}
+{% if values.access_vlan is defined %}
+ {% if os == 'aoscx' %}vlan access{% elif os == 'aos' %}untagged vlan{% else %}switchport access vlan{% endif %} {{ values.access_vlan }}
+{% endif %}
+{% endfor %}
+{% endset %}
+{% for line in config.splitlines() if line.strip() %}{{ line }}
+{% endfor %}

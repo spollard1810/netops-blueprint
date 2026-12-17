@@ -1,6 +1,8 @@
 # Network operations blueprint
 
-**Full appliance · 0.5.0-rc1:** [Verify and install the signed Ubuntu release](docs/appliance.md). No agent or migration required. Includes local accounts, persistent Vault, AWX, Argo CD, NetBox diagnostics, Netdisco, Gitea and recurring inventory intake. The dedicated VM installer requires the built archive, not a Git checkout. [Source configuration](examples/appliance/sources.yml) · [SolarWinds ↔ AWX ↔ NetBox policy](examples/appliance/reconcile.yml) · [API repair index](docs/api-index.md). External connections and writer schedules start disabled.
+**Full appliance · 0.6.0-rc1:** [Verify and install the signed Ubuntu release](docs/appliance.md). No agent or migration required. Includes local accounts, persistent Vault, AWX, Argo CD, NetBox diagnostics, Netdisco, Gitea and recurring inventory intake. The dedicated VM installer requires the built archive, not a Git checkout. [One environment file](examples/appliance/environment.yml) · [Vault and Git setup](docs/environment.md) · [SolarWinds ↔ AWX ↔ NetBox policy](examples/appliance/reconcile.yml) · [API repair index](docs/api-index.md). External connections and writer schedules start disabled.
+
+**[Configuration compliance](docs/intent.md)** compares managed resources from Git intent, a separately reviewed baseline and encrypted running snapshots. Start with `netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml`. No implicit baseline, whole-device replacement or automatic remediation. Use only the signed artifacts matching this revision. The previous release is not an in-place upgrade target.
 
 **Compose-only alternative.** On a fresh, dedicated Ubuntu VM with Docker Compose v2.30+, Git, OpenSSL and curl, use the [first boot runbook](docs/ubuntu.md#first-boot) and the [infrastructure-only prompt](AGENT_PROMPT.md#fresh-poc). From the reviewed private checkout:
 

@@ -1,6 +1,14 @@
 # Evidence belongs in the protected review repository, not self-attested here.
 review: pending-independent-acceptance
 jobs:
+  intent_fields: {access: write, scope: device-compliance-fields-and-filters, target: netbox, approval: plan-sha256}
+  intent_preview: {access: read, scope: one-device, output: partial-intent}
+  intent_publish: {access: write, scope: one-device, target: netbox-intent, approval: plan-sha256}
+  intent_audit: {access: read, scope: archive-only, output: three-way-findings}
+  intent_fleet: {access: read, scope: archive-only, output: site-rollup}
+  intent_adopt: {access: read, scope: archive-only, output: encrypted-proposal}
+  intent_report: {access: write, scope: device-observation-only, target: netbox-compliance, approval: reviewed-publisher-scope}
+  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-config, approval: plan-sha256}
   compliance: {access: read, scope: one-device, output: baseline-or-approved-or-drift}
   impact: {access: read, scope: one-site, output: dependency-impact-and-coverage}
   profile_preview: {access: read, scope: one-switch, output: location-delta-only}
