@@ -1,0 +1,7 @@
+---
+# Entry point of every Semaphore template (gitops/semaphore): runs the playbook that automation/catalog.yml names
+# for `operation` (default automation/run.yml). Semaphore passes `operation=<job>` as a fixed template argument.
+- name: Run the catalog job's playbook
+  ansible.builtin.import_playbook: >-
+    {{ (lookup('ansible.builtin.file', 'catalog.yml') | from_yaml).jobs[operation].playbook
+       | default('automation/run.yml') | regex_replace('^automation/', '') }}

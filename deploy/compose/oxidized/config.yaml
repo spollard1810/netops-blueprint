@@ -8,6 +8,9 @@ retries: 2
 resolve_dns: false
 use_syslog: false
 debug: false
+# EOS and other platforms may only offer keyboard-interactive for passwords; keep publickey for key logins.
+vars:
+  auth_methods: [none, publickey, password, keyboard-interactive]
 input:
   default: ssh
   ssh:

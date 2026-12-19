@@ -39,12 +39,12 @@ tofu init -input=false -lockfile=readonly >/dev/null
 case $1 in
   plan)
     # shellcheck disable=SC2086
-    tofu plan -input=false -out=/work/semaphore.plan $vars
+    tofu plan -input=false -no-color -out=/work/semaphore.plan $vars
     echo "Plan sha256: $(sha256sum "$plan" | cut -d' ' -f1)"
     echo "Apply after review: sh automation/semaphore-objects.sh apply <that sha256>" ;;
   apply)
     [ -f "$plan" ] || { echo 'No saved plan; run plan first.' >&2; exit 1; }
     [ "$(sha256sum "$plan" | cut -d' ' -f1)" = "$2" ] || { echo 'Plan changed since review; plan again.' >&2; exit 1; }
-    tofu apply -input=false /work/semaphore.plan
+    tofu apply -input=false -no-color /work/semaphore.plan
     rm -f "$plan" ;;
 esac

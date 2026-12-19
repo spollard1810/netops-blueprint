@@ -18,15 +18,9 @@ locals {
   writers   = { for name, job in local.jobs : name => job if try(job.approval, "") == "plan-sha256" }
   write_only = { for name, job in local.jobs : name => job if try(job.approval, "") == "reviewed-policy-file" }
 
-  # Fixed Ansible arguments per job. write/ playbooks get only their extra_vars (job selector), the rest
-  # get `operation=<job>` so run.yml/bootstrap.yml know which catalog entry they run.
-  arguments = {
-    for name, job in local.jobs : name => (
-      can(job.extra_vars) ? ["--extra-vars", jsonencode(job.extra_vars)] :
-      startswith(try(job.playbook, "automation/run.yml"), "automation/write/") ? [] :
-      ["--extra-vars", jsonencode({ operation = name })]
-    )
-  }
+  # Every template runs automation/job.yml with the job name; job.yml imports the catalog's playbook.
+  # (One literal playbook also keeps the provider's validator happy: it rejects playbooks it cannot see yet.)
+  arguments = { for name, job in local.jobs : name => ["--extra-vars", jsonencode({ operation = name })] }
 
   templates = merge(
     { for name, job in local.jobs : name => {
@@ -119,7 +113,7 @@ resource "semaphoreui_project_template" "job" {
   project_id     = semaphoreui_project.this[each.value.project].id
   name           = each.key
   description    = join(" | ", compact([for k in ["scope", "target", "output"] : try(local.jobs[each.value.job][k], "")]))
-  playbook       = try(local.jobs[each.value.job].playbook, "automation/run.yml")
+  playbook       = "automation/job.yml"
   arguments      = local.arguments[each.value.job]
   repository_id  = semaphoreui_project_repository.blueprint[each.value.project].id
   inventory_id   = semaphoreui_project_inventory.local[each.value.project].id

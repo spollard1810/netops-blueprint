@@ -15,14 +15,17 @@ set -eu
 cd "$(dirname "$0")/.."
 env_file=state/foundation/compose.env
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$env_file")
-bao() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml exec -T openbao bao "$@"; }
-py() { PYTHONPATH=. python3 -m tools.credentials "$@"; }
+bao() { dc exec -T openbao bao "$@" </dev/null; }
+dc() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml "$@"; }
+# tools/credentials.py runs in the runner image (it has the pinned Python libraries), not on the host.
+py() { dc run --rm --no-deps -T -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python runner -m tools.credentials "$@"; }
 ask_token() {
   printf 'OpenBao token: ' >&2
   stty -echo 2>/dev/null || true; read -r BAO_TOKEN; stty echo 2>/dev/null || true; echo >&2
-  [ -n "$BAO_TOKEN" ] || { echo 'empty token' >&2; exit 1; }
+  [ -n "$BAO_TOKEN" ] || { echo "empty token" >&2; exit 1; }
+  export BAO_TOKEN
 }
-authed() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml exec -T -e BAO_TOKEN="$BAO_TOKEN" openbao bao "$@"; }
+authed() { dc exec -T -e BAO_TOKEN openbao bao "$@"; }  # value passed from the environment, never argv
 case ${1:-} in
   init)
     shares=${2:-5} threshold=${3:-3}

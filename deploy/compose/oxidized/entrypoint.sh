@@ -5,7 +5,8 @@ set -euo pipefail
 umask 077
 : "${BACKUP_REMOTE:?set BACKUP_REMOTE}" "${AGE_RECIPIENTS:?set AGE_RECIPIENTS}"
 secrets=/run/secrets run=/run/oxidized home=/run/oxidized/home
-install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized/configs
+# Oxidized writes one directory per group (site) next to `configs`, so it must own the whole tmpfs.
+install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized /var/lib/oxidized/configs
 netops --inventory /run/inventory/devices.yml --library /run/catalog oxidized-targets > "$home/router.db"
 # Device logins are needed only once the reviewed inventory has targets; an empty secret file means
 # "not configured yet". The archive key and host keys are always required.

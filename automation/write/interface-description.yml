@@ -15,7 +15,7 @@
     write_root: "{{ playbook_dir | dirname | dirname }}"
     write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
     automation_dir: "{{ playbook_dir | dirname }}"
-    secrets_job: "{{ job | default('description') }}"
+    secrets_job: "{{ operation }}"
     # Without an approval digest the run only plans: read-only credentials (devices/read).
     secrets_plan: "{{ approval | default('') == '' }}"
     write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"

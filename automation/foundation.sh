@@ -88,6 +88,23 @@ case $1 in
         python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])' > "$admin/semaphore-token"
       rm -f "$jar"
       echo "Semaphore API token saved to $admin/semaphore-token"
+      # The runner registered itself with the secret registration token; Semaphore leaves it inactive and not the
+      # default. Templates carry no runner tag, so they only run on an active default runner.
+      python3 - "$admin/semaphore-token" <<'PY'
+import json, sys, urllib.request
+token = open(sys.argv[1]).read().strip()
+def call(method, path, body=None):
+    request = urllib.request.Request("http://127.0.0.1:3001/api" + path, method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with urllib.request.urlopen(request) as response:
+        raw = response.read()
+        return json.loads(raw) if raw else None
+for runner in call("GET", "/runners"):
+    if not (runner["active"] and runner["is_default"]):
+        call("PUT", f"/runners/{runner['id']}", runner | {"active": True, "is_default": True})
+        print("activated runner", runner["id"])
+PY
     fi ;;
 esac
 dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'

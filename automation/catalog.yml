@@ -33,8 +33,8 @@ surveys:
 #                                `--approve <sha256>` when given. Jinja sees the survey variables, `observations_dir` and
 #                                `proposals_dir` (run.yml). Absent for jobs whose playbook runs something else
 #                                (intake, refresh, reconcile).
-#   playbook                     jobs that have their own playbook (default automation/run.yml); the template passes
-#                                `--extra-vars` from `extra_vars` or, if absent, `operation=<job>` (not for write/)
+#   playbook                     jobs that have their own playbook (default automation/run.yml). Every Semaphore template
+#                                runs automation/job.yml with `operation=<job>`, which imports this playbook
 #   schedule                     optional cron (UTC); only for jobs without a required survey answer. Shipped disabled,
 #                                see `schedules_enabled` in gitops/semaphore/variables.tf
 jobs:
@@ -45,7 +45,7 @@ jobs:
   intent_fleet: {access: read, scope: archive-only, output: site-rollup, survey: [], argv: [intent-fleet, inventory/intent/policy.yml, "{{ observations_dir }}/revisions.json"]}
   intent_adopt: {access: read, scope: archive-only, output: encrypted-proposal, survey: [asset, after_rev], argv: [intent-adopt, "{{ asset }}", inventory/intent/policy.yml, "{{ after_rev }}", --candidate, "{{ proposals_dir }}/{{ asset }}-{{ after_rev }}.yml.age"]}
   intent_report: {access: write, scope: device-observation-only, target: netbox-compliance, approval: reviewed-publisher-scope, survey: [asset, after_rev], argv: [intent-report, "{{ asset }}", inventory/intent/policy.yml, "{{ after_rev }}"]}
-  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [intent-change, "{{ asset }}", inventory/intent/policy.yml, "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml, extra_vars: {job: intent_change}}
+  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [intent-change, "{{ asset }}", inventory/intent/policy.yml, "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml}
   compliance: {access: read, scope: one-device, output: baseline-or-approved-or-drift, survey: [asset, after_rev], argv: [compliance, "{{ asset }}", "inventory/compliance/{{ asset }}.yml", "{{ after_rev }}"]}
   impact: {access: read, scope: one-site, output: dependency-impact-and-coverage, survey: [asset, site_id], argv: [impact, "{{ asset }}", "inventory/paths/{{ site_id }}.yml", "{{ observations_dir }}/{{ site_id }}.json"]}
   profile_preview: {access: read, scope: one-switch, output: location-delta-only, survey: [asset, ticket], argv: [profile-preview, "{{ asset }}", "{{ observations_dir }}/facts.json", "changes/profiles/{{ ticket }}.yml"]}
@@ -74,7 +74,7 @@ jobs:
   sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}", --sink, netbox]}
   diode: {access: write, scope: one-device, target: netbox-and-diode, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}", --sink, diode]}
   cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256, survey: [approval], argv: [cables, topology/approved.yml]}
-  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [change, "{{ asset }}", "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml, extra_vars: {job: description}}
+  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [change, "{{ asset }}", "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml}
   # Orion/NetBox identity reconciliation. The reviewed policy file (inventory/reconcile.yml, `mode: plan|apply`) is the
   # approval: Git review replaces a per-run digest. Plan mode runs with read-only credentials.
   reconcile: {access: write, scope: reviewed-reconcile-policy, target: netbox-and-orion, approval: reviewed-policy-file, survey: [], playbook: automation/reconcile.yml, schedule: "*/15 * * * *"}
