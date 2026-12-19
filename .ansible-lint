@@ -13,5 +13,8 @@ exclude_paths:
   - automation/catalog.yml
   - automation/collections.yml
   - automation/secrets.yml
+  # Dispatcher: imports the playbook the catalog names for `operation`, which lint cannot resolve statically.
+  # Every playbook it can import is linted on its own; validate.sh syntax-checks job.yml too.
+  - automation/job.yml
   - .cache/
   - .venv/
