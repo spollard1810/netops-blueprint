@@ -99,7 +99,7 @@ cameras:
     http_check_ip: '10.20.30.15'
 ```
 
-MAC, expected port, serial and HTTP IP are optional. HTTP requires an exact approved IP, a fresh inventory match and any configured serial pin. Restrict Semaphore launch permissions and survey choices (one `annotation` answer); keep one task at a time per template. One unauthenticated `HEAD /` to port 80 per launch with a three-second socket timeout. Do not accept arbitrary addresses or URLs. Keep direct egress disabled unless authorized.
+MAC, expected port, serial and HTTP IP are optional. HTTP requires an exact approved IP, a fresh inventory match and any configured serial pin. Restrict Semaphore launch permissions and survey choices (one `annotation` answer); each Semaphore project runs one task at a time. One unauthenticated `HEAD /` to port 80 per launch with a three-second socket timeout. Do not accept arbitrary addresses or URLs. Keep direct egress disabled unless authorized.
 
 ## Recovery
 

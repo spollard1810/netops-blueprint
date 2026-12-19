@@ -26,9 +26,12 @@
         survey_job: "{{ secrets_job }}"
     - name: Fetch the device login and tool credentials from OpenBao
       ansible.builtin.include_tasks: ../_secrets.yml
-    - ansible.builtin.include_tasks: _target.yml
-    - ansible.builtin.include_tasks: _observe.yml
-    - ansible.builtin.include_tasks: _gate.yml
+    - name: Name the reviewed target and add it with its login
+      ansible.builtin.include_tasks: _target.yml
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Let netops review the captured state
+      ansible.builtin.include_tasks: _gate.yml
     - name: Publish the plan and the digest an approver must supply
       ansible.builtin.debug:
         msg:
@@ -54,8 +57,10 @@
     - name: Refuse to write if the configuration moved since it was archived
       when: apply
       block:
-        - ansible.builtin.include_tasks: _observe.yml
-        - ansible.builtin.assert:
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Refuse to write if the configuration moved since it was archived
+          ansible.builtin.assert:
             that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
             fail_msg: configuration drift during backup; replan
 
@@ -68,11 +73,13 @@
           cisco.ios.ios_interfaces:
             config: [{name: "{{ write.interface }}", description: "{{ write.description }}"}]
             state: merged
-        - when: write.platform == 'nxos' and write.description != ''
+        - name: Set the description on NX-OS (nxos_interfaces)
+          when: write.platform == 'nxos' and write.description != ''
           cisco.nxos.nxos_interfaces:
             config: [{name: "{{ write.interface }}", description: "{{ write.description }}"}]
             state: merged
-        - when: write.platform == 'eos' and write.description != ''
+        - name: Set the description on EOS (eos_interfaces)
+          when: write.platform == 'eos' and write.description != ''
           arista.eos.eos_interfaces:
             config: [{name: "{{ write.interface }}", description: "{{ write.description }}"}]
             state: merged
@@ -82,15 +89,18 @@
           cisco.ios.ios_config:
             parents: "{{ write.parents }}"
             lines: "{{ write.lines }}"
-        - when: write.platform == 'nxos' and write.description == ''
+        - name: Set the description on NX-OS (nxos_config)
+          when: write.platform == 'nxos' and write.description == ''
           cisco.nxos.nxos_config:
             parents: "{{ write.parents }}"
             lines: "{{ write.lines }}"
-        - when: write.platform == 'eos' and write.description == ''
+        - name: Set the description on EOS (eos_config)
+          when: write.platform == 'eos' and write.description == ''
           arista.eos.eos_config:
             parents: "{{ write.parents }}"
             lines: "{{ write.lines }}"
-        - when: write.platform == 'aoscx'
+        - name: Set the description on AOS-CX (aoscx_config)
+          when: write.platform == 'aoscx'
           arubanetworks.aoscx.aoscx_config:
             parents: "{{ write.parents }}"
             lines: "{{ write.lines }}"
@@ -98,11 +108,14 @@
     - name: Read back and require the reviewed state
       when: apply
       block:
-        - ansible.builtin.include_tasks: _observe.yml
-        - ansible.builtin.include_tasks: _gate.yml
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops review the captured state
+          ansible.builtin.include_tasks: _gate.yml
           vars:
             gate_flags: [--verify]
-        - ansible.builtin.debug:
+        - name: Show the verified result
+          ansible.builtin.debug:
             msg: "{{ write_result }}"
 
 - name: Remove credential files
@@ -110,4 +123,5 @@
   connection: local
   gather_facts: false
   tasks:
-    - ansible.builtin.include_tasks: ../_secrets_clean.yml
+    - name: Set the description on include_tasks (include_tasks)
+      ansible.builtin.include_tasks: ../_secrets_clean.yml

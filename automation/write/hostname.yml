@@ -24,9 +24,12 @@
         survey_job: "{{ secrets_job }}"
     - name: Fetch the device login and tool credentials from OpenBao
       ansible.builtin.include_tasks: ../_secrets.yml
-    - ansible.builtin.include_tasks: _target.yml
-    - ansible.builtin.include_tasks: _observe.yml
-    - ansible.builtin.include_tasks: _gate.yml
+    - name: Name the reviewed target and add it with its login
+      ansible.builtin.include_tasks: _target.yml
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Let netops review the captured state
+      ansible.builtin.include_tasks: _gate.yml
     - name: Publish the plan and the digest an approver must supply
       ansible.builtin.debug:
         msg:
@@ -52,8 +55,10 @@
     - name: Refuse to write if the configuration moved since it was archived
       when: apply
       block:
-        - ansible.builtin.include_tasks: _observe.yml
-        - ansible.builtin.assert:
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Refuse to write if the configuration moved since it was archived
+          ansible.builtin.assert:
             that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
             fail_msg: configuration drift during backup; replan
 
@@ -61,34 +66,42 @@
       check_mode: "{{ not apply }}"
       diff: true
       block:
-        - when: write.platform == 'ios'
+        - name: Set the hostname on IOS (ios_hostname)
+          when: write.platform == 'ios'
           cisco.ios.ios_hostname:
             config: {hostname: "{{ write.hostname }}"}
             state: merged
-        - when: write.platform == 'nxos'
+        - name: Set the hostname on NX-OS (nxos_hostname)
+          when: write.platform == 'nxos'
           cisco.nxos.nxos_hostname:
             config: {hostname: "{{ write.hostname }}"}
             state: merged
-        - when: write.platform == 'eos'
+        - name: Set the hostname on EOS (eos_hostname)
+          when: write.platform == 'eos'
           arista.eos.eos_hostname:
             config: {hostname: "{{ write.hostname }}"}
             state: merged
         # No hostname resource module exists for the Aruba collections; send the reviewed line.
-        - when: write.platform == 'aoscx'
+        - name: Set the hostname on AOS-CX (aoscx_config)
+          when: write.platform == 'aoscx'
           arubanetworks.aoscx.aoscx_config:
             lines: "{{ write.lines }}"
-        - when: write.platform == 'aos'
+        - name: Set the hostname on AOS-Switch (arubaoss_config)
+          when: write.platform == 'aos'
           arubanetworks.aos_switch.arubaoss_config:
             lines: "{{ write.lines }}"
 
     - name: Read back and require the reviewed hostname
       when: apply
       block:
-        - ansible.builtin.include_tasks: _observe.yml
-        - ansible.builtin.include_tasks: _gate.yml
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops review the captured state
+          ansible.builtin.include_tasks: _gate.yml
           vars:
             gate_flags: [--verify]
-        - ansible.builtin.debug:
+        - name: Show the verified result
+          ansible.builtin.debug:
             msg: "{{ write_result }}"
 
 - name: Remove credential files
@@ -96,4 +109,5 @@
   connection: local
   gather_facts: false
   tasks:
-    - ansible.builtin.include_tasks: ../_secrets_clean.yml
+    - name: Remove credential files
+      ansible.builtin.include_tasks: ../_secrets_clean.yml

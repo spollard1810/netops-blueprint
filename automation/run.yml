@@ -38,8 +38,8 @@
             argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[operation].argv + (['--approve', approval] if approval | default('') else []) }}"
           environment: "{{ job_env }}"
           register: outcome
-          changed_when: operation in ['backup','intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0,2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
-          failed_when: outcome.rc not in [0,2]
+          changed_when: operation in ['backup', 'intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0, 2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
+          failed_when: outcome.rc not in [0, 2]
       always:
         - name: Remove credential files
           ansible.builtin.include_tasks: _secrets_clean.yml
