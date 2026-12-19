@@ -33,7 +33,7 @@ if [ ! -s "$disk" ]; then
     debugfs -w -R "write $work/$file $file" "$flash" >/dev/null 2>&1
     debugfs -w -R "set_inode_field $file gid 88" "$flash" >/dev/null 2>&1
     debugfs -w -R "set_inode_field $file mode 0100660" "$flash" >/dev/null 2>&1
-    debugfs -R "stat $file" "$flash" 2>/dev/null | grep -q 'Size:' || { echo "failed to write $file" >&2; exit 1; }
+    grep -q 'Size:' <<< "$(debugfs -R "stat $file" "$flash" 2>/dev/null)" || { echo "failed to write $file" >&2; exit 1; }
   done
   rm -rf "$work"
   mv "$disk.tmp" "$disk"
