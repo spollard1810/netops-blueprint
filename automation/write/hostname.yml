@@ -1,6 +1,7 @@
 ---
 # One switch hostname (job: identity). Plan without `approval` is a check-mode diff; apply needs the
-# plan SHA256 that netops reproduces from the NetBox admission, ticket and the live hostname.
+# plan SHA256 that netops reproduces from the NetBox admission, ticket and the live hostname. A verified
+# apply is saved to startup (_persist.yml); unsaved changes on the switch refuse plan and apply.
 # arubanetworks.aos_switch was last released in 2023: aos hostnames only apply on firmware that the
 # repo's hardware catalog and firmware matrix qualify (netops enforces that before any variable exists).
 - name: Plan or apply one hostname change
@@ -48,6 +49,9 @@
     write: "{{ write_plan.write }}"
     apply: "{{ write_approve | length > 0 }}"
   tasks:
+    - name: Refuse when running already differs from startup
+      ansible.builtin.include_tasks: _persist.yml
+
     - name: Nothing to do
       ansible.builtin.meta: end_host
       when: write_plan.converged
@@ -100,9 +104,13 @@
           ansible.builtin.include_tasks: _gate.yml
           vars:
             gate_flags: [--verify]
+        - name: Save the verified change to startup
+          ansible.builtin.include_tasks: _persist.yml
+          vars:
+            persist_save: true
         - name: Show the verified result
           ansible.builtin.debug:
-            msg: "{{ write_result }}"
+            msg: "{{ write_result | combine({'saved': true}) }}"
 
 - name: Remove credential files
   hosts: localhost

@@ -1,0 +1,80 @@
+---
+# Shared by every writer playbook; runs on the target host.
+# persist_save false: refuse when running and startup already differ (unreviewed unsaved changes, or an earlier
+#   save that failed). Saving now would persist lines nobody reviewed.
+# persist_save true: after the verified read-back, save running to startup with the vendor module
+#   (`write memory` / `copy running-config startup-config`), then require running and startup to match.
+# The comparison is the vendor module's own (diff_against: startup) in check mode: read-only, two show commands.
+# Its diff holds configuration, so nothing here is logged.
+- name: Save the running configuration to startup
+  when: persist_save | default(false)
+  block:
+    - name: Save on IOS (ios_config)
+      when: write.platform == 'ios'
+      cisco.ios.ios_config:
+        save_when: always
+    - name: Save on NX-OS (nxos_config)
+      when: write.platform == 'nxos'
+      cisco.nxos.nxos_config:
+        save_when: always
+    - name: Save on EOS (eos_config)
+      when: write.platform == 'eos'
+      arista.eos.eos_config:
+        save_when: always
+    - name: Save on AOS-CX (aoscx_config)
+      when: write.platform == 'aoscx'
+      arubanetworks.aoscx.aoscx_config:
+        save_when: always
+    - name: Save on AOS-Switch (arubaoss_config)
+      when: write.platform == 'aos'
+      arubanetworks.aos_switch.arubaoss_config:
+        save_when: always
+
+- name: Compare running and startup configuration
+  check_mode: true
+  diff: true
+  no_log: true
+  block:
+    # IOS prints size banners that differ between the two outputs; they are not configuration.
+    - name: Compare on IOS (ios_config)
+      when: write.platform == 'ios'
+      cisco.ios.ios_config:
+        diff_against: startup
+        diff_ignore_lines: ['^Building configuration', '^Current configuration :', '^Using \d+ out of \d+ bytes']
+      register: persist_ios
+    - name: Compare on NX-OS (nxos_config)
+      when: write.platform == 'nxos'
+      cisco.nxos.nxos_config:
+        diff_against: startup
+      register: persist_nxos
+    - name: Compare on EOS (eos_config)
+      when: write.platform == 'eos'
+      arista.eos.eos_config:
+        diff_against: startup
+      register: persist_eos
+    - name: Compare on AOS-CX (aoscx_config)
+      when: write.platform == 'aoscx'
+      arubanetworks.aoscx.aoscx_config:
+        diff_against: startup
+      register: persist_aoscx
+    - name: Compare on AOS-Switch (arubaoss_config)
+      when: write.platform == 'aos'
+      arubanetworks.aos_switch.arubaoss_config:
+        diff_against: startup
+      register: persist_aos
+
+- name: Require running and startup configuration to match
+  vars:
+    persist_compared: >-
+      {{ [persist_ios, persist_nxos, persist_eos, persist_aoscx, persist_aos]
+         | rejectattr('skipped', 'defined') | list }}
+  ansible.builtin.assert:
+    that:
+      - persist_compared | length == 1
+      - not persist_compared[0].changed
+    fail_msg: >-
+      {{ 'save did not reach startup; the change is live but not persistent, reconcile before retrying'
+         if persist_save | default(false) else
+         'running configuration has unsaved changes (someone else, or an earlier failed save); have the device
+         owner review and save or discard them, then replan' }}
+    success_msg: "{{ 'saved to startup' if persist_save | default(false) else 'no unsaved changes' }}"

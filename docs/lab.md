@@ -23,7 +23,7 @@ applies, stored only at `devices/write` in OpenBao), `admin` (console).
 
 What the lab proves end to end: Oxidized archives both configurations (encrypted commits in `config-archive`);
 Netdisco discovers both switches and their LLDP link (no end hosts sit behind Ethernet2, so there is no MAC history yet); `description plan` (NetOps) prints a SHA256;
-`description` (NetOps write) with that SHA256 backs up, writes `Ethernet2` and reads it back; a wrong digest and an
+`description` (NetOps write) with that SHA256 backs up, writes `Ethernet2`, reads it back and saves it to startup (it survives `docker restart lab-sw1`); a wrong digest and an
 undeclared `approval` on the plan template are refused. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
 Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS
 reports `EOS version ...`.

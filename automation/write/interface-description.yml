@@ -2,7 +2,8 @@
 # One interface description on one switch (jobs: description, intent_change).
 # Without `approval` this only plans: a check-mode diff, nothing on the device changes.
 # With `approval` (the plan SHA256) netops re-plans and must reproduce that digest; it archives the
-# old configuration; the module writes once; the running configuration is read back and must match.
+# old configuration; the module writes once; the running configuration is read back and must match;
+# then running is saved to startup and startup must match (_persist.yml). Unsaved changes refuse both.
 # The device login comes from OpenBao (automation/secrets.yml: devices/read on plan, devices/write on apply).
 # Port eligibility (transit ports, platform port syntax) is enforced by netops before any variable reaches a module.
 - name: Plan or apply one interface description
@@ -50,6 +51,9 @@
     write: "{{ write_plan.write }}"
     apply: "{{ write_approve | length > 0 }}"
   tasks:
+    - name: Refuse when running already differs from startup
+      ansible.builtin.include_tasks: _persist.yml
+
     - name: Nothing to do
       ansible.builtin.meta: end_host
       when: write_plan.converged
@@ -114,9 +118,13 @@
           ansible.builtin.include_tasks: _gate.yml
           vars:
             gate_flags: [--verify]
+        - name: Save the verified change to startup
+          ansible.builtin.include_tasks: _persist.yml
+          vars:
+            persist_save: true
         - name: Show the verified result
           ansible.builtin.debug:
-            msg: "{{ write_result }}"
+            msg: "{{ write_result | combine({'saved': true}) }}"
 
 - name: Remove credential files
   hosts: localhost

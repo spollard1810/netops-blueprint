@@ -61,7 +61,9 @@ flowchart LR
 A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. The only path to a
 device write: reviewed ticket in Git → `<job> plan` in project **NetOps** (read-only login, prints a SHA256) → an
 approver runs `<job>` in project **NetOps write** with that SHA256 → netops recomputes the plan and refuses any
-mismatch → the vendor module writes once → the result is read back.
+mismatch → the vendor module writes once → the result is read back → running is saved to startup (`write memory`)
+and startup must match. A switch that already has unsaved changes is refused at plan and apply
+(`automation/write/_persist.yml`): saving would persist lines nobody reviewed.
 
 ## How a job runs
 
