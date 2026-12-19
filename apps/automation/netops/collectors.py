@@ -27,7 +27,8 @@ def field(pattern, text):
 def switch_facts(platform: str, info: str, hardware: str = "") -> Facts:
     if platform == "eos":
         return Facts(
-            field(r"^Arista +(\S+)", info),
+            # First line: "Arista DCS-7050SX3-48YC8-F"; vEOS 4.23 prints only " vEOS".
+            field(r"\A\s*(?:Arista +)?(\S+)[ \t]*$", info),
             field(r"^Serial number: +(\S+)", info),
             field(r"^Software image version: +(\S+)", info),
         )

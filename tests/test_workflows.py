@@ -95,6 +95,9 @@ class InventoryTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             collectors.switch_facts("ios", SWITCH["ios"][0] + "\nSystem Serial Number : B")
+        # vEOS 4.23 (lab switch): the model line has no "Arista" prefix.
+        veos = " vEOS\nHardware version:    \nSerial number:       LABSW1000001\n\nSoftware image version: 4.23.2.1F\n"
+        self.assertEqual(collectors.switch_facts("eos", veos), Facts("vEOS", "LABSW1000001", "4.23.2.1F"))
 
     @patch.dict(
         os.environ, PANOS_API_KEY="test", ION_URL="https://controller.invalid", ION_TOKEN="test"
