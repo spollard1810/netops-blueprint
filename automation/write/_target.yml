@@ -26,6 +26,13 @@
 
 # network_cli connects with libssh, which reads only ~/.ssh/known_hosts (it ignores ansible_ssh_common_args).
 # Replace that file with the reviewed host keys from OpenBao on every writer run.
+- name: Keep a private SSH directory for the runner user
+  ansible.builtin.file:
+    path: "~/.ssh"
+    state: directory
+    mode: "0700"
+  check_mode: false
+
 - name: Trust only the reviewed SSH host keys
   ansible.builtin.copy:
     src: "{{ job_env.KNOWN_HOSTS }}"
