@@ -131,5 +131,5 @@
   connection: local
   gather_facts: false
   tasks:
-    - name: Set the description on include_tasks (include_tasks)
+    - name: Remove credential files
       ansible.builtin.include_tasks: ../_secrets_clean.yml

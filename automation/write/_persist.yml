@@ -63,6 +63,7 @@
         diff_against: startup
       register: persist_aos
 
+# Modules return a `diff` (before: startup, after: running) only when the two differ; EOS leaves `changed` false.
 - name: Require running and startup configuration to match
   vars:
     persist_compared: >-
@@ -72,6 +73,7 @@
     that:
       - persist_compared | length == 1
       - not persist_compared[0].changed
+      - persist_compared[0].diff | default({}) | length == 0
     fail_msg: >-
       {{ 'save did not reach startup; the change is live but not persistent, reconcile before retrying'
          if persist_save | default(false) else
