@@ -15,7 +15,7 @@ locals {
   surveys = local.catalog.surveys
 
   # Jobs that only the write project may run: reviewed-digest writers and the policy-file reconciliation.
-  writers   = { for name, job in local.jobs : name => job if try(job.approval, "") == "plan-sha256" }
+  writers    = { for name, job in local.jobs : name => job if try(job.approval, "") == "plan-sha256" }
   write_only = { for name, job in local.jobs : name => job if try(job.approval, "") == "reviewed-policy-file" }
 
   # Every template runs automation/job.yml with the job name; job.yml imports the catalog's playbook.
