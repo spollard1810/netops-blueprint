@@ -141,6 +141,7 @@ check_domain() {
     setup
     netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml > /dev/null
     python -m tools.environment examples/appliance/environment.yml > /dev/null
+    python -m tools.access check
     python -m netops.provision examples/CHG-4100.yml --inventory examples/inventory.yml
     for file in changes/CHG-*.yml; do
         [ -f "$file" ] || continue

@@ -5,6 +5,8 @@
 # Runs OpenTofu in a container on the Compose network; state is kept in Postgres database `tofu`.
 # Reads: state/foundation/compose.env (TOFU_DB, project name), state/foundation/admin/semaphore-token,
 # optional state/gitops/semaphore.tfvars (site settings, no secrets).
+# Project membership comes from automation/access.yml: `plan` validates it (tools.access, in the runner image) and
+# refuses while a project has a member that file does not list (remove the member in the UI, or list them in Git).
 set -eu
 cd "$(dirname "$0")/.."
 TOFU_IMAGE=ghcr.io/opentofu/opentofu:1.13.12@sha256:3e0947935fed2fbb8c996e9b299634bb38975b210d53b0bacc7a31dd3db5dd73
@@ -36,8 +38,32 @@ tofu() {
 vars=
 [ ! -f state/gitops/semaphore.tfvars ] || { cp state/gitops/semaphore.tfvars "$work/site.tfvars"; vars=-var-file=/work/site.tfvars; }
 tofu init -input=false -lockfile=readonly >/dev/null
+access() {
+  docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml run --rm --no-deps -T \
+    -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python runner -m tools.access "$@"
+}
 case $1 in
   plan)
+    access check
+    access members | python3 -c '
+import json, sys, urllib.request
+expected = json.load(sys.stdin)
+token = open(sys.argv[1]).read().strip()
+def get(path):
+    request = urllib.request.Request("http://127.0.0.1:3001/api" + path, headers={"Authorization": "Bearer " + token})
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+me = get("/user")["username"].lower()  # the token owner created the projects and stays their owner
+extra = []
+for project in get("/projects"):
+    listed = {account.lower() for account in expected.get(project["name"], {})}
+    for user in get("/project/%d/users" % project["id"]):
+        if user["username"].lower() not in listed | {me}:
+            extra.append("%s: %s (%s)" % (project["name"], user["username"], user["role"]))
+if extra:
+    sys.exit("Members not listed in automation/access.yml (remove them in Semaphore or add them in Git):\n  "
+             + "\n  ".join(extra))
+' "$token_file"
     # shellcheck disable=SC2086
     tofu plan -input=false -no-color -out=/work/semaphore.plan $vars
     echo "Plan sha256: $(sha256sum "$plan" | cut -d' ' -f1)"

@@ -10,6 +10,10 @@
 #   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
 #                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
 #   approle collector         save a NEW login for `netopsctl sync` to state/identity/sync/login.json
+#   okta                      enable Okta (OIDC) sign-in for people from OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and
+#                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
+#   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
+#                             never a job policy). docs/identity.md#okta
 # Commands that change OpenBao ask for a token on stdin (hidden); it is never stored.
 set -eu
 cd "$(dirname "$0")/.."
@@ -68,5 +72,30 @@ case ${1:-} in
       echo "BAO_ROLE_ID=$role_id"
       echo "BAO_SECRET_ID=$secret_id"
     fi ;;
-  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+  okta)
+    setting() { sed -n "s/^$1=//p" "$env_file"; }
+    issuer=$(setting OKTA_ISSUER) id=$(setting OPENBAO_OKTA_CLIENT_ID) secret=$(setting OPENBAO_OKTA_CLIENT_SECRET)
+    [ -n "$issuer" ] && [ -n "$id" ] && [ -n "$secret" ] ||
+      { echo 'Set OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and OPENBAO_OKTA_CLIENT_SECRET in compose.env first.' >&2; exit 1; }
+    ask_token
+    authed auth list -format=json | grep -q '"oidc/"' || authed auth enable oidc
+    # The client secret goes in on stdin, never on a command line.
+    printf '{"oidc_discovery_url": "%s", "oidc_client_id": "%s", "oidc_client_secret": "%s", "default_role": "okta"}' \
+      "${issuer%/}" "$id" "$secret" | dc exec -T -e BAO_TOKEN openbao bao write auth/oidc/config - >/dev/null
+    authed write auth/oidc/role/okta - >/dev/null <<'JSON'
+{"user_claim": "sub", "groups_claim": "groups", "oidc_scopes": ["openid", "profile", "email", "groups"],
+ "allowed_redirect_uris": ["https://openbao.netops.internal:8443/ui/vault/auth/oidc/oidc/callback",
+                           "http://localhost:8250/oidc/callback"],
+ "token_policies": ["default"], "token_ttl": "1h", "token_max_ttl": "8h"}
+JSON
+    echo 'Okta sign-in enabled (role okta, no policy yet). Map a group: sh automation/openbao.sh okta-group GROUP POLICY' ;;
+  okta-group)
+    [ "$#" = 3 ] || { echo 'okta-group GROUP POLICY' >&2; exit 2; }
+    case $3 in netops-read|netops-write|netops-collector) echo 'Job policies belong to AppRoles, not people.' >&2; exit 2 ;; esac
+    ask_token
+    accessor=$(authed auth list -format=json | python3 -c 'import json, sys; print(json.load(sys.stdin)["oidc/"]["accessor"])')
+    group=$(authed write -field=id "identity/group/name/okta-$2" type=external policies="$3")
+    authed write identity/group-alias name="$2" mount_accessor="$accessor" canonical_id="$group" >/dev/null
+    echo "Okta group $2 -> OpenBao policy $3" ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

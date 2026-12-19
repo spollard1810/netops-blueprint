@@ -3,7 +3,7 @@
 #
 #   project "NetOps"        every read job, plus a `<job> plan` template for each writer (no approval question)
 #   project "NetOps write"  the apply template of each writer (approval question required) and `reconcile`.
-#                           Give approvers the task_runner role here and nowhere else; everyone else stays in NetOps.
+# Who is a member of which project: automation/access.yml, applied by access.tf.
 #
 # Secrets are never in Git or in OpenTofu state: the Gitea read token and each project's BAO_SECRET_ID are
 # created as placeholders and typed once in the Semaphore UI (ignore_changes keeps OpenTofu from resetting them).

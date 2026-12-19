@@ -32,6 +32,8 @@ Run `bao` inside the container (`docker compose ... exec openbao bao ...`) with 
 - `netops-write` (project NetOps write, approvers only): every path.
 - `netops-collector` (`netopsctl sync` on the host): `netops/sources/*` only.
 - `netops-editor` (people storing values): write-only.
+- Plan records `netops/approvals/<sha256>/<account>` (independent approval, `automation/_approval.yml`): created by
+  plans (`netops-read`), read by applies (`netops-write`), denied to `netops-editor`.
 
 A writer's plan runs in NetOps with `devices/read`; only its apply in NetOps write gets `devices/write`. Adding a
 credential is a PR to `secrets.yml`, then `policies`, then `bao kv put`. Rotate an AppRole secret with

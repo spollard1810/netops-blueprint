@@ -60,7 +60,9 @@ flowchart LR
 
 A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. The only path to a
 device write: reviewed ticket in Git → `<job> plan` in project **NetOps** (read-only login, prints a SHA256) → an
-approver runs `<job>` in project **NetOps write** with that SHA256 → netops recomputes the plan and refuses any
+approver (another person, signed in with their privileged account; `automation/access.yml`, checked by
+`automation/_approval.yml` against the plan records in OpenBao) runs `<job>` in project **NetOps write** with that
+SHA256 → netops recomputes the plan and refuses any
 mismatch → the vendor module writes once → the result is read back → running is saved to startup (`write memory`)
 and startup must match. A switch that already has unsaved changes is refused at plan and apply
 (`automation/write/_persist.yml`): saving would persist lines nobody reviewed.
@@ -109,6 +111,8 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 | Change a service version or limit | Edit its file in `deploy/compose/services/`, keep the `@sha256` pin, PR, then `sh automation/foundation.sh up`. |
 | Add or remove a service | Add/remove its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`. |
 | Change a port description | Ticket `changes/CHG-N.yml` by PR → `description plan` (NetOps) → approver runs `description` (NetOps write) with the SHA256. |
+| Give someone access, or make them an approver | Their account must exist in Semaphore (first Okta sign-in, or the admin creates it). PR to `automation/access.yml` (operator account; `approver` = their separate privileged account), then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. Never add members in the UI: `plan` refuses while one is unlisted. |
+| Turn on Okta for an application | `docs/identity.md#okta` (prepared, off by default). |
 | Bump a collection or Python dependency | `automation/collections.yml` or `uv lock`; `docker compose build runner` (via foundation `up`). Python code ships in the image, playbooks come from Git. |
 | Add a NetBox field or link | `gitops/netbox/*.yml`, run `automation/netbox-objects.yml --check --diff`, review, apply with the printed SHA256. |
 

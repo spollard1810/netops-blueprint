@@ -42,6 +42,12 @@
           converged: "{{ write_result.converged }}"
           backup: "{{ write_result.backup }}"
           write: "{{ write_result.write }}"
+    - name: Record who planned this digest (an apply needs another person)
+      ansible.builtin.include_tasks: ../_approval.yml
+      vars:
+        approval_mode: record
+        approval_digest: "{{ write_result.sha256 }}"
+      when: approval | default('') == '' and semaphore_vars is defined
 
 - name: Write notifications on the single reviewed switch
   hosts: write_target

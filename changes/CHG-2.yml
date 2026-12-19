@@ -1,0 +1,7 @@
+# Lab change: rename the access port description on lab-sw1 (closed lab on wendigo; independent-approval test).
+ticket: CHG-2
+device: lab-sw1
+interface: Ethernet2
+serial: LABSW1000001
+before: lab-users access port
+after: lab-users access port CHG-2

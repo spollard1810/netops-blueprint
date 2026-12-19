@@ -6,6 +6,8 @@
 #   status  list services; fail if an enabled one is not running and healthy
 #   stop    stop containers (volumes stay)
 #   admin gitea|netbox|netdisco   create the first administrator interactively
+#   okta gitea                    add or update Gitea's Okta sign-in source from OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and
+#                                 GITEA_OKTA_CLIENT_SECRET in compose.env (docs/identity.md#okta)
 # Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
 set -eu
 cd "$(dirname "$0")/.."
@@ -16,7 +18,8 @@ admin=$state/admin
 case ${1:-} in
   init|up|status|stop) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|admin {gitea|netbox|netdisco}' >&2; exit 2 ;;
+  okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -51,6 +54,19 @@ case $1 in
       netdisco) dc exec nd-backend /home/netdisco/bin/netdisco-deploy ;;
       *) fail 'Choose gitea, netbox or netdisco.' ;;
     esac
+    exit ;;
+  okta)
+    issuer=$(setting OKTA_ISSUER) id=$(setting GITEA_OKTA_CLIENT_ID) secret=$(setting GITEA_OKTA_CLIENT_SECRET)
+    [ -n "$issuer" ] && [ -n "$id" ] && [ -n "$secret" ] ||
+      fail 'Set OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and GITEA_OKTA_CLIENT_SECRET in compose.env first.'
+    gitea() { dc exec -T --user git gitea gitea admin auth "$@"; }
+    source_id=$(gitea list | awk -F'\t' '$2 == "okta" {print $1}')
+    # Groups arrive in the `groups` claim; team mapping is left to a reviewed Gitea change (docs/identity.md#okta).
+    set -- --name okta --provider openidConnect --key "$id" --secret "$secret" \
+      --auto-discover-url "${issuer%/}/.well-known/openid-configuration" \
+      --scopes openid --scopes profile --scopes email --scopes groups --group-claim-name groups
+    if [ -n "$source_id" ]; then gitea update-oauth --id "$source_id" "$@"; else gitea add-oauth "$@"; fi
+    echo "Gitea sign-in source 'okta' points at $issuer. Callback: <GITEA_URL>/user/oauth2/okta/callback"
     exit ;;
   init|up)
     # Upgrades: append any secret a newer generate-env.sh knows and compose.env lacks. Existing values never change.

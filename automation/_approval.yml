@@ -1,0 +1,81 @@
+---
+# Independent approval for every writer (catalog `approval: plan-sha256`). Two halves:
+#   record  after a plan in project NetOps: store "<account> planned <sha256>" at
+#           <mount>/<approvals>/<sha256>/<account> in OpenBao (only the NetOps AppRole may write there)
+#   check   before an apply in project NetOps write (automation/job.yml): list who planned this sha256 and let
+#           tools.access decide. It refuses unless the launching account is an approver account in
+#           automation/access.yml, a plan of this digest was recorded, and no account of the same person planned it.
+# The account is semaphore_vars.task_details.username, set by the Semaphore server for the launching user; a launch
+# answer cannot replace it. Runs outside Semaphore have no account: nothing is recorded and every apply is refused.
+# Inputs: approval_mode (record | check), approval_digest, automation_dir, operation.
+# Environment (Semaphore variable group): BAO_ADDR, BAO_CACERT, BAO_ROLE_ID, BAO_SECRET_ID.
+- name: Require a Semaphore launch and a digest
+  ansible.builtin.assert:
+    that:
+      - approval_account is match('^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$')
+      - approval_digest is match('^[a-f0-9]{64}$')
+    fail_msg: plans are recorded and applies approved only for jobs launched in Semaphore
+  vars:
+    approval_account: "{{ semaphore_vars.task_details.username | default('') | string }}"
+
+- name: Load the OpenBao layout
+  ansible.builtin.include_vars:
+    file: "{{ automation_dir }}/secrets.yml"
+    name: approval_map
+
+- name: Log in to OpenBao with the project AppRole
+  community.hashi_vault.vault_login:
+    url: "{{ lookup('ansible.builtin.env', 'BAO_ADDR') }}"
+    ca_cert: "{{ lookup('ansible.builtin.env', 'BAO_CACERT', default=none) }}"
+    auth_method: approle
+    role_id: "{{ lookup('ansible.builtin.env', 'BAO_ROLE_ID') }}"
+    secret_id: "{{ lookup('ansible.builtin.env', 'BAO_SECRET_ID') }}"
+  register: approval_login
+  no_log: true
+
+- name: Record who planned this digest
+  when: approval_mode == 'record'
+  community.hashi_vault.vault_kv2_write:
+    url: "{{ lookup('ansible.builtin.env', 'BAO_ADDR') }}"
+    ca_cert: "{{ lookup('ansible.builtin.env', 'BAO_CACERT', default=none) }}"
+    auth_method: token
+    token: "{{ approval_login.login.auth.client_token }}"
+    engine_mount_point: "{{ approval_map.mount }}"
+    path: "{{ approval_map.approvals }}/{{ approval_digest }}/{{ semaphore_vars.task_details.username }}"
+    data:
+      job: "{{ operation }}"
+      task: "{{ semaphore_vars.task_details.id | string }}"
+      url: "{{ semaphore_vars.task_details.url | default('') | string }}"
+      planned: "{{ now(utc=true).isoformat() }}"
+  check_mode: false
+
+- name: Check that someone else planned this digest
+  when: approval_mode == 'check'
+  block:
+    # An unknown digest has no records (the list fails with "not found"); tools.access refuses an empty list.
+    - name: List who planned this digest
+      community.hashi_vault.vault_list:
+        url: "{{ lookup('ansible.builtin.env', 'BAO_ADDR') }}"
+        ca_cert: "{{ lookup('ansible.builtin.env', 'BAO_CACERT', default=none) }}"
+        auth_method: token
+        token: "{{ approval_login.login.auth.client_token }}"
+        path: "{{ approval_map.mount }}/metadata/{{ approval_map.approvals }}/{{ approval_digest }}"
+      register: approval_planned
+      failed_when: false
+      check_mode: false
+
+    - name: Require an independent approver (automation/access.yml)
+      ansible.builtin.command:
+        chdir: "{{ automation_dir | dirname }}"
+        argv: ["{{ ansible_playbook_python }}", -m, tools.access, approve, "{{ semaphore_vars.task_details.username }}"]
+        stdin: "{{ approval_planned.data.data['keys'] | default([]) | to_json }}"
+      register: approval_decision
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Stop unless the approver is independent
+      ansible.builtin.assert:
+        that: approval_decision.rc == 0
+        fail_msg: "{{ approval_decision.stderr | default('approval check failed') }}"
+        success_msg: "{{ approval_decision.stdout }}"

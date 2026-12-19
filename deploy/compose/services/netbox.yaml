@@ -1,5 +1,6 @@
 # NetBox (source of truth for DCIM/IPAM). Web and its RQ worker share one definition (anchors only work inside
 # this file). Reached through Caddy at https://netbox.netops.internal or http://127.0.0.1:8081 on the host.
+# Okta sign-in: netbox/okta.py, off until NETBOX_OKTA_CLIENT_ID is set in compose.env (docs/identity.md#okta).
 x-nb: &nb
   extends: {file: services/base.yaml, service: runtime}
   image: netboxcommunity/netbox:v4.7-5.1.2@sha256:7d19f1abc91d3819b110b387a6610614274d90bfa106ef33c9f30ec46e52bb43
@@ -10,7 +11,11 @@ x-nb: &nb
   volumes:
     - media:/opt/netbox/netbox/media
     - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
+    - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
   environment:
+    OKTA_ISSUER: ${OKTA_ISSUER:-}
+    NETBOX_OKTA_CLIENT_ID: ${NETBOX_OKTA_CLIENT_ID:-}
+    NETBOX_OKTA_CLIENT_SECRET: ${NETBOX_OKTA_CLIENT_SECRET:-}
     DB_HOST: postgres
     DB_NAME: netbox
     MEDIA_ROOT: /opt/netbox/netbox/media
@@ -48,6 +53,7 @@ services:
     volumes:
       - media:/opt/netbox/netbox/media
       - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
+      - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
       - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
     mem_limit: 1024m
     cpus: 0.75

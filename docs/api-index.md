@@ -22,6 +22,7 @@ Run the test commands below from an activated locked checkout with `python -m un
 | NetBox custom field, choice set, link or tag; `ni_*`, `cam_*`, `orion_*` names | `gitops/netbox/*.yml` applied by `automation/netbox-objects.yml` (names are read by `A/intent_netbox.py`, `A/camera_sync.py`, `automation/reconcile.py`) | `tests.test_gitops` |
 | Semaphore project, repository, variable group, job template or schedule | `automation/catalog.yml` (jobs) → `gitops/semaphore/*.tf` applied by `automation/semaphore-objects.sh` | `tests.test_gitops`; `tofu validate` in `automation/validate.sh` |
 | Which job reads which credential; OpenBao policies and AppRoles | `automation/secrets.yml`, `automation/_secrets.yml`, `tools/credentials.py`, `automation/openbao.sh` | `tests.test_gitops` |
+| Semaphore project members, approver accounts, "planner may not approve" | `automation/access.yml`, `tools/access.py`, `gitops/semaphore/access.tf`, `automation/_approval.yml` (plan records in OpenBao `netops/approvals`) | `tests.test_gitops` (`IndependentApproval`) |
 | OpenBao custody, Gitea and NetBox first boot | `tools/identity.py` and `tools/provision_apps.py`; HTTPS routes in `deploy/compose/caddy/Caddyfile` | fresh Ubuntu VM with no external targets |
 | Shared transport policy, timer, NetBox Data Files | `A/feeds.py` dispatch and HTTPS restrictions; `tools/synchronize.py` atomic publication, `automation/enable-sync.sh` scheduling | `tests.test_feeds`; `lab/appliance.py` on a disposable guest |
 
