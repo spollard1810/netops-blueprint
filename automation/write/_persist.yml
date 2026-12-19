@@ -66,6 +66,10 @@
 # Modules return a `diff` (before: startup, after: running) only when the two differ; EOS leaves `changed` false.
 - name: Require running and startup configuration to match
   vars:
+    persist_saved_msg: save did not reach startup; the change is live but not persistent, reconcile before retrying
+    persist_unsaved_msg: >-
+      running configuration has unsaved changes (someone else, or an earlier failed save); have the device owner
+      review and save or discard them, then replan
     persist_compared: >-
       {{ [persist_ios, persist_nxos, persist_eos, persist_aoscx, persist_aos]
          | rejectattr('skipped', 'defined') | list }}
@@ -74,9 +78,5 @@
       - persist_compared | length == 1
       - not persist_compared[0].changed
       - persist_compared[0].diff | default({}) | length == 0
-    fail_msg: >-
-      {{ 'save did not reach startup; the change is live but not persistent, reconcile before retrying'
-         if persist_save | default(false) else
-         'running configuration has unsaved changes (someone else, or an earlier failed save); have the device
-         owner review and save or discard them, then replan' }}
+    fail_msg: "{{ persist_saved_msg if persist_save | default(false) else persist_unsaved_msg }}"
     success_msg: "{{ 'saved to startup' if persist_save | default(false) else 'no unsaved changes' }}"
