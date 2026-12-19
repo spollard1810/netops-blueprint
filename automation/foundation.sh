@@ -44,6 +44,9 @@ if [ "$1" = init ]; then
 fi
 [ -f "$file" ] || fail 'Missing foundation settings. Use init only on a fresh host.'
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$file")
+services="postgres cache netbox worker gitea nd-web nd-backend health"
+# Oxidized joins only when its profile is enabled (it needs reviewed targets in the inventory file).
+if sed -n 's/^COMPOSE_PROFILES=//p' "$file" | tr ',' '\n' | grep -qx oxidized; then services="$services oxidized"; fi
 [ "${#project}" -eq 27 ] && echo "$project" | grep -Eq '^netops-poc-[a-f0-9]{16}$' || fail 'Invalid PoC project ID. Restore the original settings.'
 case "$1" in
   stop) dc stop; exit ;;
@@ -62,12 +65,13 @@ case "$1" in
       done
     fi
     dc config -q
-    dc up -d --wait --wait-timeout 600 postgres cache netbox worker gitea nd-web nd-backend health
+    # shellcheck disable=SC2086
+    dc up -d --wait --wait-timeout 600 $services
     touch "$state/initialized" ;;
 esac
 dc ps -a
 running=$(dc ps --services --status running)
-for service in postgres cache netbox worker gitea nd-web nd-backend health; do
+for service in $services; do
   echo "$running" | grep -qx "$service" || fail "$service isn't running."
 done
 probe() {

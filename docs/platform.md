@@ -105,16 +105,33 @@ network: `gitea.netops.internal`, `netbox.netops.internal`, `netdisco.netops.int
 
 ```sh
 docker network create --subnet 172.30.0.0/24 netops-k3d          # once
-k3d cluster create --config deploy/k8s/k3d.yaml                  # K3s v1.34.6 in Docker
+k3d cluster create --config deploy/k8s/k3d.yaml                  # K3s v1.34.6 + loopback registry localhost:5050
 k3d kubeconfig get netops > ~/netops-deploy/kubeconfig && chmod 600 ~/netops-deploy/kubeconfig
 export KUBECONFIG=~/netops-deploy/kubeconfig
 kubectl apply -f deploy/k8s/coredns-netops.yaml
 # AWX + Argo CD: docs/ubuntu.md "Empty controller option" (namespaces, secrets, operator, AWX)
 sh automation/foundation.sh init                                 # once; then `up`, `status`, `stop`
 # add CLUSTER_NETWORK=netops-k3d to state/foundation/compose.env to join services to the cluster network
-docker build -f deploy/appliance/Executionfile -t netops/ee:dev .
+docker build -f deploy/appliance/Executionfile -t localhost:5050/netops/ee:dev . && docker push localhost:5050/netops/ee:dev
 docker build -f deploy/compose/oxidized/Dockerfile -t netops/oxidized:1.0.0 .
+# AWX objects from Git, pinned to the pushed digest; NETOPS_SECRETS=manual because this host has no Vault
+EE_IMAGE=localhost:5050/netops/ee@sha256:... PROJECT_SCM_URL=http://gitea.netops.internal:3000/network/blueprint.git \
+CONTROLLER_HOST=http://127.0.0.1:8052 NETOPS_SECRETS=manual ansible-playbook -i localhost, automation/awx-objects.yml
 ```
+
+AWX listens through a user service: `systemctl --user status netops-awx-forward` (port-forward to
+`127.0.0.1:8052`). Without Vault, type each device/SolarWinds secret once into its empty `netops-*` credential in
+the AWX UI; Git never holds them.
+
+**Turn on Oxidized** once the reviewed inventory has switches:
+
+1. Put the private `inventory/devices.yml` at the path named by `NETOPS_INVENTORY` in `state/foundation/compose.env`.
+2. Write the read-only device login into `state/oxidized/secrets/device-user` and `device-password` (mode 0600).
+   The archive deploy key, Gitea host key, `BACKUP_REMOTE` and `AGE_RECIPIENTS` are already set.
+3. Add `,oxidized` to `COMPOSE_PROFILES` in `state/foundation/compose.env`, then `sh automation/foundation.sh up`.
+
+The age identity that decrypts the archive is `state/foundation/admin/archive-age.key`: copy it off the host and
+delete the on-host copy once escrowed.
 
 Tunnel from a workstation:
 

@@ -38,6 +38,10 @@ ansible-playbook -i localhost, automation/netbox-objects.yml --check --diff
    `--check`) nothing is changed.
 3. Repeat the plan: it must show no changes.
 
+Known awx.awx 24.6.1 behaviour: a plan after apply still lists the `Approved devices` inventory and the four writer
+workflows as changed (the modules report surveys and inventory variables as changed every run); all other objects
+converge to no changes.
+
 AWX is the same with `automation/awx-objects.yml`, using `CONTROLLER_HOST`, `CONTROLLER_OAUTH_TOKEN`,
 `EE_IMAGE` (`repo@sha256:...`, tags are refused) and `PROJECT_SCM_URL`. AWX modules report `changed` per object
 instead of a diff. Run `automation/netbox-objects.yml` before `netops diagnostics` and `netops intent-filters`, which
