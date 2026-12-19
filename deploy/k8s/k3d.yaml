@@ -13,6 +13,20 @@ agents: 0
 # cluster reach Gitea, NetBox, Netdisco and PostgreSQL at stable addresses (*.netops.internal).
 network: netops-k3d
 image: rancher/k3s:v1.34.6-k3s1@sha256:73beaf51eaf1ab553d11aedd55ffdb5800d4e7e694f43dea6ca24aa87ff79fcb
+# Local image registry for the EE and other locally built images. Push from the host to
+# localhost:5050/<name>; the cluster pulls the same reference through the mirror below.
+# Pin images in AWX by digest (localhost:5050/netops/ee@sha256:...). Loopback-only on the host.
+registries:
+  create:
+    name: netops-registry
+    host: 127.0.0.1
+    hostPort: '5050'
+    image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+  config: |
+    mirrors:
+      "localhost:5050":
+        endpoint:
+          - http://netops-registry:5000
 kubeAPI:
   hostIP: 127.0.0.1
   hostPort: '6445'

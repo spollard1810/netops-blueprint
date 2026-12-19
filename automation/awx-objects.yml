@@ -15,6 +15,8 @@
   connection: local
   gather_facts: false
   vars:
+    # Run modules with the interpreter that runs ansible-playbook (the EE/venv Python with the pinned libraries).
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
     controller_host: "{{ lookup('env', 'CONTROLLER_HOST') }}"
     ee_image: "{{ lookup('env', 'EE_IMAGE') }}"
     project_scm_url: "{{ lookup('env', 'PROJECT_SCM_URL') }}"
@@ -158,9 +160,13 @@
       args: "{{ item }}"
       loop: "{{ schedules }}"
       loop_control: {label: "{{ item.name }}"}
+      # A plan on a fresh controller cannot evaluate a schedule whose template is created by this same apply.
+      when: >-
+        not plan_only or query('awx.awx.controller_api', 'unified_job_templates',
+        query_params={'name': item.unified_job_template}) | length > 0
       check_mode: "{{ plan_only }}"
       register: done_schedules
-      failed_when: done_schedules.failed and not (plan_only and done_schedules.msg | default('') is search(missing_parent))
+      failed_when: done_schedules.failed | default(false) and not (plan_only and done_schedules.msg | default('') is search(missing_parent))
 
     - name: Report objects that differ from Git (plan) or were changed (apply)
       ansible.builtin.debug:
@@ -174,4 +180,4 @@
           projects: "{{ done_projects.results | selectattr('changed') | map(attribute='item.name') | list }}"
           job_templates: "{{ done_templates.results | selectattr('changed') | map(attribute='item.name') | list }}"
           workflows: "{{ done_workflows.results | selectattr('changed') | map(attribute='item.name') | list }}"
-          schedules: "{{ done_schedules.results | selectattr('changed') | map(attribute='item.name') | list }}"
+          schedules: "{{ done_schedules.results | selectattr('changed', 'defined') | selectattr('changed') | map(attribute='item.name') | list }}"

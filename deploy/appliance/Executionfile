@@ -1,4 +1,6 @@
-# Execution environment (EE) for every AWX job: AWX EE base + pinned Ansible collections + netops.
+# Execution environment (EE) for every AWX job: AWX EE base (receptor, dumb-init, ssh) + a Python 3.12
+# venv from uv.lock with ansible-core, ansible-runner, the device SSH library, pynetbox and netops,
+# first on PATH, + the pinned Ansible collections. The base's own ansible-core 2.15 is not used.
 # Build from the repository root (context = repo root; Executionfile.dockerignore limits what is sent):
 #   docker build -f deploy/appliance/Executionfile -t netops/ee:$(cat VERSION) .
 # Python dependencies come only from uv.lock (uv sync --locked); collections only from
@@ -7,9 +9,6 @@ FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7
 
 FROM quay.io/ansible/awx-ee:24.6.1@sha256:89593d2a0268acacdbd1c075d8810ab50d961cf7769e36de19219bb6cb4efcc1
 USER 0
-COPY automation/collections.yml /tmp/collections.yml
-RUN ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections \
-    && rm /tmp/collections.yml
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock .python-version /tmp/src/
 COPY packages/inventory /tmp/src/packages/inventory
@@ -17,8 +16,11 @@ COPY apps/automation /tmp/src/apps/automation
 ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/venv \
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
 RUN cd /tmp/src \
-    && uv sync --locked --no-dev --no-editable --package netops-blueprint --extra diode \
-    && rm -rf /tmp/src /usr/local/bin/uv \
-    && chmod -R a+rX /opt/netops \
-    && ln -s /opt/netops/venv/bin/netops /usr/local/bin/netops
+    && uv sync --locked --no-dev --no-editable --package netops-blueprint --extra diode --extra runner \
+    && rm -rf /tmp/src /usr/local/bin/uv
+ENV PATH=/opt/netops/venv/bin:$PATH
+COPY automation/collections.yml /tmp/collections.yml
+RUN ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections \
+    && rm /tmp/collections.yml \
+    && chmod -R a+rX /opt/netops /usr/share/ansible/collections
 USER 1000

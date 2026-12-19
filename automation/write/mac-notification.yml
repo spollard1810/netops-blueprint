@@ -9,6 +9,8 @@
   connection: local
   gather_facts: false
   vars:
+    # Run modules with the interpreter that runs ansible-playbook (the EE/venv Python with the pinned libraries).
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
     write_root: "{{ playbook_dir | dirname | dirname }}"
     write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
     write_argv: [netops, --inventory, inventory/devices.yml, bootstrap, "inventory/sites/{{ site_id | default('') }}.yml", --site, "{{ site_id | default('') }}", --asset, "{{ asset | default('') }}"]
