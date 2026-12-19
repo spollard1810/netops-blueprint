@@ -62,11 +62,11 @@ case $1 in
       source=$base/previous
       [[ -f $source/VERSION ]] || { echo 'No previous release'; exit 1; }
     fi
-    for path in deploy/compose/compose.yaml deploy/appliance deploy/k8s manifests automation/controllers.sh automation/reconcile.py automation/reconcile.yml; do
+    for path in deploy/compose/compose.yaml deploy/compose/services deploy/appliance deploy/k8s manifests automation/controllers.sh automation/reconcile.py automation/reconcile.yml; do
       diff -qr -x identity-offline.yaml "$path" "$source/$path" >/dev/null || { echo "Incompatible platform files: $path. Rehearse on a fresh VM."; exit 1; }
     done
     sync_release() {
-      rsync -a --delete --exclude=/offline --exclude=/state --exclude=offline.yaml --exclude=identity-offline.yaml --exclude=__pycache__ --exclude=/.git "$1/" "$2/"
+      rsync -a --delete --exclude=/offline --exclude=/state --exclude=offline.yaml --exclude=offline.d --exclude=identity-offline.yaml --exclude=__pycache__ --exclude=/.git "$1/" "$2/"
       chmod 700 "$2"
     }
     if [[ $1 == upgrade ]]; then sync_release /srv/netops "$base/previous"; fi

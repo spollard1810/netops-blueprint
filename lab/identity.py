@@ -9,11 +9,9 @@ import subprocess
 from pathlib import Path
 
 import requests
+import yaml
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-
-from netops_inventory.model import load
-from tools.migration.bindings import compile_links
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "lab/generated/identity"
@@ -135,9 +133,13 @@ def exercise():
         token_policies=["lab-editor"],
         token_ttl="15m",
     )
-    links = compile_links(
-        load(ROOT / "examples/awx/bindings.yml"), load(ROOT / "examples/awx/operations.yml")
-    )
+    # One Vault secret per role, exactly as gitops/awx/credential-input-sources.yml links it into AWX.
+    links = {
+        link["metadata"]["secret_path"]: link
+        for link in yaml.safe_load(
+            (ROOT / "gitops/awx/credential-input-sources.yml").read_text(encoding="utf-8")
+        )["credential_input_sources"]
+    }
     probe = (
         compose("--profile", "test", "run", "--rm", "-d", "--entrypoint", "sleep", "probe", "180")
         .stdout.decode()
@@ -179,9 +181,9 @@ def exercise():
     )
     if denied.returncode == 0 or b"certificate required" not in denied.stderr.lower():
         raise RuntimeError("expected client-certificate rejection")
-    for link in links:
-        role = link["role"]
+    for link in links.values():
         meta = link["metadata"]
+        role = meta["secret_path"].rsplit("/", 1)[-1]
         path = meta["secret_backend"] + "/data/" + meta["secret_path"]
         field = meta["secret_key"]
         post("sys/policies/acl/" + role, policy=f'path "{path}" {{ capabilities = ["read"] }}')

@@ -1,7 +1,6 @@
 """Run the portable, isolated rehearsal without any production endpoints."""
 
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,20 +20,6 @@ def main():
     if report["blocked"]:
         raise RuntimeError("conflicting synthetic routes")
     print(json.dumps(report), flush=True)
-    if shutil.which("ansible-playbook"):
-        subprocess.run([sys.executable, "-m", "lab.awx_links"], check=True)
-    else:
-        # Windows: run Ansible inside a Linux container. No Docker socket or host credentials.
-        image = "netops-awx-rehearsal:2.20.12"
-        subprocess.run(
-            ["docker", "build", "-t", image, "-"],
-            input=Path("lab/awx.Dockerfile").read_bytes(),
-            check=True,
-        )
-        subprocess.run(
-            ["docker", "run", "--rm", "--network=none", "-v", f"{Path.cwd()}:/project:ro", image],
-            check=True,
-        )
     subprocess.run([sys.executable, "-m", "lab.identity", "test"], check=True)
     result = rehearse()
     print(

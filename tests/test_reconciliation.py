@@ -1,3 +1,5 @@
+import json
+import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -54,32 +56,56 @@ class Reconciliation(unittest.TestCase):
 
         return Cycle(nb, swis, self.policy).run()
 
-    def test_invalid_policy_cannot_pause_the_working_schedule(self):
-        ids = {"project": 1, "job": 2, "inventory": 3, "ee": 4, "schedule": 5}
-        job = {
-            "name": poller.NAME,
+    def controller(self, template, policy="{}"):
+        """Run `poller bind` against a scripted AWX that holds a bound schedule; records the HTTP methods used."""
+        want = poller.expected()
+        found = {
+            "id": 2,
             "project": 1,
-            "inventory": 3,
-            "execution_environment": 4,
-            "playbook": "reconcile.yml",
+            "playbook": want["playbook"],
             "allow_simultaneous": False,
             "ask_variables_on_launch": False,
-        }
-        with (
-            patch("tools.poller.admin"),
-            patch("tools.poller.json.loads", return_value=ids),
-            patch.object(Path, "read_text", return_value="{}"),
-            patch(
-                "tools.poller.call",
-                side_effect=[
-                    job,
-                    {"results": [{"enabled": True, "node_state": "ready", "capacity": 1}]},
-                ],
-            ) as api,
-            self.assertRaisesRegex(ValueError, "explicit policy"),
-        ):
-            poller.control("bind", "invalid.yml")
-        self.assertEqual([c.args[1] for c in api.call_args_list], ["GET", "GET"])
+            "survey_enabled": False,
+            "summary_fields": {
+                "project": {"name": want["project"]},
+                "inventory": {"name": want["inventory"]},
+                "execution_environment": {"name": want["execution_environment"]},
+            },
+        } | template
+        replies = [
+            {"results": [found]},
+            {"results": [{"enabled": True, "node_state": "ready", "capacity": 1}]},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state / "poller.json").write_text(json.dumps({"schedule": 5, "credential": 9}))
+            (state / "policy.yml").write_text(policy)
+            with (
+                patch("tools.poller.STATE", state),
+                patch("tools.poller.admin"),
+                patch("tools.poller.call", side_effect=replies) as api,
+            ):
+                try:
+                    poller.control("bind", state / "policy.yml")
+                finally:
+                    self.methods = [c.args[1] for c in api.call_args_list]
+
+    def test_invalid_policy_cannot_pause_the_working_schedule(self):
+        with self.assertRaisesRegex(ValueError, "explicit policy"):
+            self.controller({})
+        # The bound schedule was not paused: only the template lookup and executor check ran.
+        self.assertEqual(self.methods, ["GET", "GET"])
+
+    def test_template_drift_from_git_blocks_before_any_write(self):
+        for drift in [
+            {"allow_simultaneous": True},
+            {"ask_variables_on_launch": True},
+            {"survey_enabled": True},
+            {"playbook": "automation/run.yml"},
+        ]:
+            with self.subTest(drift), self.assertRaisesRegex(ValueError, "controller template drift"):
+                self.controller(drift)
+            self.assertEqual(self.methods, ["GET"])
 
     def test_unowned_node_after_partial_create_never_auto_binds(self):
         self.orion.create(

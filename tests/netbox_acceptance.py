@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+import yaml
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework.test import APIClient
@@ -12,8 +13,6 @@ from netops import (
     camera_sync,
     change,
     diagnostics,
-    dispatch,
-    inbox,
     netbox,
     recorders,
     topology,
@@ -82,9 +81,21 @@ def accept():
         from netops import intent, intent_netbox
 
         nb = netbox.NetBox()
-        fields = intent_netbox.definitions(nb)
+        # Stand-in for `automation/netbox-objects.yml` (Ansible is not part of this harness).
+        data = yaml.safe_load((root / "gitops/netbox/custom-fields.yml").read_text(encoding="utf-8"))
+        for choices in data["custom_field_choice_sets"]:
+            nb.api("POST", "extras/custom-field-choice-sets", json=choices)
+        for field in data["custom_fields"]:
+            nb.api(
+                "POST",
+                "extras/custom-fields",
+                json=field
+                | ({"choice_set": {"name": field["choice_set"]}} if "choice_set" in field else {}),
+            )
+        assert not camera_sync.missing_fields(nb)
+        fields = intent_netbox.filters(nb)
         intent_netbox.apply(nb, fields, change.digest(fields))
-        assert not intent_netbox.definitions(nb)["actions"]
+        assert not intent_netbox.filters(nb)["actions"]
         target = devices[0]
         spec = intent.resolve(target, root / "examples/intent/policy.yml", root / "intent")
         path = f"dcim/devices/{pins[target.name]['netbox_id']}"
@@ -126,19 +137,7 @@ def accept():
         ]
         nb.api("PATCH", f"dcim/devices/{pins[target.name]['netbox_id']}", json={"tags": tags})
         bootstrap.admitted(target, pin, write=True)
-        batch = [
-            ({"lease": 101}, inbox.Target(target, pin, "macsuck")),
-            (
-                {"lease": 102},
-                inbox.Target(devices[1], {"serial": facts[devices[1].name]["serial"]}, "macsuck"),
-            ),
-        ]
-        assert dispatch._eligible(batch) == {101}
-        print("Batch admission kept only the tagged switch")
         print("NetBox denied untagged switch and accepted reviewed identity and tags")
-        fields = {"url": nb.url, "fields": camera_sync.schema(nb)}
-        camera_sync.publish(nb, fields, change.digest(fields))
-        assert not camera_sync.schema(nb)
         from users.models import Group
 
         group = Group.objects.create(name="campus-test-viewers")

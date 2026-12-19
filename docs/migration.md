@@ -47,7 +47,7 @@ Exit 0: assessment complete, not approval. Compare `inventory_checked`, `invento
 | Path | Adopt independently | Keep outside |
 |---|---|---|
 | `packages/inventory` | Data contracts, SolarWinds, Netdisco, AXIS inventory and host onboarding | UI, device writes and controller dependencies |
-| `apps/automation` | Existing AWX EE extension or separate isolated CLI; `--package netops-blueprint`, optionally `--extra ssh` or `--extra diode` | Web server, IdP signing keys and UI |
+| `apps/automation` | Existing AWX EE extension or separate isolated CLI; `--package netops-blueprint`, optionally `--extra diode` | Web server, IdP signing keys and UI |
 | `automation` / `snippets` / `catalog` | Job contracts, reusable templates, approved definitions | Duplicate schedules and automatic write enablement |
 
 Root workspace: uv 0.13.15, Python 3.12.16, exact direct dependencies, `uv.lock` for hashes and transitives. Use `uv sync --locked --package NAME --no-dev` from the root in a dedicated environment. `uv sync` prunes unselected packages; do not use a shared production venv. Review lock, Docker digest, action SHA and EE upgrades in PRs. These are reference pins, not an instruction to downgrade the work platform. OS package updates and operator-managed child images remain the existing platform team's responsibility.

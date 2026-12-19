@@ -8,7 +8,8 @@ Use a dedicated private VM for the fresh PoC. Existing services can keep running
 | PostgreSQL, Valkey, NetBox, worker | 2 | 5.5 | 9 |
 | Gitea, encrypted history, diagrams | 0.5 | 0.75 | 6 |
 | Netdisco | 1 | 2 | 4 |
-| Spare capacity (optional future broker lab only) | 0.5 | 2 | 1 |
+| Oxidized (optional `oxidized` profile; tmpfs only) | 0.25 | 0.5 | 0.5 |
+| Spare capacity (optional future broker lab only) | 0.25 | 1.5 | 0.5 |
 | AWX and operator, managed PG, one execution pod | 2 | 7 | 7 |
 | Argo CD non-HA | 0.5 | 2 | 1 |
 | Images, logs, deploy and burst reserve | 0.5 | 7 | 51 |
@@ -46,6 +47,8 @@ Open `http://localhost:3000/` (Gitea), `http://127.0.0.1:8081/` (NetBox), `http:
 If startup is interrupted, correct the error and use `up`. Never run `down -v` or regenerate credentials. The generated project ID ties this checkout to its own containers and volumes. Use `sh automation/foundation.sh status` for troubleshooting. Do not share resolved Compose config. This first boot is loopback-only, not a production TLS or mTLS deployment.
 
 The profiles share a PostgreSQL 18 cluster, separate DB owners and an unprivileged Netdisco reader login (`tracker`, retained for existing DB compatibility); the init script runs on **first empty volume only**. Two Valkey logical DBs, no eviction. `nd-init` and `nd-grants` should exit 0. Authenticated Netdisco only; add a local administrator using the upstream `netdisco-deploy` user creation flow or restore your existing authenticated database. No discovery credentials, sweep or scheduling policy is provided; connect existing approved observation feeds. The isolated DB is empty on first start. Keep the Netdisco UI loopback-only. Use `NETDISCO_DSN` pointing to an existing restricted reader with `sslmode=verify-full` if consuming off-host data; use equivalent column grants from `nd-grants` and a verified CA. AWX pods must use a private routable DB endpoint (not Docker DNS or `localhost`); use a managed database with TLS or schedule these reads alongside Compose. Do not publish a plaintext database for AWX.
+
+Switch configuration archives (optional `oxidized` profile): Oxidized fetches read-only configurations for the switches in the Git-reviewed `inventory/devices.yml` (ios, nxos, eos, aoscx, aos) once a day and calls `netops archive-store`, the only writer of the encrypted `config-archive` format. Plaintext stays on container tmpfs. Put `device-user`, `device-password`, `git-key` and `known-hosts` in `deploy/compose/oxidized/secrets/` (or `OXIDIZED_SECRETS`; git-ignored), set `BACKUP_REMOTE` and `AGE_RECIPIENTS` (public keys) in the compose env and start with `COMPOSE_PROFILES=...,oxidized`. Edit `deploy/compose/oxidized/config.yaml` for interval, threads and timeouts. No Oxidized web interface or port is exposed. Switch facts come from Netdisco's database (device `model`, `serial`, `os_ver`, port names); a device is stale when `last_discover` is older than `NETDISCO_FACTS_MAX_AGE` seconds (default 172800) and then `netops collect` fails instead of returning empty facts. PAN-OS and ION keep their API collectors. Compose is one `include:` list in `deploy/compose/compose.yaml`; each service group lives in `deploy/compose/services/<group>.yaml`.
 
 ## Optional private service integration
 

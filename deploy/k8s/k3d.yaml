@@ -1,0 +1,38 @@
+# K3s inside Docker for hosts without root (for example wendigo).
+# Same K3s release and settings as deploy/k8s/k3s.yaml; only the packaging differs.
+# Network: docker network create --subnet 172.30.0.0/24 netops-k3d   (once; outlives the cluster)
+# Create:  k3d cluster create --config deploy/k8s/k3d.yaml
+# Remove:  k3d cluster delete netops   (deletes AWX and Argo CD state; back up first)
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: netops
+servers: 1
+agents: 0
+# Fixed Docker network shared with the Compose services (deploy/compose/cluster.yaml) so jobs in the
+# cluster reach Gitea, NetBox, Netdisco and PostgreSQL at stable addresses (*.netops.internal).
+network: netops-k3d
+image: rancher/k3s:v1.34.6-k3s1@sha256:73beaf51eaf1ab553d11aedd55ffdb5800d4e7e694f43dea6ca24aa87ff79fcb
+kubeAPI:
+  hostIP: 127.0.0.1
+  hostPort: '6445'
+options:
+  k3d:
+    wait: true
+    timeout: 300s
+    disableLoadbalancer: true
+  k3s:
+    extraArgs:
+      - {arg: --secrets-encryption, nodeFilters: ['server:*']}
+      - {arg: --disable=traefik, nodeFilters: ['server:*']}
+      - {arg: --disable=servicelb, nodeFilters: ['server:*']}
+      - {arg: --kubelet-arg=image-gc-high-threshold=75, nodeFilters: ['server:*']}
+      - {arg: --kubelet-arg=image-gc-low-threshold=65, nodeFilters: ['server:*']}
+      - {arg: --kubelet-arg=container-log-max-size=10Mi, nodeFilters: ['server:*']}
+      - {arg: --kubelet-arg=container-log-max-files=3, nodeFilters: ['server:*']}
+      - {arg: --kubelet-arg=max-pods=45, nodeFilters: ['server:*']}
+  runtime:
+    serversMemory: 12g
+  kubeconfig:
+    updateDefaultKubeconfig: false
+    switchCurrentContext: false

@@ -1,0 +1,15 @@
+# Ansible collections baked into the execution environment (EE).
+# One pinned list for every playbook in automation/. Bump versions in a reviewed PR,
+# rebuild the EE, then rerun the check-mode jobs before any apply job.
+collections:
+  - {name: ansible.netcommon, version: 8.8.1}
+  - {name: ansible.utils, version: 6.1.1}
+  - {name: cisco.ios, version: 12.0.0}
+  - {name: cisco.nxos, version: 14.1.0}
+  - {name: arista.eos, version: 12.3.0}
+  - {name: arubanetworks.aoscx, version: 4.5.2}
+  # Vendor collection for ArubaOS-Switch (ProCurve); last release 2023. Qualify per firmware.
+  - {name: arubanetworks.aos_switch, version: 1.7.0}
+  - {name: netbox.netbox, version: 3.24.0}
+  # Must match the AWX server version (deploy/k8s/awx).
+  - {name: awx.awx, version: 24.6.1}

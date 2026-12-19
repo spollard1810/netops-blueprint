@@ -13,7 +13,8 @@ esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose. Never inherit another install's credentials or profiles.
 unset COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_FILE PG_ADMIN NB_DB GIT_DB ND_DB \
-  TRACKER_DB KC_DB_PASS CACHE_PASS NB_SECRET NB_PEPPER KC_ADMIN NB_HOSTS GITEA_URL OKTA_CERT OKTA_SSO_URL SSO_HOST
+  TRACKER_DB KC_DB_PASS CACHE_PASS NB_SECRET NB_PEPPER KC_ADMIN NB_HOSTS GITEA_URL OKTA_CERT OKTA_SSO_URL SSO_HOST \
+  CLUSTER_NETWORK BACKUP_REMOTE AGE_RECIPIENTS
 [ -z "${DOCKER_HOST:-}" ] || fail 'Unset DOCKER_HOST and select a local Docker context.'
 endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
 case "$endpoint" in unix://*|npipe://*) ;; *) fail 'Use a local Docker engine on the dedicated PoC host.' ;; esac
@@ -22,6 +23,8 @@ manifest=deploy/compose/compose.yaml
 if [ -f deploy/compose/offline.yaml ]; then manifest=deploy/compose/offline.yaml; fi
 dc() {
   if [ -f state/installing ]; then set -- -f deploy/appliance/observations.yaml "$@"; fi
+  # Docker-only hosts with AWX in k3d: attach services to the cluster network (deploy/compose/cluster.yaml).
+  if grep -q '^CLUSTER_NETWORK=' "$file"; then set -- -f deploy/compose/cluster.yaml "$@"; fi
   docker compose -p "$project" --env-file "$file" -f "$manifest" "$@"
 }
 case "$1" in init|up|status) command -v curl >/dev/null || fail 'Install curl first.' ;; esac

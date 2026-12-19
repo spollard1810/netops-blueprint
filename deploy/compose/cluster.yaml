@@ -1,0 +1,30 @@
+# Optional overlay for Docker-only hosts that run AWX in k3d (deploy/k8s/k3d.yaml), e.g. wendigo.
+# Attaches the services that cluster jobs call to the k3d network at fixed addresses.
+# Names resolve inside the cluster through deploy/k8s/coredns-netops.yaml:
+#   gitea.netops.internal    172.30.0.240  (HTTP 3000, SSH 22)
+#   netbox.netops.internal   172.30.0.241  (HTTP 8080)
+#   netdisco.netops.internal 172.30.0.242  (HTTP 5000)
+#   postgres.netops.internal 172.30.0.243  (5432; restricted roles only, e.g. tracker)
+# Enabled by foundation.sh when the env file contains CLUSTER_NETWORK=netops-k3d.
+# Nothing is published on host interfaces; the k3d network is a private Docker bridge.
+services:
+  gitea:
+    networks:
+      default: {}
+      cluster: {ipv4_address: 172.30.0.240}
+  netbox:
+    networks:
+      default: {}
+      cluster: {ipv4_address: 172.30.0.241}
+  nd-web:
+    networks:
+      default: {}
+      cluster: {ipv4_address: 172.30.0.242}
+  postgres:
+    networks:
+      default: {}
+      cluster: {ipv4_address: 172.30.0.243}
+networks:
+  cluster:
+    name: ${CLUSTER_NETWORK:-netops-k3d}
+    external: true

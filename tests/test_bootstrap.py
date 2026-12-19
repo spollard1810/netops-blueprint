@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,7 +11,7 @@ import yaml
 
 from netops import bootstrap, camera_sync, collectors, refresh, topology
 from netops_inventory import cameras, intake, netdisco, swis
-from netops_inventory.model import Device, Facts, inventory, load
+from netops_inventory.model import Device, inventory, load
 
 EX = Path("examples")
 DEV = inventory(EX / "inventory.yml")
@@ -44,7 +45,7 @@ class Brownfield(unittest.TestCase):
         )
         self.assertEqual(sum(r["action"] == "notification-candidate" for r in assessment), 6)
         with self.assertRaisesRegex(ValueError, "rehearsal"):
-            bootstrap.execute(self.policy, self.devices, LIB, 0)
+            bootstrap.execute(self.policy, self.devices, LIB, SW.name, None)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lab.yml"
             for update in [
@@ -103,41 +104,101 @@ class Brownfield(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bootstrap.commands(SW, self.pin, bad, self.policy)
 
+    @staticmethod
+    def raw(**configs):
+        def info(name):
+            f = FACTS[name]
+            return (
+                f"Cisco IOS XE Software, Version {f['version']}\n"
+                f"Model Number : {f['model']}\nSystem Serial Number : {f['serial']}"
+            )
+
+        return {
+            name: {"info": info(name), "config": config.decode().replace("access-02", name)}
+            for name, config in configs.items()
+        }
+
     @patch("netops.bootstrap._health")
-    @patch("netops.collectors.connect")
-    @patch("netops.collectors.read_switch")
     @patch("netops.backup.save", return_value="backup-id")
-    def test_approved_delta_and_drift(self, save, read, connect, health):
-        session = connect.return_value.__enter__.return_value
+    def test_approved_delta_and_drift(self, save, health):
         policy = dict(self.policy, mode="live", switches={SW.name: self.pin}, bridges=[])
-        current = (Facts(**FACTS[SW.name]), BASE)
-        read.return_value = current
 
-        def apply(approval=None):
-            return bootstrap.execute(policy, self.devices, LIB, 0, approval)
+        def gate(config, approval=None, **kwargs):
+            return bootstrap.execute(
+                policy, self.devices, LIB, SW.name, self.raw(**{SW.name: config}), approval, **kwargs
+            )
 
-        digest = apply()["sha256"]
-        with self.assertRaises(ValueError):
-            apply("0" * 64)
-        session.send_config_set.assert_not_called()
-        save.assert_not_called()
-        read.side_effect = [current, current, (current[0], BASE + b"! drift")]
-        with self.assertRaisesRegex(ValueError, "drift"):
-            apply(digest)
-        session.send_config_set.assert_not_called()
-        read.side_effect = [current, current, current, (current[0], AFTER)]
-        self.assertEqual(apply(digest)["backups"], {SW.name: "backup-id"})
-        self.assertEqual(session.send_config_set.call_count, 1)
-        read.side_effect = None
-        read.return_value = (current[0], AFTER)
-        self.assertEqual(apply()["plan"]["targets"][0]["commands"], [])
-        read.return_value = (current[0], BASE)
-        policy.update(
-            bridges=self.policy["bridges"],
-            switches={SW.name: self.pin, "access-01": self.policy["switches"]["access-01"]},
+        first = bootstrap.execute(policy, self.devices, LIB, SW.name, None)
+        self.assertEqual(first["ticket"], "CHG-3100")
+        self.assertEqual(first["target"]["network_os"], "cisco.ios.ios")
+        self.assertEqual(first["target"]["observe"]["config"], "show running-config")
+        self.assertEqual(first["peers"], [])
+        plan = gate(BASE)
+        self.assertEqual(
+            plan["write"],
+            {
+                "asset": SW.name,
+                "ticket": "CHG-3100",
+                "platform": "ios",
+                "lines": [
+                    "snmp-server enable traps mac-notification change",
+                    "mac address-table notification change",
+                ],
+                "blocks": [
+                    {
+                        "parents": ["interface GigabitEthernet1/0/2"],
+                        "lines": [
+                            "snmp trap mac-notification change added",
+                            "snmp trap mac-notification change removed",
+                        ],
+                    }
+                ],
+            },
         )
+        digest = plan["sha256"]
+        self.assertEqual(plan["config_sha256"], sha256(BASE).hexdigest())
+        with self.assertRaises(ValueError):
+            gate(BASE, "0" * 64)
+        with self.assertRaises(ValueError):
+            gate(BASE + b"! drift\nsnmp-server host 192.0.2.33 version 3 priv other\n", digest)
+        save.assert_not_called()
+        self.assertEqual(gate(BASE, digest)["backup"], "backup-id")
+        self.assertEqual(save.call_args.args[1], BASE)
+        done = gate(AFTER)
+        self.assertTrue(done["converged"])
+        self.assertEqual((done["write"]["lines"], done["write"]["blocks"]), ([], []))
+        self.assertTrue(gate(AFTER, done["sha256"])["converged"])
+        self.assertEqual(save.call_count, 1)
+        self.assertEqual(gate(AFTER, verify=True)["status"], "verified running config")
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            gate(BASE, verify=True)
+        wrong = self.raw(**{SW.name: BASE})
+        wrong[SW.name]["info"] = wrong[SW.name]["info"].replace("LAB1007", "LAB0000")
+        with self.assertRaisesRegex(ValueError, "identity"):
+            bootstrap.execute(policy, self.devices, LIB, SW.name, wrong, digest)
+
+    @patch("netops.bootstrap._health")
+    def test_follow_on_waves_need_converged_peers(self, health):
+        policy = dict(
+            self.policy,
+            mode="live",
+            switches={name: self.policy["switches"][name] for name in ("access-01", SW.name)},
+        )
+        found = bootstrap.execute(policy, self.devices, LIB, "access-01", None)
+        self.assertEqual([peer["name"] for peer in found["peers"]], [SW.name])
+        self.assertEqual(found["peers"][0]["observe"]["config"], "show running-config")
+        observed = self.raw(**{"access-01": BASE.replace(b"1/0/2", b"1/0/1"), SW.name: BASE})
         with self.assertRaisesRegex(ValueError, "earlier wave"):
-            bootstrap.execute(policy, self.devices, LIB, 1)
+            bootstrap.execute(policy, self.devices, LIB, "access-01", observed)
+        observed[SW.name]["config"] = AFTER.decode().replace("access-02", SW.name)
+        found = bootstrap.execute(policy, self.devices, LIB, "access-01", observed)
+        self.assertFalse(found["converged"])
+        with self.assertRaises(KeyError):
+            bootstrap.execute(
+                policy, self.devices, LIB, "access-01", {"access-01": observed["access-01"]}
+            )
+        with self.assertRaisesRegex(ValueError, "wave plan"):
+            bootstrap.execute(policy, self.devices, LIB, "leaf-01", None)
 
     @patch.dict(
         os.environ, NETDISCO_URL="https://netdisco.invalid", NETDISCO_API_KEY="fixture", clear=True
@@ -198,8 +259,7 @@ class Brownfield(unittest.TestCase):
     def test_observation_only_wireless_and_far_side(self):
         wireless = inventory(EX / "wireless.yml")
         for device in wireless:
-            with self.assertRaises(ValueError):
-                collectors.connect(device)
+            self.assertFalse(collectors.switch(device))
         devices = DEV + wireless
         now = datetime.now(UTC)
         sample = load(EX / "observations.yml")

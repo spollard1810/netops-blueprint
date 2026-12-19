@@ -1,34 +1,31 @@
 # Evidence belongs in the protected review repository, not self-attested here.
 review: pending-independent-acceptance
 jobs:
-  intent_fields: {access: write, scope: device-compliance-fields-and-filters, target: netbox, approval: plan-sha256}
+  intent_filters: {access: write, scope: device-compliance-saved-filters, target: netbox, approval: plan-sha256}
   intent_preview: {access: read, scope: one-device, output: partial-intent}
   intent_publish: {access: write, scope: one-device, target: netbox-intent, approval: plan-sha256}
   intent_audit: {access: read, scope: archive-only, output: three-way-findings}
   intent_fleet: {access: read, scope: archive-only, output: site-rollup}
   intent_adopt: {access: read, scope: archive-only, output: encrypted-proposal}
   intent_report: {access: write, scope: device-observation-only, target: netbox-compliance, approval: reviewed-publisher-scope}
-  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-config, approval: plan-sha256}
+  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-config, approval: plan-sha256, playbook: automation/write/interface-description.yml, extra_vars: {job: intent_change}}
   compliance: {access: read, scope: one-device, output: baseline-or-approved-or-drift}
   impact: {access: read, scope: one-site, output: dependency-impact-and-coverage}
   profile_preview: {access: read, scope: one-switch, output: location-delta-only}
   hardware_matrix: {access: read, scope: approved-inventory, output: evidence-gaps}
   register: {access: write, scope: one-ticket, target: planned-netbox-device, approval: plan-sha256}
-  identity: {access: write, scope: one-approved-switch, target: running-hostname, approval: plan-sha256}
+  identity: {access: write, scope: one-approved-switch, target: running-hostname, approval: plan-sha256, playbook: automation/write/hostname.yml}
   solarwinds_add: {access: write, scope: one-active-approved-device, target: orion-node-and-pollers, approval: plan-sha256}
   config_diff: {access: read, scope: two-device-revisions, output: change-counts-only}
-  port_fields: {access: write, scope: interface-fields, target: netbox, approval: plan-sha256}
-  port_sync: {access: write, scope: one-switch-reviewed-ports, target: netbox-interface-observations, approval: plan-sha256}
   site_image: {access: write, scope: one-site, target: netbox-image-attachment, approval: plan-sha256}
   solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only}
-  bootstrap: {access: write, scope: approved-site-wave, target: switch-mac-notifications, approval: plan-sha256}
+  bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, playbook: automation/write/mac-notification.yml}
   refresh: {access: read, scope: one-approved-switch, output: netdisco-queue-decision}
-  facts: {access: read, scope: one-device, output: normalized-facts}
+  facts: {access: read, scope: one-device-netdisco-or-controller-api, output: normalized-facts}
   mac: {access: read, scope: one-mac, output: location-history}
   cameras: {access: read, scope: registered-assets, output: exception-report}
   camera_http: {access: read, scope: one-approved-camera, output: http-reachability}
-  camera_fields: {access: write, scope: dcim-camera-field-definitions, approval: plan-sha256}
   diagnostics_views: {access: write, scope: netbox-shared-views, approval: plan-sha256}
   diagnostics_access: {access: write, scope: reviewed-site-reader-groups, approval: plan-sha256}
   camera_preflight: {access: read, scope: one-approved-recorder, output: camera-migration-summary}
@@ -36,8 +33,8 @@ jobs:
   nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison}
   nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory}
   topology: {access: read, scope: known-links, output: link-proposal}
-  backup: {access: archive, scope: one-device, output: encrypted-git-commit}
+  backup: {access: archive, scope: one-panos-or-ion-device, output: encrypted-git-commit}
   sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256}
   diode: {access: write, scope: one-device, target: netbox-and-diode, approval: plan-sha256}
   cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256}
-  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256}
+  description: {access: write, scope: one-interface, target: running-config, approval: plan-sha256, playbook: automation/write/interface-description.yml, extra_vars: {job: description}}

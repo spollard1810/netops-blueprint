@@ -46,7 +46,7 @@ def rehearse():
     previews = []
     seen = set()
     for d in devices:
-        if d.platform in seen or d.platform not in collectors.DRIVERS:
+        if d.platform in seen or d.platform not in collectors.SWITCH_PLATFORMS:
             continue
         seen.add(d.platform)
         request = {

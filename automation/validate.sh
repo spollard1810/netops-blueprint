@@ -15,10 +15,8 @@ for file in changes/CHG-*.yml; do
 done
 python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
 python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
-python -m tools.migration.bindings examples/awx/bindings.yml examples/awx/operations.yml
-ansible-playbook -i localhost, --syntax-check automation/credential-links.yml
-python -m lab.awx_links
 netops --inventory examples/inventory.yml validate examples/facts.json
+netops --inventory examples/inventory.yml oxidized-targets > /dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python -m netops_inventory.intake examples/swis.json --approved examples/inventory.yml > "$work/candidates.json"
@@ -31,7 +29,11 @@ netops --inventory examples/inventory.yml neighbors --sample examples/observatio
 netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
 diff -u examples/topology.mmd "$work/topology.mmd"
 ansible-playbook -i localhost, --syntax-check automation/run.yml
+ansible-galaxy collection install -r automation/collections.yml -p "$work/collections"
 ansible-playbook -i localhost, --syntax-check automation/reconcile.yml
+for playbook in netbox-objects awx-objects write/interface-description write/hostname write/mac-notification; do
+    ANSIBLE_COLLECTIONS_PATH="$work/collections" ansible-playbook -i localhost, --syntax-check "automation/$playbook.yml"
+done
 for file in install.sh netopsctl automation/controllers.sh automation/enable-sync.sh automation/package.sh automation/release-ops.sh; do bash -n "$file"; done
 sh -n automation/foundation.sh
 python -m netops_inventory.setup check-nvrs examples/cameras.yml --devices examples/inventory.yml
@@ -43,7 +45,6 @@ fi
 python -m netops_inventory.setup awx --registry examples/cameras.yml > "$work/credential-types.json"
 python lab/routers.py generate
 docker compose -f lab/generated/compose.json config -q
-LAB_DB_PASSWORD=offline-validation docker compose -f lab/queue.compose.yml --profile metrics config -q
 cd deploy/compose
 sh generate-env.sh
 docker compose --profile '*' config -q

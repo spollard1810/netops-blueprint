@@ -1,15 +1,19 @@
+import io
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
 import pyrage
+import yaml
 from jsonschema import ValidationError
 
-from netops import backup, change, collectors, config_diff, diode, netbox
+from netops import backup, change, cli, collectors, config_diff, diode, netbox
 from netops.catalog import components, definition
 from netops.snippets import render
 from netops_inventory import source
@@ -162,47 +166,176 @@ class WriteTests(unittest.TestCase):
         self.plan = change.plan(self.device, EX / "change.yml")
         self.approval = change.digest(self.plan)
 
+    def raw(self, value, port="Ethernet1", info=SWITCH["eos"][0]):
+        config = f"hostname leaf-01\ninterface {port}\n"
+        config += f" description {value}\n" if value is not None else ""
+        return {"info": info, "config": config + "!\ninterface Ethernet2\n description neighbour\n"}
+
     def test_reject_stale_approval(self):
         self.plan["change"]["after"] = "new value"
         with self.assertRaises(ValueError):
-            change.apply_change(self.device, self.plan, self.approval)
+            change.description(self.device, self.plan, self.raw("Lab uplink"), self.approval)
+        with self.assertRaises(ValueError):
+            change.description(self.device, self.plan, None, "0" * 64)
 
-    @patch("netops.collectors.connect")
-    @patch("netops.backup.save")
-    def test_preconditions_and_readback(self, save, connect):
-        session = connect.return_value.__enter__.return_value
-
-        def reads(*values):
-            session.send_command.side_effect = [SWITCH["eos"][0], "hostname leaf-01"] + [
-                "interface Ethernet1\n description " + v for v in values
-            ]
-
-        for values in [("wrong",), ("Lab uplink", "drift")]:
-            reads(*values)
-            with self.assertRaises(ValueError):
-                change.apply_change(self.device, self.plan, self.approval)
-            session.send_config_set.assert_not_called()
-        reads("Camera uplink")
+    def test_first_pass_names_only_the_reviewed_endpoint(self):
+        found = change.description(self.device, self.plan, None)
         self.assertEqual(
-            change.apply_change(self.device, self.plan, self.approval)["status"], "already converged"
+            found["target"],
+            {
+                "name": "leaf-01",
+                "address": self.device.address,
+                "platform": "eos",
+                "network_os": "arista.eos.eos",
+                "observe": {"info": "show version", "hardware": None, "config": "show running-config"},
+            },
         )
-        reads("Lab uplink", "Lab uplink", "Lab uplink")
+        with self.assertRaisesRegex(ValueError, "eligible"):
+            change.target(replace(self.device, role="firewall"))
+
+    def test_protected_and_unsupported_ports_are_refused(self):
+        ios = DEV[0]
+        for device, port in [(ios, ios.transit_ports[0]), (ios, "Gi1/0/2"), (DEV[3], "1")]:
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(port=port):
+                path = Path(tmp) / "change.yml"
+                path.write_text(
+                    yaml.safe_dump(dict(load(EX / "change.yml"), device=device.name, interface=port))
+                )
+                with self.assertRaisesRegex(ValueError, "unsupported platform or interface"):
+                    change.plan(device, path)
+
+    def test_vars_per_platform(self):
+        cases = {
+            "ios": (DEV[0], "GigabitEthernet1/0/2", "interface {}\n description {}\n"),
+            "nxos": (DEV[1], "Ethernet1/1", "interface {}\n  description {}\n"),
+            "aoscx": (DEV[2], "1/1/1", "interface {}\n    description {}\n"),
+            "eos": (DEV[4], "Ethernet1", "interface {}\n description {}\n"),
+        }
+        for platform, (device, port, block) in cases.items():
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(platform=platform):
+                path = Path(tmp) / "change.yml"
+                path.write_text(
+                    yaml.safe_dump(
+                        dict(
+                            load(EX / "change.yml"),
+                            device=device.name,
+                            interface=port,
+                            serial=RAW[device.name]["serial"],
+                        )
+                    )
+                )
+                document = change.plan(device, path)
+                info, hardware = SWITCH[platform]
+                raw = {
+                    "info": info,
+                    "hardware": hardware,
+                    "config": "hostname x\n" + block.format(port, "Lab uplink"),
+                }
+                found = change.description(device, document, raw)
+                self.assertEqual(
+                    found["write"],
+                    {
+                        "asset": device.name,
+                        "ticket": "CHG-1042",
+                        "platform": platform,
+                        "interface": port,
+                        "before": "Lab uplink",
+                        "description": "Camera uplink",
+                        "parents": [f"interface {port}"],
+                        "lines": ["description Camera uplink"],
+                    },
+                )
+                self.assertEqual(change.target(device)["network_os"], change.NETWORK_OS[platform])
+
+    @patch("netops.backup.save", return_value="a" * 40)
+    def test_preconditions_archive_and_readback(self, save):
+        def gate(raw, approval=None, **kwargs):
+            return change.description(self.device, self.plan, raw, approval, **kwargs)
+
+        plain = gate(self.raw("Lab uplink"))
+        self.assertEqual(plain["sha256"], self.approval)
+        self.assertFalse(plain["converged"])
+        self.assertIsNone(plain["backup"])
+        save.assert_not_called()
+        for raw in [
+            self.raw("wrong"),
+            self.raw("Lab uplink", port="Ethernet10"),
+            self.raw("Lab uplink", info=SWITCH["eos"][0].replace("LAB1004", "LAB9999")),
+            {
+                "info": SWITCH["eos"][0],
+                "config": "hostname leaf-01\ninterface Ethernet1\n description a\n description b\n",
+            },
+            {"info": SWITCH["eos"][0], "config": "no hostname here"},
+        ]:
+            with self.assertRaises(ValueError):
+                gate(raw, self.approval)
+        save.assert_not_called()
+
+        done = gate(self.raw("Camera uplink"), self.approval)
+        self.assertTrue(done["converged"])
+        save.assert_not_called()
+
+        raw = self.raw("Lab uplink")
+        applied = gate(raw, self.approval)
+        self.assertEqual(applied["backup"], "a" * 40)
+        self.assertEqual(save.call_args.args[1], raw["config"].encode())
+        self.assertEqual(applied["config_sha256"], sha256(raw["config"].encode()).hexdigest())
+
+        save.reset_mock()
+        with self.assertRaisesRegex(ValueError, "moved"):
+            gate(
+                raw,
+                self.approval,
+                recheck=lambda facts, config: (_ for _ in ()).throw(ValueError("moved")),
+            )
+        save.assert_not_called()
+        save.side_effect = RuntimeError("archive offline")
         with self.assertRaises(RuntimeError):
-            change.apply_change(self.device, self.plan, self.approval)
-        reads("Lab uplink", "Lab uplink", "Camera uplink")
+            gate(raw, self.approval)
+
         self.assertEqual(
-            change.apply_change(self.device, self.plan, self.approval)["status"],
+            gate(self.raw("Camera uplink"), self.approval, verify=True)["status"],
             "verified running config",
         )
-        self.assertEqual(
-            session.send_config_set.call_args.args[0],
-            ["interface Ethernet1", "description Camera uplink"],
-        )
-        save.side_effect = RuntimeError("archive offline")
-        reads("Lab uplink")
-        with self.assertRaises(RuntimeError):
-            change.apply_change(self.device, self.plan, self.approval)
-        self.assertEqual(session.send_config_set.call_count, 2)
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            gate(self.raw("Lab uplink"), self.approval, verify=True)
+        with self.assertRaises(ValueError):
+            gate(self.raw("Camera uplink"), "0" * 64, verify=True)
+
+    def test_description_removal_sends_no_description(self):
+        document = {"target": self.plan["target"], "change": dict(self.plan["change"], after="")}
+        found = change.description(self.device, document, self.raw("Lab uplink"))
+        self.assertEqual(found["write"]["lines"], ["no description"])
+
+    def test_cli_refuses_unreviewed_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            observed = Path(tmp) / "observed.json"
+            observed.write_text(json.dumps({"leaf-01": self.raw("Lab uplink")}))
+            base = [
+                "--inventory",
+                str(EX / "inventory.yml"),
+                "change",
+                "leaf-01",
+                str(EX / "change.yml"),
+            ]
+
+            def run(*extra):
+                out = io.StringIO()
+                with patch("sys.stdout", out):
+                    cli.run(cli.parser().parse_args(base + list(extra)))
+                return json.loads(out.getvalue())
+
+            self.assertEqual(run()["sha256"], self.approval)
+            self.assertEqual(run("--emit-vars")["target"]["name"], "leaf-01")
+            with patch("netops.backup.save", return_value="b" * 40) as save:
+                with self.assertRaises(ValueError):
+                    run("--emit-vars", "--observed", str(observed), "--approve", "0" * 64)
+                save.assert_not_called()
+                ok = run("--emit-vars", "--observed", str(observed), "--approve", self.approval)
+                self.assertEqual(ok["backup"], "b" * 40)
+                self.assertEqual(ok["write"]["lines"], ["description Camera uplink"])
+            with self.assertRaisesRegex(ValueError, "automation/write"):
+                run("--approve", self.approval)
 
     def test_encrypted_git_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -20,7 +20,7 @@ if find "$root" \( -type l -o -name '*.key' -o -name '*.pem' -o -name '*.env' -o
 chmod +x "$root"/{install.sh,netopsctl}
 for item in argo operator awx; do cp "$CACHE/$item.yaml" "$root/manifests/"; done
 cp "$CACHE/ee.tar.zst" "$root/manifests/"
-grep -hE 'image: [^ ]+@sha256:' deploy/compose/compose.yaml deploy/appliance/identity.yaml | awk '{print $2}' | grep -v keycloak | sort -u > "$root/manifests/compose.list"
+grep -hE 'image: [^ ]+@sha256:' deploy/compose/services/*.yaml deploy/appliance/identity.yaml | awk '{print $2}' | grep -v keycloak | sort -u > "$root/manifests/compose.list"
 (cd "$CACHE"; sha256sum -c "$root/deploy/appliance/k3s.sha256")
 cp "$CACHE"/sbom/*.cdx.json "$root/sbom/"
 [[ $(find "$root/sbom" -name '*.cdx.json' | wc -l) -ge 19 ]]

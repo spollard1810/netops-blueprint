@@ -1,0 +1,12 @@
+---
+# Optional native NetBox objects. Each list item is the `data:` argument of the named module.
+# The core.datasource "Network inventory · review only", the feed-publisher user, its permission and token stay in
+# tools/provision_apps.py (one writer; the permission is scoped to that source and the token is a credential value).
+
+# netbox.netbox.netbox_config_template. Reviewed intent templates are content-addressed per device by
+# `netops intent-publish` and are not defined here.
+config_templates: []
+
+# netbox.netbox.netbox_export_template, e.g.
+# - {name: Device inventory CSV, object_types: [dcim.device], template_code: "...", mime_type: text/csv}
+export_templates: []

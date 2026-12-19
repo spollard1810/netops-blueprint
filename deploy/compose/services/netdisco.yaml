@@ -1,0 +1,47 @@
+# Netdisco is the collection authority. nd-grants gives the read-only `tracker` role exactly the
+# columns netops reads: edit the GRANT here when a reader needs another column, nowhere else.
+x-nd: &nd
+  NETDISCO_DB_NAME: netdisco
+  NETDISCO_DB_HOST: postgres
+  NETDISCO_DB_PORT: '5432'
+  NETDISCO_DB_USER: netdisco
+  NETDISCO_DB_PASS: ${ND_DB:?}
+  NETDISCO_CURRENT_PG_VERSION: '18'
+  DEPLOY_ADMIN_USER: 'NO'
+services:
+  nd-init:
+    extends: {file: services/base.yaml, service: runtime}
+    restart: 'no'
+    image: netdisco/netdisco:2.122000-backend@sha256:1e1b36bd0be80e81a6d292a311305390e69d85b6e97f6f865ef2875ce98dd1fb
+    profiles: [netdisco]
+    depends_on: {postgres: {condition: service_healthy}}
+    entrypoint: ''
+    user: postgres
+    command: [/home/netdisco/bin/netdisco-env, /home/netdisco/bin/netdisco-updatedb.sh]
+    environment: *nd
+  nd-grants:
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    restart: 'no'
+    profiles: [netdisco]
+    depends_on: {nd-init: {condition: service_completed_successfully}}
+    environment: {PGPASSWORD: '${ND_DB:?}'}
+    command: [psql, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -c, 'GRANT SELECT (mac,switch,port,vlan,active,time_last) ON node TO tracker; GRANT SELECT (ip,port,remote_ip,remote_port) ON device_port TO tracker; GRANT SELECT (ip,mac,active,time_last) ON node_ip TO tracker; GRANT SELECT (ip,port,status) ON device_port_power TO tracker; GRANT SELECT (ip,model,serial,os_ver,last_discover,last_macsuck,last_arpnip) ON device TO tracker;']
+  nd-web:
+    extends: {file: services/base.yaml, service: runtime}
+    image: netdisco/netdisco:2.122000-web@sha256:c33ae4e4af4d8c48db18c79adb54b3da3c5b328b3f9d23132290060498b5d8c5
+    command: [foreground, --workers=2]
+    mem_limit: 640m
+    profiles: [netdisco]
+    depends_on: {nd-grants: {condition: service_completed_successfully}}
+    environment: *nd
+    volumes: [./netdisco:/home/netdisco/environments:ro]
+    ports: ['127.0.0.1:5000:5000']
+  nd-backend:
+    extends: {file: services/base.yaml, service: runtime}
+    image: netdisco/netdisco:2.122000-backend@sha256:1e1b36bd0be80e81a6d292a311305390e69d85b6e97f6f865ef2875ce98dd1fb
+    profiles: [netdisco]
+    depends_on: {nd-grants: {condition: service_completed_successfully}}
+    environment: *nd
+    volumes: [./netdisco:/home/netdisco/environments:ro]
+    mem_limit: 1024m
+    init: true

@@ -3,7 +3,7 @@ import re
 from datetime import UTC, datetime
 from itertools import batched
 
-from .model import load
+from .model import Facts, load
 
 
 def mac(value):
@@ -28,6 +28,46 @@ def query(sql, params):
         options="-c default_transaction_read_only=on -c statement_timeout=4000",
     ) as conn:
         return conn.execute(sql, params).fetchall()
+
+
+def device_facts(device, now=None):
+    """Model, serial, OS version and port names as discovered by Netdisco for one exact address.
+
+    Stale means `device.last_discover` is older than NETDISCO_FACTS_MAX_AGE seconds (default
+    172800, two daily discovery cycles). Missing, stale or incomplete discovery raises; it never
+    yields empty or partial facts.
+    """
+    rows = query(
+        """SELECT d.model, d.serial, d.os_ver, d.last_discover AT TIME ZONE %s AS discovered,
+                  ARRAY(SELECT p.port FROM device_port p WHERE p.ip=d.ip ORDER BY p.port) AS ports
+           FROM device d WHERE d.ip=%s::inet""",
+        (os.getenv("NETDISCO_TIMEZONE", "UTC"), device.address),
+    )
+    return facts_from_row(
+        rows, now or datetime.now(UTC), int(os.getenv("NETDISCO_FACTS_MAX_AGE", "172800"))
+    )
+
+
+def facts_from_row(rows, now, max_age):
+    if len(rows) != 1:
+        raise ValueError("Netdisco has not discovered this address")
+    row = rows[0]
+    seen = row["discovered"]
+    if isinstance(seen, str):
+        seen = datetime.fromisoformat(seen)
+    if seen is None:
+        raise ValueError("Netdisco has no completed discovery for this device")
+    if seen.utcoffset() is None:
+        raise ValueError("Netdisco observation needs an explicit time zone")
+    if not 0 <= (now - seen).total_seconds() <= max_age:
+        raise ValueError("Netdisco discovery is stale")
+    if not all(isinstance(row[k], str) and row[k].strip() for k in ("model", "serial", "os_ver")):
+        raise ValueError("Netdisco discovery is incomplete")
+    if not row["ports"]:
+        raise ValueError("Netdisco has no ports for this device")
+    return Facts(
+        row["model"].strip(), row["serial"].strip(), row["os_ver"].strip(), tuple(row["ports"])
+    )
 
 
 def resolve_addresses(addresses, sample=None):

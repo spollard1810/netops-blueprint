@@ -1,0 +1,41 @@
+# Oxidized fetches switch configurations read-only and hands each result to `netops archive-store`,
+# the single writer of the encrypted archive. Targets come only from the Git-reviewed inventory file.
+# Plaintext lives on tmpfs only; credentials come from Docker secret files, the public age
+# recipients (AGE_RECIPIENTS) and the archive remote (BACKUP_REMOTE) from the environment.
+#   Secret files (one value each, default directory ./oxidized/secrets, git-ignored):
+#     device-user, device-password   read-only device login
+#     git-key                        repository-scoped deploy key for BACKUP_REMOTE
+#     known-hosts                    host keys of the switches and of the Git server
+services:
+  oxidized:
+    extends: {file: services/base.yaml, service: runtime}
+    profiles: [oxidized]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/oxidized/Dockerfile
+    image: netops/oxidized:1.0.0
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    security_opt: ['no-new-privileges:true']
+    tmpfs:
+      - /run/oxidized:mode=0755,size=8m
+      - /var/lib/oxidized:mode=0755,size=128m
+      - /tmp:mode=1777,size=64m
+    environment:
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      AGE_RECIPIENTS: ${AGE_RECIPIENTS:-}
+    secrets: [oxidized_device_user, oxidized_device_password, oxidized_git_key, oxidized_known_hosts]
+    volumes:
+      - {type: bind, source: '${NETOPS_INVENTORY:-../../inventory/devices.yml}', target: /run/inventory/devices.yml, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ../../catalog, target: /run/catalog, read_only: true, bind: {create_host_path: false}}
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /run/oxidized/home/pid']
+      interval: 30s
+      start_period: 30s
+      retries: 3
+secrets:
+  oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}
+  oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}
+  oxidized_git_key: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/git-key'}
+  oxidized_known_hosts: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/known-hosts'}

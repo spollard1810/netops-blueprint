@@ -44,7 +44,12 @@ if [[ ! -e state/packages ]]; then
 fi
 if [[ -d offline ]]; then
   # docker load preserves tags, not repository digests. Use verified local content IDs only.
-  sed -E 's|image: [^ ]+@sha256:([0-9a-f]{64})|image: netops.local/locked:\1|g' deploy/compose/compose.yaml > deploy/compose/offline.yaml
+  rm -rf deploy/compose/offline.d
+  mkdir deploy/compose/offline.d
+  for file in deploy/compose/services/*.yaml; do
+    sed -E 's|image: [^ ]+@sha256:([0-9a-f]{64})|image: netops.local/locked:\1|g' "$file" > "deploy/compose/offline.d/${file##*/}"
+  done
+  sed 's|path: services/|path: offline.d/|' deploy/compose/compose.yaml > deploy/compose/offline.yaml
 fi
 install -m 755 netopsctl /usr/local/bin/netopsctl
 install -d -m 0750 state/published

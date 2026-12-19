@@ -1,0 +1,10 @@
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!automation/collections.yml
+!packages/inventory/pyproject.toml
+!packages/inventory/netops_inventory
+!apps/automation/pyproject.toml
+!apps/automation/netops
+**/__pycache__

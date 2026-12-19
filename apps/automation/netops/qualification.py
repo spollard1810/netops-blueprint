@@ -10,7 +10,7 @@ from . import bootstrap, catalog, change, collectors
 
 def _checks(platform):
     checks = ["facts", "archive"]
-    if platform in collectors.DRIVERS:
+    if platform in collectors.SWITCH_PLATFORMS:
         checks.extend(["identity", "restore"])
     if platform in change.PORTS:
         checks.append("description")

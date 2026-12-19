@@ -1,0 +1,8 @@
+---
+# Approval tags used as scope constraints by netops jobs and NetBox permissions (netbox.netbox.netbox_tag).
+# A tag is an approval of scope, never an authorization to write by itself.
+
+netbox_tags:
+  - {name: netdisco-approved, slug: netdisco-approved}
+  - {name: mac-notify-approved, slug: mac-notify-approved}
+  - {name: solarwinds-approved, slug: solarwinds-approved}

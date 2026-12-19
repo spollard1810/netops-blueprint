@@ -1,0 +1,32 @@
+---
+# Shared by every writer playbook. Asks netops (no device access, no device credential) for the single
+# reviewed management endpoint and adds it, plus any peers that gate it, to the in-memory inventory.
+- name: Name the reviewed target endpoint
+  ansible.builtin.command:
+    chdir: "{{ write_root }}"
+    argv: "{{ write_argv + ['--emit-vars'] + write_approve }}"
+  check_mode: false
+  changed_when: false
+  register: write_first
+
+- name: Require that the reviewed endpoint is the requested asset
+  ansible.builtin.assert:
+    that: (write_first.stdout | from_json).target.name == asset
+
+- name: Add the target and its gating peers; the machine credential is supplied by AWX
+  ansible.builtin.add_host:
+    name: "{{ item.name }}"
+    groups: "{{ ['write_scope'] + (['write_target'] if item.name == asset else []) }}"
+    ansible_host: "{{ item.address }}"
+    ansible_network_os: "{{ item.network_os }}"
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_become: false
+    ansible_command_timeout: 90
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ lookup('ansible.builtin.env', 'KNOWN_HOSTS') | default('~/.ssh/known_hosts', true) }}"
+    write_observe: "{{ item.observe }}"
+    write_root: "{{ write_root }}"
+    write_argv: "{{ write_argv }}"
+    write_approve: "{{ write_approve }}"
+  loop: "{{ [(write_first.stdout | from_json).target] + ((write_first.stdout | from_json).peers | default([])) }}"
+  loop_control:
+    label: "{{ item.name }}"

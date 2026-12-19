@@ -85,7 +85,7 @@ def propose(device, spec, request, report, raw, impact, firmware, now):
     }
 
 
-def run(api, devices, device, spec, request, approval, library):
+def run(api, devices, device, spec, request, approval, library, raw=None, verify=False):
     now = datetime.now(UTC)
     row = intent_netbox.verify(api, spec)
     if row["status"]["value"] != "active" or "intent-change-approved" not in {
@@ -115,12 +115,12 @@ def run(api, devices, device, spec, request, approval, library):
     snapshots = assessment.evidence(device, spec, rev)
     report = assessment.compare(spec, rev, snapshots, now)
     document = propose(device, spec, request, report, snapshots[rev][1], impact, firmware, now)
+    one = None if raw is None else raw[device.name]
     if approval is None:
-        return {
-            "plan": document,
-            "sha256": change.digest(document),
-            "inverse": document["change"]["before"],
-        }
+        if verify:
+            raise ValueError("verification needs the approved plan")
+        found = change.description(device, document, one)
+        return found if one is None else found | {"inverse": document["change"]["before"]}
     if spec["pin"]["stage"] != "managed":
         raise ValueError("plan only")
     change.authorize(document, approval)
@@ -135,12 +135,12 @@ def run(api, devices, device, spec, request, approval, library):
     ):
         raise ValueError("deployment disabled")
 
-    def recheck(facts, raw):
+    def recheck(facts, config):
         from .catalog import definition
 
         definition(library, device, facts)
         if (facts.serial, facts.version) != (spec["pin"]["serial"], spec["pin"]["firmware"]) or sha256(
-            raw
+            config
         ).hexdigest() != document["config_sha256"]:
             raise ValueError("changed since review")
         if intent_netbox.verify(api, spec)["last_updated"] != row["last_updated"] or datetime.now(
@@ -152,4 +152,4 @@ def run(api, devices, device, spec, request, approval, library):
         ):
             raise ValueError("admission or window changed")
 
-    return change.apply_change(device, document, approval, recheck=recheck)
+    return change.description(device, document, one, approval, verify=verify, recheck=recheck)

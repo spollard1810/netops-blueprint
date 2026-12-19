@@ -85,7 +85,7 @@ def _filters(cfg):
     cameras = {"role": cfg["camera"]}
     yield "cameras", "Cameras", cameras
     yield "recorders", "Recorders", {"role": cfg["recorder"]}
-    for state, (title, _) in camera_sync.STATES.items():
+    for state, title in camera_sync.STATES.items():
         yield state, f"Cameras · {title}", {**cameras, "cf_cam_state": state}
     yield "unclassified", "Cameras · Unclassified", {**cameras, "cf_cam_state__empty": "true"}
     yield "exceptions", "Cameras · Needs attention", {**cameras, "cf_cam_state__n": "seen"}
@@ -370,8 +370,8 @@ def plan(api, cfg, section):
         raise ValueError("unknown diagnostics section")
     actions = document["actions"]
     if section == "views":
-        if camera_sync.schema(api):
-            raise ValueError("apply the camera-fields plan first")
+        if camera_sync.missing_fields(api):
+            raise ValueError("apply gitops/netbox first (automation/netbox-objects.yml)")
         for key, color in [("camera", "00bcd4"), ("recorder", "3f51b5")]:
             role = api.one("dcim/device-roles", slug=cfg[key])
             if not role:

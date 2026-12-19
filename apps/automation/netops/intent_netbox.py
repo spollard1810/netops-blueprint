@@ -1,20 +1,10 @@
-"""Native NetBox 4.7 objects. No platform-wide assignments or replacement of foreign data."""
+"""Native NetBox 4.7 intent. Fields, links and tags are data in gitops/netbox; this module plans filters, templates and values."""
 
-import os
 from datetime import datetime
 from ipaddress import ip_interface
-from urllib.parse import urlsplit
 
 from . import change
 
-FIELDS = {
-    "ni_state": "Configuration assessment",
-    "ni_observed": "Collected (UTC)",
-    "ni_revision": "Resolved intent SHA256",
-    "ni_archive": "Running archive revision",
-    "ni_findings": "Resource findings",
-    "ni_valid_until": "Reassess by (UTC)",
-}
 STATES = (
     "baseline_review",
     "conflict",
@@ -30,42 +20,13 @@ STATES = (
     "unmanaged",
     "review",
 )
-GROUP = "Configuration compliance"
 
 
-def definitions(api):
+def filters(api):
+    """Plan the shared saved filters for ni_state; the field itself comes from gitops/netbox."""
+    if not api.one("extras/custom-fields", name="ni_state"):
+        raise ValueError("apply gitops/netbox first (automation/netbox-objects.yml)")
     actions = []
-    for key, label in FIELDS.items():
-        kind = (
-            "longtext"
-            if key == "ni_findings"
-            else "datetime"
-            if key in ("ni_observed", "ni_valid_until")
-            else "text"
-        )
-        obj = api.one("extras/custom-fields", name=key)
-        if obj:
-            if (
-                obj["type"]["value"] != kind
-                or obj["object_types"] != ["dcim.device"]
-                or obj["group_name"] != GROUP
-                or obj["status"]["value"] != "active"
-                or (key == "ni_state" and obj["filter_logic"]["value"] != "exact")
-            ):
-                raise ValueError("conflicting NetBox compliance field")
-            continue
-        body = {
-            "name": key,
-            "label": label,
-            "type": kind,
-            "group_name": GROUP,
-            "object_types": ["dcim.device"],
-            "ui_visible": "if-set",
-            "is_cloneable": False,
-        }
-        if key == "ni_state":
-            body["filter_logic"] = "exact"
-        actions.append({"method": "POST", "path": "extras/custom-fields", "body": body})
     for state in STATES:
         name = "Configuration · " + state.replace("_", " ").title()
         slug = "netops-intent-" + state.replace("_", "-")
@@ -82,62 +43,6 @@ def definitions(api):
             actions.append({"method": "POST", "path": "extras/saved-filters", "body": body})
         elif any(obj[k] != v for k, v in body.items()):
             raise ValueError("conflicting compliance filter")
-    links = [
-        (
-            "Site compliance",
-            "dcim.site",
-            "{% if perms.dcim.view_device %}Configuration compliance{% endif %}",
-            "/dcim/devices/?site_id={{ object.pk }}&cf_ni_state__empty=false&include_columns=name,site,cf_ni_state,cf_ni_observed,cf_ni_findings,cf_ni_valid_until",
-        ),
-        (
-            "Intended sections",
-            "dcim.device",
-            "{% if object.local_context_data and object.local_context_data.get('netops_managed') and perms.dcim.render_config_device %}Preview intent{% endif %}",
-            "/dcim/devices/{{ object.pk }}/render-config/",
-        ),
-    ]
-    for env, title, suffix in [
-        ("GIT_REVIEW_URL", "Review policy", ""),
-        ("CONTROLLER_HOST", "AWX history", "/#/jobs"),
-    ]:
-        url = os.getenv(env)
-        if url:
-            parsed = urlsplit(url)
-            if (
-                parsed.scheme != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.query
-                or parsed.fragment
-                or any(
-                    c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/_"
-                    for c in url
-                )
-            ):
-                raise ValueError("review URLs must be HTTPS without embedded credentials")
-            links.append(
-                (
-                    title,
-                    "dcim.device",
-                    "{% if object.cf.ni_state %}" + title + "{% endif %}",
-                    url.rstrip("/") + suffix,
-                )
-            )
-    for name, model, text, url in links:
-        body = {
-            "name": name,
-            "object_types": [model],
-            "link_text": text,
-            "link_url": url,
-            "enabled": True,
-            "group_name": GROUP,
-            "button_class": "default",
-        }
-        obj = api.one("extras/custom-links", name=name)
-        if not obj:
-            actions.append({"method": "POST", "path": "extras/custom-links", "body": body})
-        elif any(obj[k] != v for k, v in body.items() if k != "button_class"):
-            raise ValueError("conflicting compliance link")
     return {"url": api.url, "actions": actions}
 
 

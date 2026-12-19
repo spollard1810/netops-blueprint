@@ -1,0 +1,24 @@
+---
+# Hand the captured state to the Python review gate. netops validates identity, firmware, current
+# state, ticket and approval, archives the old configuration when approved, and prints the exact
+# device intent as JSON (write_result.write). gate_flags: [--verify] re-checks after the change.
+- name: Let netops review the captured state
+  ansible.builtin.command:
+    chdir: "{{ write_root }}"
+    argv: "{{ write_argv + ['--emit-vars', '--observed', '-'] + (gate_flags | default([])) + write_approve }}"
+    stdin: "{{ write_observation | to_json }}"
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+  register: write_review
+
+- name: Stop unless every gate passed
+  ansible.builtin.assert:
+    that: write_review.rc == 0
+    fail_msg: "netops refused the change (rc={{ write_review.rc }}): {{ write_review.stderr }}"
+
+- name: Keep the reviewed result
+  ansible.builtin.set_fact:
+    write_result: "{{ write_review.stdout | from_json }}"

@@ -35,5 +35,6 @@ dist/
 /offline/
 /manifests/
 /deploy/compose/offline.yaml
+/deploy/compose/offline.d/
 /deploy/appliance/identity-offline.yaml
 build/

@@ -5,11 +5,10 @@ from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-import psycopg
 from django.conf import settings
 
 from lab.swis import simulator
-from netops import change, portmap, provision, site_map, solarwinds
+from netops import provision, site_map, solarwinds
 from netops_inventory import source, swis
 
 
@@ -46,57 +45,11 @@ def exercise(root, devices, api):
         "Planned admission, monitoring gate, HTTPS SWIS enrollment and reverse NodeID reconciliation passed"
     )
 
-    fields = portmap.schema(api)
-    assert portmap.publish(api, fields, change.digest(fields)) == 2
-    device = devices[4]
-    switch = api.one("dcim/devices", name=device.name)
-    tag = api.one("extras/tags", slug="netdisco-approved")
-    api.api("PATCH", f"dcim/devices/{switch['id']}", json={"tags": [tag["id"]]})
-    policy = portmap.scope(root / "examples/ports/lab.yml", devices)["switches"][device.name]
-    key = "02:00:00:00:00:01"
-
-    def sync():
-        changes = portmap.plan(api, device, policy)
-        return portmap.publish(api, changes, change.digest(changes))
-
-    with psycopg.connect(
-        host="postgres",
-        dbname="netdisco",
-        user="netdisco",
-        password=os.environ["LAB_ND_PASSWORD"],
-        autocommit=True,
-    ) as db:
-        db.execute(
-            "INSERT INTO device(ip,serial,last_macsuck) VALUES ('192.0.2.5','LAB1004',now() AT TIME ZONE 'UTC') "
-            "ON CONFLICT (ip) DO UPDATE SET last_macsuck=excluded.last_macsuck WHERE device.serial='LAB1004'"
-        )
-        for port in policy["ports"]:
-            db.execute(
-                "INSERT INTO device_port(ip,port) VALUES ('192.0.2.5',%s) ON CONFLICT DO NOTHING",
-                (port,),
-            )
-        db.execute("DELETE FROM node WHERE switch='192.0.2.5' AND mac=%s", (key,))
-        db.execute(
-            "INSERT INTO node(mac,switch,port,vlan,active,time_last) VALUES (%s,'192.0.2.5','Ethernet1','20',true,now() AT TIME ZONE 'UTC')",
-            (key,),
-        )
-        assert sync() == 1 and sync() == 0
-        old = api.one("dcim/interfaces", cf_nd_macs=key)
-        assert old["name"] == "Ethernet1" and key in old["custom_fields"]["nd_macs"]
-        api.api("PATCH", f"dcim/interfaces/{old['id']}", json={"description": "Owned by operations"})
-        db.execute("UPDATE node SET port='Ethernet4' WHERE mac=%s", (key,))
-        assert sync() == 2 and sync() == 0
-        assert api.one("dcim/interfaces", cf_nd_macs=key)["name"] == "Ethernet4"
-        after = api.api("GET", f"dcim/interfaces/{old['id']}")
-        assert not after["custom_fields"]["nd_macs"] and after["description"] == "Owned by operations"
-    print(
-        "Real Netdisco schema → NetBox MAC filter, movement, metadata preservation and repeat sync passed"
-    )
     assert settings.MEDIA_ROOT == "/opt/netbox/netbox/media"
-    check_views(root, api, devices, key, old)
+    check_views(root, api, devices)
 
 
-def check_views(root, api, devices, key, old):
+def check_views(root, api, devices):
     attachment = None
     for folder in ("initial", "updated"):
         path = root / folder / "lab"
@@ -114,11 +67,6 @@ def check_views(root, api, devices, key, old):
 
     browser = Client(HTTP_HOST="localhost")
     browser.force_login(get_user_model().objects.get(username="acceptance-only"))
-    detail = browser.get(f"/dcim/interfaces/{old['id']}/")
-    assert detail.status_code == 200 and b"Owned by operations" in detail.content
-    current = api.one("dcim/interfaces", cf_nd_macs=key)
-    detail = browser.get(f"/dcim/interfaces/{current['id']}/")
-    assert detail.status_code == 200 and key.encode() in detail.content
     site = api.one("dcim/sites", slug="lab")
     page = browser.get(f"/dcim/sites/{site['id']}/")
     assert page.status_code == 200
@@ -137,5 +85,5 @@ def check_views(root, api, devices, key, old):
     assert response.status_code == 200
     assert b"".join(response.streaming_content) == (path / "observed.png").read_bytes()
     assert Client(HTTP_HOST="localhost").get(media).status_code in (302, 403, 404)
-    print("Native NetBox site image and interface MAC views rendered for a lab administrator")
+    print("Native NetBox site image view rendered for a lab administrator")
     print("Site PNG attachment creation, in-place diagram replacement and idempotency passed")

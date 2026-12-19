@@ -16,7 +16,7 @@ from . import assessment, backup, change, intent, intent_change, intent_netbox, 
 
 
 def register(job):
-    job("intent-fields", write=True)
+    job("intent-filters", write=True)
     for name in ("preview", "publish", "audit", "report", "adopt", "change", "fleet"):
         command = job("intent-" + name, target=name != "fleet", write=name in ("publish", "change"))
         command.add_argument("policy", type=Path)
@@ -26,6 +26,7 @@ def register(job):
             command.add_argument("--cache", type=Path)
         if name == "change":
             command.add_argument("ticket", type=Path)
+            change.writer_arguments(command)
         if name == "fleet":
             command.add_argument("revisions", type=Path)
             command.add_argument("--site")
@@ -112,16 +113,16 @@ def fleet(devices, args):
 
 
 def run(devices, device, args):
-    if (args.cmd != "intent-change" or not args.approve) and any(
-        os.getenv(key)
-        for key in ("DEVICE_PASSWORD", "DEVICE_USER", "PANOS_API_KEY", "ION_TOKEN", "INTENT_CANARY")
-    ):
+    # Device logins belong to the playbook's machine credential and never reach netops.
+    if any(
+        os.getenv(key) for key in ("DEVICE_PASSWORD", "DEVICE_USER", "PANOS_API_KEY", "ION_TOKEN")
+    ) or (os.getenv("INTENT_CANARY") and (args.cmd != "intent-change" or not args.approve)):
         raise ValueError("detach device credentials")
     if args.cmd == "intent-fleet":
         return fleet(devices, args)
-    if args.cmd == "intent-fields":
+    if args.cmd == "intent-filters":
         api = netbox.NetBox()
-        doc = intent_netbox.definitions(api)
+        doc = intent_netbox.filters(api)
     else:
         spec = intent.resolve(device, args.policy)
         if args.cmd == "intent-preview":
@@ -145,7 +146,10 @@ def run(devices, device, args):
             request = load(args.ticket)
             if args.ticket.stem != request["ticket"]:
                 raise ValueError("ticket mismatch")
-            return intent_change.run(api, devices, device, spec, request, args.approve, args.library)
+            raw = change.observations(args)
+            return intent_change.run(
+                api, devices, device, spec, request, args.approve, args.library, raw, args.verify
+            )
         if args.cmd != "intent-publish":
             raise ValueError("unrecognized intent job")
         doc = intent_netbox.plan(api, spec)

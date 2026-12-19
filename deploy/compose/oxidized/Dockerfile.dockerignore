@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!packages/inventory/pyproject.toml
+!packages/inventory/netops_inventory
+!apps/automation/pyproject.toml
+!apps/automation/netops
+!deploy/compose/oxidized/config.yaml
+!deploy/compose/oxidized/entrypoint.sh
+!deploy/compose/oxidized/archive-hook.sh
+**/__pycache__

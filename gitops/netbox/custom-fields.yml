@@ -1,0 +1,50 @@
+---
+# NetBox custom fields and choice sets. Each list item is passed unchanged as the `data:` argument of
+# netbox.netbox.netbox_custom_field / netbox_custom_field_choice_set (NetBox 4.x `object_types`).
+# Edit a definition here, run automation/netbox-objects.yml in check mode and review the diff (see gitops/README.md).
+# Not settable through the collection (set once in the NetBox UI if wanted): `ui_visible` (NetBox default
+# `always`; the former Python used `if-set`), `is_cloneable` and choice-set `choice_colors`.
+# Field names are read and written by netops code (intent_netbox.publish, camera_sync, tools.poller,
+# automation/reconcile.py): rename only together with that code; tests/test_gitops.py checks the names.
+
+custom_field_choice_sets:
+  - name: Network diagnostics - observation
+    description: Camera network observation state published by camera-sync
+    extra_choices:
+      - [seen, Seen]
+      - [stale, Stale]
+      - [unmapped, Unmapped]
+      - [review, Review]
+
+custom_fields:
+  # Configuration compliance (netops intent-publish / intent-report)
+  - {name: ni_state, label: Configuration assessment, type: text, filter_logic: exact, object_types: [dcim.device], group_name: Configuration compliance}
+  - {name: ni_observed, label: Collected (UTC), type: datetime, object_types: [dcim.device], group_name: Configuration compliance}
+  - {name: ni_revision, label: Resolved intent SHA256, type: text, object_types: [dcim.device], group_name: Configuration compliance}
+  - {name: ni_archive, label: Running archive revision, type: text, object_types: [dcim.device], group_name: Configuration compliance}
+  - {name: ni_findings, label: Resource findings, type: longtext, object_types: [dcim.device], group_name: Configuration compliance}
+  - {name: ni_valid_until, label: Reassess by (UTC), type: datetime, object_types: [dcim.device], group_name: Configuration compliance}
+
+  # SolarWinds identity binding (automation/reconcile.py, tools/poller.py)
+  - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
+  - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
+  - {name: orion_model, label: orion_model, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
+
+  # Camera network diagnostics (netops camera-sync, diagnostics views)
+  - {name: cam_recorder, label: Recorder, type: object, related_object_type: dcim.device, filter_logic: exact, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_external_id, label: Recorder camera ID, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_display, label: Camera name, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_serial, label: Reported serial, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_ip, label: Reported IP, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_mac, label: Observed MAC, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_match, label: MAC source, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  # exact: sw-1 must not match sw-10
+  - {name: cam_switch, label: Last switch, type: text, filter_logic: exact, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_port, label: Last port, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_vlan, label: Last VLAN, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_seen, label: Last seen (published UTC), type: datetime, filter_logic: exact, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_power, label: Port PoE, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_discovery, label: Switch discovery (published UTC), type: datetime, filter_logic: exact, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_wireless, label: Wireless association, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_issues, label: Network observations, type: text, filter_logic: loose, search_weight: 500, object_types: [dcim.device], group_name: Camera network diagnostics}
+  - {name: cam_state, label: Observation, type: select, choice_set: Network diagnostics - observation, filter_logic: exact, search_weight: 0, object_types: [dcim.device], group_name: Camera network diagnostics}

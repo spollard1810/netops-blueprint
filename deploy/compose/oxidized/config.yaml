@@ -1,0 +1,30 @@
+# Static Oxidized settings; edit here (reviewed in Git). The entrypoint appends the device
+# username/password from Docker secrets at start and writes the result to tmpfs.
+# Targets: `netops oxidized-targets` renders /run/oxidized/home/router.db from the reviewed inventory.
+interval: 86400   # one archive commit per device per day; every fetch writes a receipt
+threads: 4
+timeout: 30
+retries: 2
+resolve_dns: false
+use_syslog: false
+debug: false
+input:
+  default: ssh
+  ssh:
+    secure: true  # verify host keys against the known-hosts secret
+output:
+  default: file
+  file:
+    directory: /var/lib/oxidized/configs  # tmpfs; groups become sibling directories
+source:
+  default: csv
+  csv:
+    file: /run/oxidized/home/router.db
+    delimiter: ","
+    map: {name: 0, ip: 1, model: 2, group: 3}
+hooks:
+  archive:
+    type: exec
+    events: [post_store]
+    cmd: /usr/local/bin/archive-hook
+    timeout: 120

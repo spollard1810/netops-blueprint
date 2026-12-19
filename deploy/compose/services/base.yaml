@@ -1,0 +1,8 @@
+# Shared defaults, pulled in with `extends`. Never started on its own: this file is not included.
+services:
+  runtime:
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: 10m, max-file: '3'}}
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 0.50

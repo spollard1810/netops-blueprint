@@ -80,7 +80,7 @@ def main(command, *args):
             environment.command(cfg, args)
     elif command == "initialize":
         identity.initialize(cfg)
-        provision_apps.initialize(cfg)
+        provision_apps.initialize()
     elif command == "configure":
         if len(args) != 1:
             raise ValueError("configure requires a JSON or YAML source configuration path")

@@ -1,0 +1,49 @@
+# NetBox web and its RQ worker share one definition (anchors only work inside this file).
+x-nb: &nb
+  extends: {file: services/base.yaml, service: runtime}
+  image: netboxcommunity/netbox:v4.7-5.1.2@sha256:7d19f1abc91d3819b110b387a6610614274d90bfa106ef33c9f30ec46e52bb43
+  profiles: [netbox]
+  user: netbox:root
+  mem_limit: 2048m
+  cpus: 1.25
+  volumes: [media:/opt/netbox/netbox/media]
+  environment:
+    DB_HOST: postgres
+    DB_NAME: netbox
+    MEDIA_ROOT: /opt/netbox/netbox/media
+    DB_USER: netbox
+    DB_PASSWORD: ${NB_DB:?}
+    REDIS_HOST: cache
+    REDIS_CACHE_HOST: cache
+    REDIS_PASSWORD: ${CACHE_PASS:?}
+    REDIS_CACHE_PASSWORD: ${CACHE_PASS:?}
+    REDIS_DATABASE: '0'
+    REDIS_CACHE_DATABASE: '1'
+    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox}
+    SKIP_SUPERUSER: 'true'
+    SECRET_KEY: ${NB_SECRET:?}
+    API_TOKEN_PEPPER_1: ${NB_PEPPER:?}
+    CORS_ORIGIN_ALLOW_ALL: 'false'
+services:
+  netbox:
+    <<: *nb
+    depends_on:
+      postgres: {condition: service_healthy}
+      cache: {condition: service_healthy}
+    ports: ['127.0.0.1:8081:8080']
+    healthcheck:
+      test: [CMD, /opt/netbox/health.sh]
+      interval: 15s
+      start_period: 180s
+      retries: 8
+  worker:
+    <<: *nb
+    depends_on: {netbox: {condition: service_healthy}}
+    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
+    mem_limit: 1024m
+    cpus: 0.75
+    healthcheck:
+      test: [CMD, pgrep, -P, '1', -f, 'manage.py rqworker']
+      interval: 10s
+      retries: 6
+volumes: {media: {}}

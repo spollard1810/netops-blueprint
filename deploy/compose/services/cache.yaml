@@ -1,0 +1,13 @@
+services:
+  cache:
+    extends: {file: services/base.yaml, service: runtime}
+    image: valkey/valkey:9.1-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
+    profiles: [netbox]
+    command: [sh, -c, 'exec valkey-server --requirepass "$${VALKEYCLI_AUTH}" --appendonly yes --maxmemory 320mb --maxmemory-policy noeviction']
+    environment: {VALKEYCLI_AUTH: '${CACHE_PASS:?}'}
+    volumes: [valkey:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'valkey-cli ping | grep PONG']
+      interval: 5s
+      retries: 12
+volumes: {valkey: {}}

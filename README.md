@@ -1,5 +1,7 @@
 # Network operations blueprint
 
+**[Platform map](docs/platform.md): which container owns what, where to edit it, and how changes flow through Git.** Start there.
+
 **Full appliance · 0.6.0-rc2:** [Verify and install the signed Ubuntu release](docs/appliance.md). No agent or migration required. Includes local accounts, persistent Vault, AWX, Argo CD, NetBox diagnostics, Netdisco, Gitea and recurring inventory intake. The dedicated VM installer requires the built archive, not a Git checkout. [One environment file](examples/appliance/environment.yml) · [Vault and Git setup](docs/environment.md) · [SolarWinds ↔ AWX ↔ NetBox policy](examples/appliance/reconcile.yml) · [API repair index](docs/api-index.md). External connections and writer schedules start disabled.
 
 **[Configuration compliance](docs/intent.md)** compares managed resources from Git intent, a separately reviewed baseline and encrypted running snapshots. Start with `netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml`. No implicit baseline, whole-device replacement or automatic remediation. Use only the signed artifacts matching this revision. The previous release is not an in-place upgrade target.
@@ -51,7 +53,6 @@ flowchart LR
   nd[Netdisco observations] --> pr
   pr --> chart[Editable Mermaid]
   chart -->|Reviewed site image| nb
-  nd -->|Approved port observations| nb
   axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
   pg --> awx
   nd --> awx
@@ -65,7 +66,7 @@ Start with the [SolarWinds to NetBox admission policy](docs/admission.md) and [s
 
 ## Bursty MAC events
 
-Keep native Netdisco polling. For bursty sites, the optional [slotted refresh inbox](docs/refresh-queue.md) batches approved events in PostgreSQL and uses a single bounded dispatcher instead of launching AWX per notification. `sh lab/queue.sh --metrics` runs an isolated PostgreSQL and Telegraf exercise with synthetic inputs from the activated Linux workspace. No broker, public listener, telemetry backend or production credentials required.
+Keep native Netdisco polling. `netops refresh` asks Netdisco to walk one approved switch for an operator or event. If event damping is ever needed, put Event-Driven Ansible throttling (`throttle: once_within`) in front of it; never launch AWX per notification.
 
 ## Add a recorder to NetBox camera inventory
 

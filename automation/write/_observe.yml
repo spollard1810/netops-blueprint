@@ -1,0 +1,27 @@
+---
+# Read-only capture of the commands netops named for every host in write_scope. Output may contain
+# configuration, so it is never logged; it only flows to netops on stdin.
+- name: Reset the captured state
+  ansible.builtin.set_fact:
+    write_observation: {}
+
+- name: Capture read-only device state
+  ansible.netcommon.cli_command:
+    command: "{{ hostvars[item.0].write_observe[item.1] }}"
+  delegate_to: "{{ item.0 }}"
+  loop: "{{ groups['write_scope'] | product(['info', 'hardware', 'config']) | list }}"
+  loop_control:
+    label: "{{ item.0 }} {{ item.1 }}"
+  when: hostvars[item.0].write_observe[item.1] | default(none) is not none
+  check_mode: false
+  changed_when: false
+  no_log: true
+  register: write_read
+
+- name: Collect the captured state per device
+  ansible.builtin.set_fact:
+    write_observation: "{{ write_observation | combine({item.item.0: {item.item.1: item.stdout}}, recursive=true) }}"
+  loop: "{{ write_read.results | rejectattr('skipped', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.0 }} {{ item.item.1 }}"
+  no_log: true

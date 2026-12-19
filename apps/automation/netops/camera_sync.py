@@ -12,92 +12,39 @@ from netops_inventory.placement import Hold, resolve_site, state
 from . import change, recorders
 
 # Published at reconciliation, never inferred from the throttled NetBox timestamp.
+# The cam_* custom fields and the choice set are data in gitops/netbox/custom-fields.yml.
 STATES = {
-    "seen": ("Seen", "teal"),
-    "stale": ("Stale", "orange"),
-    "unmapped": ("Unmapped", "gray"),
-    "review": ("Review", "purple"),
+    "seen": "Seen",
+    "stale": "Stale",
+    "unmapped": "Unmapped",
+    "review": "Review",
 }
-CHOICES = {
-    "name": "Network diagnostics - observation",
-    "extra_choices": [[key, title] for key, (title, _) in STATES.items()],
-    "choice_colors": {key: color for key, (_, color) in STATES.items()},
-}
-
-FIELDS = {
-    "cam_recorder": ("Recorder", "object"),
-    "cam_external_id": ("Recorder camera ID", "text"),
-    "cam_display": ("Camera name", "text"),
-    "cam_serial": ("Reported serial", "text"),
-    "cam_ip": ("Reported IP", "text"),
-    "cam_mac": ("Observed MAC", "text"),
-    "cam_match": ("MAC source", "text"),
-    "cam_switch": ("Last switch", "text"),
-    "cam_port": ("Last port", "text"),
-    "cam_vlan": ("Last VLAN", "text"),
-    "cam_seen": ("Last seen (published UTC)", "datetime"),
-    "cam_power": ("Port PoE", "text"),
-    "cam_discovery": ("Switch discovery (published UTC)", "datetime"),
-    "cam_wireless": ("Wireless association", "text"),
-    "cam_issues": ("Network observations", "text"),
-    "cam_state": ("Observation", "select"),
-}
+FIELDS = (
+    "cam_recorder",
+    "cam_external_id",
+    "cam_display",
+    "cam_serial",
+    "cam_ip",
+    "cam_mac",
+    "cam_match",
+    "cam_switch",
+    "cam_port",
+    "cam_vlan",
+    "cam_seen",
+    "cam_power",
+    "cam_discovery",
+    "cam_wireless",
+    "cam_issues",
+    "cam_state",
+)
 
 
-def schema(api):
+def missing_fields(api):
+    """Names of the camera custom fields not yet applied from gitops/netbox."""
     page = api.api("GET", "extras/custom-fields", params={"name": list(FIELDS), "limit": len(FIELDS)})
-    existing = {row["name"]: row for row in page["results"]}
-    if page["next"] or existing.keys() - FIELDS.keys() or len(existing) != page["count"]:
+    if page["next"]:
         raise ValueError("incomplete NetBox custom field lookup")
-    choices = api.one("extras/custom-field-choice-sets", name=CHOICES["name"])
-    if choices and (
-        choices.get("base_choices") or any(choices[key] != value for key, value in CHOICES.items())
-    ):
-        raise ValueError("review conflicting observation choices")
-    missing = []
-    updates = []
-    for key, (title, kind) in FIELDS.items():
-        field = existing.get(key)
-        body = {
-            "name": key,
-            "label": title,
-            "group_name": "Camera network diagnostics",
-            "type": kind,
-            "object_types": ["dcim.device"],
-            "ui_visible": "if-set",
-            "is_cloneable": False,
-            "filter_logic": "exact" if kind != "text" else "loose",
-        }
-        if kind == "object":
-            body["related_object_type"] = "dcim.device"
-        if kind == "text":
-            body["search_weight"] = 500
-        if key == "cam_switch":
-            body["filter_logic"] = "exact"  # sw-1 must not match sw-10
-        if kind == "select":
-            body.update(choice_set={"name": CHOICES["name"]}, search_weight=0)
-        if not field:
-            missing.append(body)
-        elif (
-            "dcim.device" not in field["object_types"]
-            or field["type"]["value"] != kind
-            or field["status"]["value"] != "active"
-            or (kind == "object" and field["related_object_type"] != "dcim.device")
-            or (kind == "select" and field["choice_set"]["name"] != CHOICES["name"])
-            or field["filter_logic"]["value"] == "disabled"
-        ):
-            raise ValueError(f"Incompatible NetBox field: {key}")
-        elif key == "cam_switch" and field["filter_logic"]["value"] != "exact":
-            updates.append({"id": field["id"], "filter_logic": "exact"})
-    return {
-        k: v
-        for k, v in {
-            "choices": [] if choices else [CHOICES],
-            "create": missing,
-            "exact_switch": updates,
-        }.items()
-        if v
-    }
+    return sorted(set(FIELDS) - {row["name"] for row in page["results"]})
 
 
 def _existing(api, recorder_id):
@@ -305,7 +252,7 @@ def _assess(api, devices, entries, name):
     if recorders.verify({name: pin})["conflicts"]:
         raise Hold("Recorder identity conflict")
     recorder = api.api("GET", f"dcim/devices/{pin['netbox_id']}")
-    if not FIELDS.keys() <= recorder["custom_fields"].keys():
+    if not set(FIELDS) <= recorder["custom_fields"].keys():
         raise Hold("Review missing or inactive NetBox camera fields")
     sites = _sites(api, pin["camera_sites"])
     for endpoint, key in (("device-roles", "camera_role_id"), ("device-types", "camera_type_id")):
@@ -364,15 +311,6 @@ def publish(api, document, approval):
     change.authorize(document, approval)
     if document.get("missing"):
         raise Hold("Recorder roster shrank; reconcile missing identities before publishing")
-    if "fields" in document:
-        fields = document["fields"]
-        if "choices" in fields:
-            api.api("POST", "extras/custom-field-choice-sets", json=fields["choices"])
-        if "create" in fields:
-            api.api("POST", "extras/custom-fields", json=fields["create"])
-        if "exact_switch" in fields:
-            api.api("PATCH", "extras/custom-fields", json=fields["exact_switch"])
-        return
     for action, method in [("create", "POST"), ("update", "PATCH")]:
         for batch in batched(document[action], 50):
             api.api(method, "dcim/devices", json=list(batch))

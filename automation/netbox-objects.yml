@@ -1,0 +1,84 @@
+---
+# Apply gitops/netbox/*.yml with the pinned netbox.netbox collection. Native objects only; no NetBox plugins or table writes.
+# Plan:  ansible-playbook -i localhost, automation/netbox-objects.yml --check --diff
+# Apply: ansible-playbook -i localhost, automation/netbox-objects.yml -e approval=<plan sha256 printed by the plan>
+# Without `approval` (or with --check) every task runs in check mode. An existing object with another definition
+# appears as a diff that a human must review; apply is refused unless the reviewed data digest matches.
+# Environment: NETBOX_URL, NETBOX_TOKEN (write token held by the operator or AWX credential), optional
+# NETBOX_VALIDATE_CERTS (default true), GIT_REVIEW_URL and CONTROLLER_HOST (https links for custom-links.yml).
+- name: Apply NetBox custom fields, links, tags and templates from Git
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    netbox_url: "{{ lookup('env', 'NETBOX_URL') }}"
+    netbox_token: "{{ lookup('env', 'NETBOX_TOKEN') }}"
+    netbox_validate_certs: "{{ (lookup('env', 'NETBOX_VALIDATE_CERTS') | default('true', true)) | bool }}"
+    git_review_url: "{{ lookup('env', 'GIT_REVIEW_URL') }}"
+    controller_host: "{{ lookup('env', 'CONTROLLER_HOST') }}"
+    plan_only: "{{ ansible_check_mode or (approval | default('')) == '' }}"
+  module_defaults:
+    group/netbox.netbox.netbox:
+      netbox_url: "{{ netbox_url }}"
+      netbox_token: "{{ netbox_token }}"
+      validate_certs: "{{ netbox_validate_certs }}"
+  tasks:
+    - name: Load reviewed definitions
+      ansible.builtin.include_vars:
+        dir: "{{ playbook_dir }}/../gitops/netbox"
+        extensions: [yml]
+    - name: Compute the plan digest over target and definitions
+      ansible.builtin.set_fact:
+        plan_sha256: >-
+          {{ (netbox_url ~ '|' ~ ({'custom_field_choice_sets': custom_field_choice_sets, 'custom_fields': custom_fields,
+          'custom_links': custom_links, 'tags': netbox_tags, 'config_templates': config_templates,
+          'export_templates': export_templates} | to_json(sort_keys=True))) | hash('sha256') }}
+    - name: Require a trusted target, https links and an exact approval
+      ansible.builtin.assert:
+        that:
+          - netbox_url is match('^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$')
+          - netbox_token | length > 0
+          - git_review_url == '' or git_review_url is match('^https://[a-zA-Z0-9.:/_-]+$')
+          - controller_host == '' or controller_host is match('^https://[a-zA-Z0-9.:/_-]+$')
+          - approval | default('') in ['', plan_sha256]
+        fail_msg: approval must equal the plan sha256 of the reviewed definitions and target
+    - name: Show the plan digest
+      ansible.builtin.debug:
+        msg: "{{ 'plan only; review the diff, then apply with -e approval=' ~ plan_sha256 if plan_only else 'applying reviewed plan ' ~ plan_sha256 }}"
+    - name: Custom field choice sets
+      netbox.netbox.netbox_custom_field_choice_set:
+        data: "{{ item }}"
+      loop: "{{ custom_field_choice_sets }}"
+      loop_control: {label: "{{ item.name }}"}
+      check_mode: "{{ plan_only }}"
+    - name: Custom fields
+      netbox.netbox.netbox_custom_field:
+        data: "{{ item }}"
+      loop: "{{ custom_fields }}"
+      loop_control: {label: "{{ item.name }}"}
+      check_mode: "{{ plan_only }}"
+    - name: Custom links
+      netbox.netbox.netbox_custom_link:
+        data: "{{ item.data }}"
+      loop: "{{ custom_links }}"
+      loop_control: {label: "{{ item.data.name }}"}
+      when: item.requires is not defined or (vars[item.requires] | default('')) != ''
+      check_mode: "{{ plan_only }}"
+    - name: Tags
+      netbox.netbox.netbox_tag:
+        data: "{{ item }}"
+      loop: "{{ netbox_tags }}"
+      loop_control: {label: "{{ item.name }}"}
+      check_mode: "{{ plan_only }}"
+    - name: Config templates
+      netbox.netbox.netbox_config_template:
+        data: "{{ item }}"
+      loop: "{{ config_templates }}"
+      loop_control: {label: "{{ item.name }}"}
+      check_mode: "{{ plan_only }}"
+    - name: Export templates
+      netbox.netbox.netbox_export_template:
+        data: "{{ item }}"
+      loop: "{{ export_templates }}"
+      loop_control: {label: "{{ item.name }}"}
+      check_mode: "{{ plan_only }}"

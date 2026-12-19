@@ -6,7 +6,7 @@ from . import change, collectors
 
 
 def preview(device, facts, request):
-    if device.platform not in collectors.DRIVERS or device.role not in {
+    if device.platform not in collectors.SWITCH_PLATFORMS or device.role not in {
         "core",
         "distribution",
         "leaf",

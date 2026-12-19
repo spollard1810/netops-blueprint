@@ -9,7 +9,6 @@ from lab.operations import EX, NOW, rehearse, setup
 from netops import change, maintenance, profiles, qualification, transition
 from netops_inventory.model import load
 from tools import identity
-from tools.migration.bindings import compile_links
 from tools.migration.cutover import CHECKS, STATE
 from tools.migration.cutover import assess as cutover
 from tools.migration.ownership import assess
@@ -75,20 +74,6 @@ class IdentityTests(unittest.TestCase):
         self.assertIn("awx: key_references", cutover(data)["holds"])
         data.update(mode="rollback", new_writes=True)
         self.assertIn("reconcile post-cutover writes before rollback", cutover(data)["holds"])
-
-    def test_no_shared_sources_or_elevated_reads(self):
-        policy = load(EX / "awx/bindings.yml")
-        mapping = load(EX / "awx/operations.yml")
-        result = compile_links(policy, mapping)
-        self.assertEqual(
-            {r["metadata"]["secret_path"] for r in result},
-            {"poc/switch-read", "poc/switch-write", "poc/solarwinds-read"},
-        )
-        with self.assertRaises(ValueError):
-            compile_links(policy, mapping | {"description": [14]})
-        policy["credentials"]["switch-write"]["source"] = 202
-        with self.assertRaises(ValueError):
-            compile_links(policy, mapping)
 
     def test_multiple_triggers_and_missing_approval(self):
         files = [

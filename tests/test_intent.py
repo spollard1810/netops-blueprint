@@ -205,7 +205,7 @@ class Intent(unittest.TestCase):
             run(args)
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("netops.collectors.connect", side_effect=AssertionError),
+            patch("netops.collectors.collect", side_effect=AssertionError),
             redirect_stdout(io.StringIO()) as out,
         ):
             self.assertEqual(run(args), 2)

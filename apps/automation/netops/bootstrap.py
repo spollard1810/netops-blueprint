@@ -8,7 +8,7 @@ from ipaddress import ip_address, ip_interface
 
 from netops_inventory.model import Facts, identifier, label, load
 
-from . import change, collectors, refresh
+from . import change, refresh
 from .catalog import definition
 from .netbox import NetBox
 
@@ -53,7 +53,7 @@ def site(devices, path):
     cohorts = {}
     for key, pin in targets.items():
         device = inventory[key]
-        if device.platform not in collectors.DRIVERS or device.role not in {
+        if device.platform not in change.NETWORK_OS or device.role not in {
             "access",
             "core",
             "distribution",
@@ -267,79 +267,90 @@ def _health(device, pin):
         raise ValueError(f"{device.name}: stale baseline MAC collection")
 
 
-def execute(policy, inventory, library, wave, approval=None):
+def blocks(operations):
+    """Split rendered operations into global lines and per-interface blocks for *_config modules."""
+    result = {"lines": [], "blocks": []}
+    for operation in operations:
+        if operation.startswith("interface "):
+            result["blocks"].append({"parents": [operation], "lines": []})
+        elif operation != "exit":
+            (result["blocks"][-1]["lines"] if result["blocks"] else result["lines"]).append(operation)
+    return result
+
+
+def dependencies(policy, name):
+    """Far bridge sides must stay verified; canaries and the previous wave must already be converged."""
+    pins = policy["switches"]
+    wave = pins[name]["wave"]
+    far = {link["far"][0] for link in policy["bridges"] if link["near"][0] == name}
+    earlier = {
+        other
+        for other, pin in pins.items()
+        if other != name and wave and pin["wave"] in {0, wave - 1} and pin["ports"]
+    }
+    return sorted(far), sorted(earlier | far)
+
+
+def target(policy, inventory, name):
+    """One device plus the peers whose state gates it, with the read-only commands for each."""
     if policy["mode"] != "live":
         raise ValueError("rehearsal inventory cannot be executed")
+    if name not in policy["switches"]:
+        raise ValueError("device not in the approved wave plan")
+    _, peers = dependencies(policy, name)
     pins = policy["switches"]
-    names = sorted(name for name, pin in pins.items() if pin["wave"] == wave)
-    if not names or len(names) > 10:
-        raise ValueError("wave must have 1..10 members")
-    # Verify canaries and the previous wave, not all earlier waves on every site run.
-    dependencies = {link["far"][0] for link in policy["bridges"] if link["near"][0] in names}
-    for name, pin in pins.items():
-        if name in dependencies or (wave and pin["wave"] in {0, wave - 1} and pin["ports"]):
-            device = inventory[name]
-            _health(device, pin)
-            with collectors.connect(device) as session:
-                facts, config = collectors.read_switch(session, device, bool(pin["ports"]))
-                check_identity(device, pin, facts, library)
-                if commands(device, pin, config, policy):
-                    raise ValueError(f"{name}: earlier wave not converged")
-    plans = []
-    for name in names:
-        device = inventory[name]
-        pin = pins[name]
-        _health(device, pin)
-        with collectors.connect(device) as session:
-            facts, config = collectors.read_switch(session, device, bool(pin["ports"]))
-            check_identity(device, pin, facts, library)
-            plans.append(
-                {
-                    "device": asdict(device),
-                    "commands": commands(device, pin, config, policy),
-                    "before": sha256(config).hexdigest() if config else None,
-                }
-            )
-    document = {"policy": policy, "wave": wave, "targets": plans}
-    if not approval:
-        return {"plan": document, "sha256": change.digest(document)}
-    change.authorize(document, approval)
-    from . import backup
-
-    completed = {}
-    for item in plans:
-        name = item["device"]["name"]
-        if not item["commands"]:
-            continue
-        device = inventory[name]
-        pin = pins[name]
-        _health(device, pin)
-        with collectors.connect(device) as session:
-            facts, config = collectors.read_switch(session, device, True)
-            check_identity(device, pin, facts, library)
-            if sha256(config).hexdigest() != item["before"]:
-                raise ValueError("configuration drift before backup")
-            revision = backup.save(device, config)
-            facts, current = collectors.read_switch(session, device, True)
-            check_identity(device, pin, facts, library)
-            if config != current:
-                raise ValueError("configuration drift during backup")
-            session.send_config_set(
-                item["commands"],
-                error_pattern=r"(?im)^\s*(?:%|error:|invalid input|permission denied|incomplete command|ambiguous command)",
-            )
-            facts, after = collectors.read_switch(session, device, True)
-            check_identity(device, pin, facts, library)
-            if commands(device, pin, after, policy):
-                raise RuntimeError(f"{name}: verification failed; stop and review backup {revision}")
-            completed[name] = revision
-        for link in policy["bridges"]:
-            if link["near"][0] == name:
-                far = link["far"][0]
-                with collectors.connect(inventory[far]) as session:
-                    facts, _ = collectors.read_switch(session, inventory[far], False)
-                    check_identity(inventory[far], pins[far], facts, library)
     return {
-        "status": "verified running config" if completed else "already converged",
-        "backups": completed,
+        "ticket": policy["ticket"],
+        "target": change.target(inventory[name], config=bool(pins[name]["ports"])),
+        "peers": [change.target(inventory[peer], config=bool(pins[peer]["ports"])) for peer in peers],
+    }
+
+
+def execute(policy, inventory, library, name, raw, approval=None, *, verify=False):
+    """Gate one device of an approved wave; return Ansible vars from the captured observations."""
+    found = target(policy, inventory, name)
+    if raw is None:
+        return found
+    pins = policy["switches"]
+    far, peers = dependencies(policy, name)
+    for peer in peers:
+        device, pin = inventory[peer], pins[peer]
+        facts, config = change.observed(device, raw[peer], config=bool(pin["ports"]))
+        check_identity(device, pin, facts, library)
+        if verify:
+            continue
+        _health(device, pin)
+        if commands(device, pin, config, policy):
+            raise ValueError(f"{peer}: earlier wave not converged")
+    device, pin = inventory[name], pins[name]
+    if not verify:
+        _health(device, pin)
+    facts, config = change.observed(device, raw[name], config=bool(pin["ports"]))
+    check_identity(device, pin, facts, library)
+    operations = commands(device, pin, config, policy)
+    if verify:
+        if operations:
+            raise RuntimeError(f"{name}: verification failed; stop and review the backup")
+        return {"status": "verified running config", "far": far}
+    item = {
+        "device": asdict(device),
+        "commands": operations,
+        "before": sha256(config).hexdigest() if config else None,
+    }
+    document = {"policy": policy, "wave": pin["wave"], "target": item}
+    revision = None
+    if approval:
+        change.authorize(document, approval)
+        if operations:
+            from . import backup
+
+            revision = backup.save(device, config)
+    return {
+        "sha256": change.digest(document),
+        "plan": document,
+        "converged": not operations,
+        "config_sha256": item["before"],
+        "backup": revision,
+        "write": {"asset": name, "ticket": policy["ticket"], "platform": device.platform}
+        | blocks(operations),
     }

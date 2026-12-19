@@ -35,16 +35,15 @@ settings:
 # Each enabled profile resolves only these fields. Paths and field names, never values.
 profiles:
   project: {enabled: false, fields: {GIT_KEY_FILE: private_key}}
-  archive: {enabled: false, fields: {GIT_KEY_FILE: private_key, DEVICE_USER: username, DEVICE_PASSWORD: password}}
+  archive: {enabled: false, fields: {GIT_KEY_FILE: private_key}}
   audit: {enabled: false, fields: {GIT_KEY_FILE: private_key, AGE_IDENTITY_FILE: age_identity}}
   report: {enabled: false, fields: {GIT_KEY_FILE: private_key, AGE_IDENTITY_FILE: age_identity, NETBOX_TOKEN: token}}
   publish: {enabled: false, fields: {NETBOX_TOKEN: token}}
-  switch-read: {enabled: false, fields: {DEVICE_USER: username, DEVICE_PASSWORD: password}}
-  switch-write: {enabled: false, fields: {DEVICE_USER: username, DEVICE_PASSWORD: password, GIT_KEY_FILE: private_key}}
+  switch-write: {enabled: false, fields: {GIT_KEY_FILE: private_key}}
   monitoring: {enabled: false, fields: {SWIS_USER: username, SWIS_PASSWORD: password}}
   netdisco: {enabled: false, fields: {NETDISCO_DSN: dsn}}
   cameras: {enabled: false, fields: {UPDATER_DSN: dsn, NETDISCO_DSN: network_dsn}}
-  queue: {enabled: false, fields: {NETDISCO_DSN: dsn, REFRESH_INBOX_DSN: queue_dsn, NETDISCO_API_KEY: key, NETBOX_TOKEN: token}}
+  queue: {enabled: false, fields: {NETDISCO_DSN: dsn, NETDISCO_API_KEY: key, NETBOX_TOKEN: token}}
   panos: {enabled: false, fields: {PANOS_API_KEY: key}}
   ion: {enabled: false, fields: {ION_TOKEN: token}}
   diode: {enabled: false, fields: {DIODE_CLIENT_ID: client_id, DIODE_CLIENT_SECRET: client_secret}}

@@ -1,47 +1,21 @@
-"""Bounded reads for one approved management address or ION controller element."""
+"""Facts and archives for one approved device.
 
-import os
+Switch facts come from Netdisco's database and switch configuration archives from Oxidized
+(see oxidized.py). PAN-OS and ION keep their vendor API collectors.
+"""
+
 import re
 
-from netops_inventory import ion, panos
+from netops_inventory import ion, netdisco, panos
 from netops_inventory.model import Device, Facts
 
-DRIVERS = {
-    "ios": "cisco_ios",
-    "nxos": "cisco_nxos",
-    "aos": "aruba_osswitch",
-    "aoscx": "aruba_aoscx",
-    "eos": "arista_eos",
-}
+SWITCH_PLATFORMS = frozenset({"ios", "nxos", "aos", "aoscx", "eos"})
+SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})
 
 
-def connect(device: Device):
-    from netmiko import ConnectHandler
-
-    if device.platform not in DRIVERS or device.role not in {
-        "access",
-        "core",
-        "distribution",
-        "leaf",
-        "spine",
-        "router",
-    }:
-        raise ValueError("endpoint is not eligible for switch access")
-
-    return ConnectHandler(
-        device_type=DRIVERS[device.platform],
-        host=device.address,
-        username=os.environ["DEVICE_USER"],
-        password=os.environ["DEVICE_PASSWORD"],
-        ssh_strict=True,
-        alt_host_keys=True,
-        alt_key_file=os.environ["KNOWN_HOSTS"],
-        conn_timeout=10,
-        auth_timeout=15,
-        banner_timeout=15,
-        allow_agent=False,
-        use_keys=False,
-    )
+def switch(device: Device) -> bool:
+    """Platform and role eligible for switch collection."""
+    return device.platform in SWITCH_PLATFORMS and device.role in SWITCH_ROLES
 
 
 def field(pattern, text):
@@ -88,25 +62,13 @@ def switch_facts(platform: str, info: str, hardware: str = "") -> Facts:
     raise ValueError("unsupported switch OS")
 
 
-def read_switch(session, device, backup):
-    command = {"aos": "show system", "aoscx": "show system"}.get(device.platform, "show version")
-    info = session.send_command(command)
-    extra = {"aos": "show modules", "nxos": "show inventory"}.get(device.platform)
-    facts = switch_facts(device.platform, info, session.send_command(extra) if extra else "")
-    if not backup:
-        return facts, None
-    config = session.send_command("show running-config", read_timeout=90)
-    if not re.search(r"(?im)^hostname\s+\S+", config) or re.search(
-        r"(?im)^(?:%|invalid input|access denied)|--more--", config
-    ):
-        raise ValueError("running configuration missing, paged or rejected")
-    return facts, config.encode()
-
-
 def collect(device: Device, *, backup: bool = False) -> tuple[Facts, bytes | None]:
     if device.platform == "panos":
         return panos.collect(device, backup)
     if device.platform == "ion":
         return ion.collect(device, backup)
-    with connect(device) as session:
-        return read_switch(session, device, backup)
+    if not switch(device):
+        raise ValueError("endpoint is not eligible for collection")
+    if backup:
+        raise ValueError("switch archives are written by Oxidized, not on demand")
+    return netdisco.device_facts(device), None

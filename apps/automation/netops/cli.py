@@ -22,7 +22,7 @@ from . import (
     diode,
     maintenance,
     netbox,
-    portmap,
+    oxidized,
     profiles,
     provision,
     qualification,
@@ -61,6 +61,8 @@ def parser():
         cmd.add_argument("ticket", type=Path)
         if name == "solarwinds-add":
             cmd.add_argument("--netbox-id", type=int)
+        if name == "identity":
+            change.writer_arguments(cmd)
     cmd = job("config-diff", target=True)
     cmd.add_argument("before")
     cmd.add_argument("after")
@@ -75,8 +77,6 @@ def parser():
     cmd = job("impact", target=True)
     cmd.add_argument("policy", type=Path)
     cmd.add_argument("snapshot", type=Path)
-    job("port-fields", write=True)
-    job("port-sync", target=True, write=True).add_argument("policy", type=Path)
     job("site-source").add_argument("directory", type=Path)
     job("site-image", write=True).add_argument("directory", type=Path)
     job("site-check").add_argument("policy", type=Path)
@@ -85,7 +85,8 @@ def parser():
     cmd.add_argument("--site")
     scope = cmd.add_mutually_exclusive_group(required=True)
     scope.add_argument("--facts", type=Path)
-    scope.add_argument("--wave", type=int)
+    scope.add_argument("--asset", help="one switch of an approved wave; applied by automation/write")
+    change.writer_arguments(cmd)
     cmd = job("refresh", target=True)
     cmd.add_argument("policy", type=Path)
     cmd.add_argument("--site", required=True)
@@ -93,17 +94,20 @@ def parser():
     job("validate").add_argument("facts", type=Path)
     job("collect", target=True)
     job("backup", target=True)
+    job("oxidized-targets")
+    job("archive-store", target=True).add_argument("file", type=Path)
     job("sync", target=True, write=True).add_argument(
         "--sink", choices=["netbox", "diode"], default="netbox"
     )
     job("render", target=True).add_argument("recipe", type=Path)
-    job("change", target=True, write=True).add_argument("file", type=Path)
+    cmd = job("change", target=True, write=True)
+    cmd.add_argument("file", type=Path)
+    change.writer_arguments(cmd)
     cmd = job("mac", sample=True)
     cmd.add_argument("value")
     cmd.add_argument("--watch", action="store_true")
     job("cameras", sample=True).add_argument("registry", type=Path)
     job("nvr-check").add_argument("registry", type=Path)
-    job("camera-fields", write=True)
     cmd = job("diagnostics", write=True)
     cmd.add_argument("profile", type=Path)
     cmd.add_argument("--section", choices=["views", "access", "home", "defaults"], default="views")
@@ -163,7 +167,13 @@ def run(args):
             if args.cmd == "register":
                 emit(provision.register(order, hardware, args.approve))
             elif args.cmd == "identity":
-                emit(provision.identity(order, hardware, args.library, args.approve))
+                raw = change.observations(args)
+                one = None if raw is None else raw[order.device.name]
+                emit(
+                    provision.identity(
+                        order, hardware, args.library, args.approve, one, verify=args.verify
+                    )
+                )
             else:
                 emit(
                     solarwinds.enroll(
@@ -192,16 +202,6 @@ def run(args):
                     devices, load(args.policy), load(args.snapshot), device.name, datetime.now(UTC)
                 )
             )
-        case "port-fields" | "port-sync":
-            api = netbox.NetBox()
-            if args.cmd == "port-fields":
-                document = portmap.schema(api)
-            else:
-                cfg = portmap.scope(args.policy, devices)
-                document = portmap.plan(api, device, cfg["switches"][device.name])
-            if reviewed(args, document):
-                writes = portmap.publish(api, document, args.approve)
-                emit({"writes": writes, "status": "verified" if writes else "already converged"})
         case "site-source":
             print(site_map.render(devices, args.directory), end="")
         case "site-image":
@@ -225,7 +225,17 @@ def run(args):
                     raise ValueError("offline assessment cannot be applied")
                 emit(bootstrap.assessment(policy, scope, load(args.facts), args.library))
             else:
-                emit(bootstrap.execute(policy, scope, args.library, args.wave, args.approve))
+                emit(
+                    bootstrap.execute(
+                        policy,
+                        scope,
+                        args.library,
+                        args.asset,
+                        change.observations(args),
+                        args.approve,
+                        verify=args.verify,
+                    )
+                )
         case "solarwinds":
             raw = load(args.sample) if args.sample else swis.approved_nodes(devices)
             print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")
@@ -270,12 +280,22 @@ def run(args):
                 if indirect:
                     diode.ingest(records)
                 emit({"writes": len(actions), "diode_submitted": indirect})
+        case "oxidized-targets":
+            print(oxidized.targets(devices), end="")
+        case "archive-store":
+            emit({"snapshot": oxidized.store(device, args.file, args.library)})
         case "render":
             print(render(Path("snippets"), device, args.recipe))
         case "change":
             plan = change.plan(device, args.file)
-            if reviewed(args, plan):
-                emit(change.apply_change(device, plan, args.approve))
+            if args.emit_vars:
+                raw = change.observations(args)
+                one = None if raw is None else raw[device.name]
+                emit(change.description(device, plan, one, args.approve, verify=args.verify))
+            elif args.approve or args.verify or args.observed:
+                raise ValueError("apply through automation/write/interface-description.yml")
+            else:
+                emit({"plan": plan, "sha256": change.digest(plan)})
         case "mac":
             while True:
                 emit(netdisco.history(args.value, devices, args.sample))
@@ -303,20 +323,13 @@ def run(args):
             emit(report)
             if report["blocked"]:
                 return 2
-        case "camera-sync" | "camera-fields":
+        case "camera-sync":
             api = netbox.NetBox()
-            data = (
-                {"fields": camera_sync.schema(api)}
-                if args.cmd == "camera-fields"
-                else camera_sync.plan(
-                    api, devices, registry.read(args.registry, devices), args.recorder
-                )
-            )
+            data = camera_sync.plan(api, devices, registry.read(args.registry, devices), args.recorder)
             document = {"url": api.url, **data}
             if args.approve:
                 camera_sync.publish(api, document, args.approve)
-                counts = data.get("fields", data)
-                emit({k: len(v) for k, v in counts.items() if isinstance(v, list)})
+                emit({k: len(v) for k, v in data.items() if isinstance(v, list)})
             else:
                 if data.get("missing"):
                     emit({"blocked": True, "missing": data["missing"]})

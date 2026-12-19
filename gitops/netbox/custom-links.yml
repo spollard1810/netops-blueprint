@@ -1,0 +1,41 @@
+---
+# NetBox custom links (netbox.netbox.netbox_custom_link). `data:` is the module argument; Jinja evaluated by NetBox
+# must be `!unsafe`. An item with `requires: VAR` is applied only when the playbook variable VAR is non-empty;
+# git_review_url comes from GIT_REVIEW_URL and controller_host from CONTROLLER_HOST (both must be https://).
+# Links created by `netops diagnostics` (site views) stay in apps/automation/netops/diagnostics.py.
+
+custom_links:
+  - data:
+      name: Site compliance
+      object_types: [dcim.site]
+      group_name: Configuration compliance
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if perms.dcim.view_device %}Configuration compliance{% endif %}"
+      link_url: !unsafe "/dcim/devices/?site_id={{ object.pk }}&cf_ni_state__empty=false&include_columns=name,site,cf_ni_state,cf_ni_observed,cf_ni_findings,cf_ni_valid_until"
+  - data:
+      name: Intended sections
+      object_types: [dcim.device]
+      group_name: Configuration compliance
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if object.local_context_data and object.local_context_data.get('netops_managed') and perms.dcim.render_config_device %}Preview intent{% endif %}"
+      link_url: !unsafe "/dcim/devices/{{ object.pk }}/render-config/"
+  - requires: git_review_url
+    data:
+      name: Review policy
+      object_types: [dcim.device]
+      group_name: Configuration compliance
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if object.cf.ni_state %}Review policy{% endif %}"
+      link_url: "{{ git_review_url | regex_replace('/+$', '') }}"
+  - requires: controller_host
+    data:
+      name: AWX history
+      object_types: [dcim.device]
+      group_name: Configuration compliance
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if object.cf.ni_state %}AWX history{% endif %}"
+      link_url: "{{ controller_host | regex_replace('/+$', '') }}/#/jobs"

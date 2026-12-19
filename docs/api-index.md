@@ -7,6 +7,7 @@ Run the test commands below from an activated locked checkout with `python -m un
 | Symptom | Edit here | Targeted tests |
 |---|---|---|
 | Configuration policies, normalized comparisons, review exceptions, cache | `A/intent.py`, `A/intent_parse.py`, `A/assessment.py`, `intent/` | `tests.test_intent tests.test_workflows` |
+| Device writes: interface description, hostname, MAC notifications (Python gate emits Ansible vars; Ansible resource modules write) | `A/change.py` (shared gate, `NETWORK_OS`), `A/provision.py` (`identity`), `A/bootstrap.py` (`execute`), `A/intent_change.py`; playbooks `automation/write/{interface-description,hostname,mac-notification}.yml` and shared `_target/_observe/_gate.yml`; collections in `automation/collections.yml` | `tests.test_workflows tests.test_lifecycle tests.test_bootstrap tests.test_intent` |
 | Native intent, compliance fields and isolated canary | `A/intent_netbox.py`, `A/intent_change.py`, `A/intent_jobs.py` | `tests.test_intent` and disposable `tests/netbox_acceptance.py` |
 | Single-file settings and Vault job roles | `tools/environment.py`, `tools/synchronize.py`, `examples/appliance/environment.yml` | `tests.test_intent tests.test_feeds` |
 | Offline approval-scoped import waves (`netopsctl site-plan SCOPE INVENTORY RAW_EXPORT OUTPUT_DIR`) | `tools/site_policy.py` | `tests.test_reconciliation` |
@@ -14,11 +15,13 @@ Run the test commands below from an activated locked checkout with `python -m un
 | ClearPass OAuth2, endpoints, count or MAC format | `I/clearpass.py` | `tests.test_feeds` |
 | AXIS XML, Digest or approved bearer endpoint | `I/axis.py`; `I/cameras.py` correlates observations, not transport | `tests.test_feeds tests.test_observations tests.test_onboarding` |
 | Panorama-independent PAN-OS XML, Prisma ION REST | `I/panos.py`, `I/ion.py` respectively | `tests.test_workflows` |
-| Switch SSH driver and fact parsing | `A/collectors.py`; configuration profiles are independent in `A/profiles.py` | `tests.test_workflows tests.test_bootstrap` |
-| Netdisco SQL, port observations, queue API | `I/netdisco.py`, `A/portmap.py`, `A/refresh.py` | `tests.test_observations tests.test_lifecycle tests.test_bootstrap` |
+| Switch facts (Netdisco DB), switch archive (Oxidized targets and `archive-store`), configuration profiles | `I/netdisco.py` (`device_facts`), `A/oxidized.py`, `A/collectors.py`; profiles in `A/profiles.py`; Oxidized image `deploy/compose/oxidized/` | `tests.test_collection tests.test_workflows tests.test_bootstrap` |
+| Netdisco SQL and queue API | `I/netdisco.py`, `A/refresh.py` | `tests.test_observations tests.test_bootstrap` |
 | NetBox standard REST or Diode sink | `A/netbox.py`, `A/diode.py`; custom views and camera field ownership in `A/diagnostics.py`, `A/camera_sync.py` | `tests.test_workflows tests.test_diagnostics tests.test_recorder_targets` |
 | Poller approval policy, identity reconciliation and ICMP poller readback | `automation/reconcile.py` (AWX job); `A/solarwinds.py` for separate, ticketed ICMP/SNMP enrollment | `tests.test_reconciliation tests.test_lifecycle` |
-| AWX template, schedule, mTLS binding or credential association | `tools/poller.py`; operator settings in `deploy/appliance/awx-project.yaml` | `lab/poller.py` on a disposable guest only |
+| NetBox custom field, choice set, link or tag; `ni_*`, `cam_*`, `orion_*` names | `gitops/netbox/*.yml` applied by `automation/netbox-objects.yml` (names are read by `A/intent_netbox.py`, `A/camera_sync.py`, `automation/reconcile.py`) | `tests.test_gitops` |
+| AWX project, EE, credential type, Vault input source, job template, writer workflow or schedule | `gitops/awx/*.yml` applied by `automation/awx-objects.yml` | `tests.test_gitops` |
+| SolarWinds reconciliation schedule, policy credential and mTLS binding | `tools/poller.py` (`netopsctl poller bind`); the template itself is `gitops/awx/job-templates.yml` | `tests.test_reconciliation`; `lab/poller.py` on a disposable guest only |
 | Vault, Gitea, AWX and NetBox first boot | `tools/identity.py` and `tools/provision_apps.py`; TLS routes in `deploy/appliance/` | fresh Ubuntu VM with no external targets |
 | Shared transport policy, timer, NetBox Data Files | `A/feeds.py` dispatch and HTTPS restrictions; `tools/synchronize.py` atomic publication, `automation/enable-sync.sh` scheduling | `tests.test_feeds`; `lab/appliance.py` on a disposable guest |
 

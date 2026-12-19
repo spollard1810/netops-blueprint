@@ -1,0 +1,39 @@
+---
+# AWX scaffolding objects (awx.awx: team, inventory, execution_environment, project). Each list item is the module
+# arguments; `organization` is added by the playbook from `awx_organization`.
+
+# Existing organization, referenced and never created. Change it to the organization that owns NetOps objects.
+awx_organization: Default
+
+teams:
+  - {name: Readers, description: Read job output}
+  - {name: Engineers, description: Launch plan templates}
+  - {name: Approvers, description: Supply reviewed plan SHA256 for write templates}
+
+inventories:
+  - {name: Approved devices, description: Reviewed device inventory for NetOps jobs}
+
+# Image pinned by digest. EE_IMAGE comes from the release build (repo@sha256:...); the playbook refuses a tag.
+execution_environments:
+  - name: NetOps pinned
+    image: "{{ ee_image }}"
+    pull: missing
+    description: Execution environment from deploy/appliance/Executionfile
+
+# Private Gitea over SCM credential `netops-gitea-project` (a Source Control credential created by hand). PROJECT_SCM_URL is the
+# https clone URL of this repository. No update on launch: a revision change is a reviewed manual or scheduled
+# project update, never a side effect of launching a writer.
+projects:
+  - name: NetOps automation
+    description: Playbooks under automation/ from the private Gitea repository
+    scm_type: git
+    scm_url: "{{ project_scm_url }}"
+    scm_branch: main
+    credential: netops-gitea-project
+    scm_update_on_launch: false
+    scm_clean: true
+    scm_delete_on_update: false
+    scm_track_submodules: false
+    allow_override: false
+    default_environment: NetOps pinned
+    wait: true

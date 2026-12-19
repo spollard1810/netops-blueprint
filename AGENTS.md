@@ -4,7 +4,7 @@
 
 - For integration repairs start at `docs/api-index.md`. Keep vendor authentication, endpoints, serialization and pagination in the named handler. Do not edit the scheduler to patch one vendor. Rehearse AWX synchronization in both directions on the isolated guest. Never bind a second writer to the same source or use a fixture as authorization.
 
-- Keep Netdisco as collection authority. Read docs/refresh-queue.md before enabling optional event damping. Never point a load harness at an operational database or let a telemetry collector launch jobs. Use one scheduled polling owner per scope.
+- Keep Netdisco as collection authority. Event damping, if ever needed, uses Event-Driven Ansible throttling (`throttle: once_within`) in front of `netops refresh`, never per-notification AWX launches. Never point a load harness at an operational database or let a telemetry collector launch jobs. Use one scheduled polling owner per scope.
 
 - **No forks; configuration first.** The reference adapter is optional. Prefer NetBox native filters, fields and links, existing AWX templates and the existing PostgreSQL updater. Do not deploy parallel custom services. Only adopt code when a specific unsupported gap and an owner are documented.
 

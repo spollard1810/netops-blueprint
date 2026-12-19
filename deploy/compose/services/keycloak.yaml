@@ -1,0 +1,24 @@
+services:
+  keycloak:
+    extends: {file: services/base.yaml, service: runtime}
+    profiles: [sso]
+    image: quay.io/keycloak/keycloak:26.5.5@sha256:a7b0cb7a43a1235a61872883414d3f1d9a3ceac9df6e5907bd12202778a6265c
+    mem_limit: 1536m
+    cpus: 1.0
+    depends_on: {postgres: {condition: service_healthy}}
+    command: [start, --import-realm]
+    volumes: [./realm.json:/opt/keycloak/data/import/netops.json:ro]
+    ports: ['127.0.0.1:8082:8080']
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASS:?}
+      KC_HOSTNAME: https://${SSO_HOST:-sso.example.invalid}
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN:?}
+      OKTA_SSO_URL: ${OKTA_SSO_URL:-https://okta.example.invalid/sso}
+      OKTA_CERT: ${OKTA_CERT:-not-configured}
+      KC_CACHE: local

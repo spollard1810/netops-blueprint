@@ -2,7 +2,6 @@
 
 import argparse
 import getpass
-import json
 import os
 import re
 import subprocess
@@ -18,67 +17,51 @@ from defusedxml import ElementTree
 from . import registry as targets
 from .model import identifier, inventory, label
 
-# First tuple: plain fields. Second: password fields. AWX supplies the encrypted store.
-BINDINGS = {
-    "SolarWinds": (("SWIS_URL", "SWIS_USER"), ("SWIS_PASSWORD",)),
-    "Switch": (("DEVICE_USER",), ("DEVICE_PASSWORD",)),
-    "PAN-OS": ((), ("PANOS_API_KEY",)),
-    "ION": (("ION_URL",), ("ION_TOKEN",)),
-    "NetBox": (("NETBOX_URL",), ("NETBOX_TOKEN",)),
-    "Diode": (("DIODE_URL", "DIODE_CLIENT_ID"), ("DIODE_CLIENT_SECRET",)),
-    "Netdisco": ((), ("NETDISCO_DSN",)),
-    "Netdisco queue": (("NETDISCO_URL",), ("NETDISCO_API_KEY",)),
-    "Refresh inbox": ((), ("REFRESH_INBOX_DSN",)),
-    "Camera updater": ((), ("UPDATER_DSN",)),
-    "Archive": (("BACKUP_REMOTE", "AGE_RECIPIENTS"), ()),
-    "Archive review": (("BACKUP_REMOTE",), ("AGE_IDENTITY_FILE",)),
-}
-
 
 def recorder_keys(path):
     return {name: targets.prefix(name) for name in targets.read(path)["recorders"]}
 
 
-def credential_types(registry=None):
-    bindings = BINDINGS.copy()
-    if registry:
-        for name, prefix in recorder_keys(registry).items():
-            bindings["AXIS " + name] = ((prefix + "_USER",), (prefix + "_PASSWORD",))
+def credential_types(registry):
+    """One AWX credential type per registered recorder. Fixed types are data in gitops/awx/credential-types.yml."""
     types = []
-    for name, (plain, hidden) in bindings.items():
-        fields = []
-        env = {}
-        for key in (*plain, *hidden):
-            field = key.lower()
-            fields.append(
-                {"id": field, "label": key.replace("_", " "), "type": "string", "secret": key in hidden}
-            )
-            env[key] = "{{ " + field + " }}"
-        injectors = {"env": env}
-        if name == "Archive review":
-            fields[-1]["multiline"] = True
-            injectors["file"] = {"template": "{{ age_identity_file }}"}
-            env["AGE_IDENTITY_FILE"] = "{{ tower.filename }}"
-        if name == "Switch":
-            fields.append(
-                {
-                    "id": "known_hosts",
-                    "label": "Verified SSH known_hosts",
-                    "type": "string",
-                    "multiline": True,
-                }
-            )
-            injectors["file"] = {"template": "{{ known_hosts }}"}
-            env["KNOWN_HOSTS"] = "{{ tower.filename }}"
+    for name, prefix in recorder_keys(registry).items():
+        keys = {prefix + "_USER": False, prefix + "_PASSWORD": True}
+        fields = [
+            {"id": key.lower(), "label": key.replace("_", " "), "type": "string", "secret": secret}
+            for key, secret in keys.items()
+        ]
         types.append(
             {
-                "name": "NetOps | " + name,
+                "name": "NetOps | AXIS " + name,
                 "kind": "cloud",
                 "inputs": {"fields": fields, "required": [f["id"] for f in fields]},
-                "injectors": injectors,
+                "injectors": {"env": {key: "{{ " + key.lower() + " }}" for key in keys}},
             }
         )
     return types
+
+
+class Unsafe(str):
+    """Jinja that AWX, not Ansible, evaluates."""
+
+
+def unsafe_yaml(types):
+    dumper = type("Dumper", (yaml.SafeDumper,), {"ignore_aliases": lambda self, data: True})
+    dumper.add_representer(
+        Unsafe, lambda self, value: self.represent_scalar("!unsafe", str(value), style="'")
+    )
+
+    def mark(value):
+        if isinstance(value, str):
+            return Unsafe(value) if "{{" in value else value
+        if isinstance(value, dict):
+            return {k: mark(v) for k, v in value.items()}
+        return [mark(v) for v in value] if isinstance(value, list) else value
+
+    return yaml.dump(
+        {"recorder_credential_types": mark(types)}, Dumper=dumper, sort_keys=False, width=120
+    )
 
 
 def write_private(path, values, replace):
@@ -194,8 +177,10 @@ def main():
         description="Configure one integration at a time. No live operations."
     )
     commands = parser.add_subparsers(dest="cmd", required=True)
-    awx = commands.add_parser("awx", help="emit secret-free AWX credential types as JSON")
-    awx.add_argument("--registry", type=Path)
+    awx = commands.add_parser(
+        "awx", help="emit secret-free per-recorder AWX credential types as gitops/awx YAML"
+    )
+    awx.add_argument("--registry", type=Path, required=True)
     nvr = commands.add_parser(
         "add-nvr", help="emit a candidate registry for Git review; no device access"
     )
@@ -238,7 +223,7 @@ def main():
             )
             return 0
         if args.cmd == "awx":
-            print(json.dumps(credential_types(args.registry), indent=2))
+            print(unsafe_yaml(credential_types(args.registry)), end="")
             return 0
         if args.output.exists() and not args.replace:
             raise ValueError("output exists; use --replace only to rotate this integration")

@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from ipaddress import ip_address
 
 from netops_inventory.model import Device, Facts, load
@@ -31,7 +32,7 @@ def read(path, devices, library):
         raise ValueError("ticket and filename must match")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}", order.serial):
         raise ValueError("pin the hardware serial")
-    if device.platform not in {*collectors.DRIVERS, "panos", "ion"}:
+    if device.platform not in {*change.NETWORK_OS, "panos", "ion"}:
         raise ValueError("wireless assets have a separate admission process")
     ip = ip_address(device.address)
     if ip.is_multicast or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
@@ -43,7 +44,7 @@ def read(path, devices, library):
         if type(value) is not int or not 1 <= value <= 2147483647:
             raise ValueError("expected a positive SWIS identifier")
     if order.previous_hostname is not None:
-        if device.platform not in collectors.DRIVERS or not all(
+        if device.platform not in change.NETWORK_OS or not all(
             re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,30}", host)
             for host in (device.name, order.previous_hostname)
         ):
@@ -163,48 +164,60 @@ def _hostname(config):
     )
 
 
-def identity(order, hardware, library, approval):
+def identity(order, hardware, library, approval, raw=None, *, verify=False):
+    """Gate one hostname change; return Ansible vars. With an approval also archive the old config."""
     from . import backup
 
     device = order.device
     if not order.previous_hostname:
         raise ValueError("no approved identity change")
+    if raw is None:
+        return {"target": change.target(device)}
     authority = admission(order, hardware, "identity-approved")
-    with collectors.connect(device) as session:
 
-        def observe():
-            facts, config = collectors.read_switch(session, device, True)
-            definition(library, device, facts)
-            if facts.serial != order.serial:
-                raise ValueError("wrong chassis")
-            return _hostname(config), config
+    def observe():
+        facts, config = change.observed(device, raw)
+        definition(library, device, facts)
+        if facts.serial != order.serial:
+            raise ValueError("wrong chassis")
+        return _hostname(config), config
 
-        current, config = observe()
-        if current not in {order.previous_hostname, device.name}:
-            raise ValueError("unexpected running hostname")
-        desired = f'hostname "{device.name}"' if device.platform == "aos" else f"hostname {device.name}"
-        plan = {
-            "stage": "identity",
-            **authority,
-            "request": asdict(order),
-            "before": current,
-            "commands": [] if current == device.name else [desired],
-        }
-        if not approval:
-            return {"plan": plan, "sha256": change.digest(plan)}
-        change.authorize(plan, approval)
-        if not plan["commands"]:
-            return {"status": "already converged"}
-        rev = backup.save(device, config)
-        if admission(order, hardware, "identity-approved") != authority or observe()[0] != current:
-            raise ValueError("approval or identity changed during backup")
-        session.send_config_set(
-            plan["commands"], error_pattern=r"(?im)^(?:%|error:|invalid input|permission denied)"
-        )
-        session.set_base_prompt()
-        if observe()[0] != device.name:
+    current, config = observe()
+    if verify:
+        if current != device.name:
             raise RuntimeError("hostname verification failed; reconcile running configuration")
-        return {"status": "verified running hostname", "backup": rev, "ticket": order.ticket}
+        return {"status": "verified running hostname", "ticket": order.ticket}
+    if current not in {order.previous_hostname, device.name}:
+        raise ValueError("unexpected running hostname")
+    desired = f'hostname "{device.name}"' if device.platform == "aos" else f"hostname {device.name}"
+    plan = {
+        "stage": "identity",
+        **authority,
+        "request": asdict(order),
+        "before": current,
+        "commands": [] if current == device.name else [desired],
+    }
+    revision = None
+    if approval:
+        change.authorize(plan, approval)
+        if plan["commands"]:
+            revision = backup.save(device, config)
+            if admission(order, hardware, "identity-approved") != authority:
+                raise ValueError("approval or identity changed during backup")
+    return {
+        "sha256": change.digest(plan),
+        "plan": plan,
+        "converged": not plan["commands"],
+        "config_sha256": sha256(config).hexdigest(),
+        "backup": revision,
+        "write": {
+            "asset": device.name,
+            "ticket": order.ticket,
+            "platform": device.platform,
+            "hostname": device.name,
+            "lines": plan["commands"],
+        },
+    }
 
 
 if __name__ == "__main__":

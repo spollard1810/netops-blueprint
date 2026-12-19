@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
+import yaml
 
 from automation.reconcile import validate
 from netops_inventory.model import load
@@ -16,6 +17,7 @@ from .provision_apps import call
 
 API = "http://127.0.0.1:18084/api/v2/"
 NAME = "NetOps | SolarWinds reconciliation"
+KIND = "NetOps | Poller identity"
 
 
 def admin():
@@ -25,78 +27,21 @@ def admin():
     return s
 
 
-def install(ensure, org, inventory):
-    project = ensure(
-        "projects",
-        "Network inventory reconciliation",
-        organization=org,
-        scm_type="",
-        local_path="netops",
-    )
-    ee = ensure(
-        "execution_environments",
-        "NetOps pinned",
-        image="netops.local/ee:" + Path("VERSION").read_text().strip(),
-        pull="never",
-    )
-    kind = ensure(
-        "credential_types",
-        "NetOps | Poller identity",
-        kind="cloud",
-        inputs={
-            "fields": [
-                {
-                    "id": "binding",
-                    "label": "Machine binding",
-                    "type": "string",
-                    "secret": True,
-                    "multiline": True,
-                }
-            ],
-            "required": ["binding"],
-        },
-        injectors={
-            "file": {"template": "{{ binding }}"},
-            "env": {"NETOPS_JOB_FILE": "{{ tower.filename }}"},
-        },
-    )
-    job = ensure(
-        "job_templates",
-        NAME,
-        inventory=inventory,
-        project=project,
-        execution_environment=ee,
-        playbook="reconcile.yml",
-        allow_simultaneous=False,
-        timeout=600,
-        forks=1,
-    )
-    save(
-        STATE / "poller.json",
-        {"job": job, "kind": kind, "org": org, "project": project, "ee": ee, "inventory": inventory},
-    )
+def expected():
+    """The reviewed template definition in gitops/awx/job-templates.yml."""
+    doc = yaml.safe_load(Path("gitops/awx/job-templates.yml").read_text(encoding="utf-8"))
+    return next(item for item in doc["job_templates"] if item["name"] == NAME)
 
 
-def schema(nb, client, token):
-    for name in ["orion_key", "orion_ip", "orion_model"]:
-        field = nb.one("extras/custom-fields", name=name)
-        if not field:
-            nb.api(
-                "POST",
-                "extras/custom-fields",
-                json={
-                    "name": name,
-                    "type": "text",
-                    "object_types": ["dcim.device"],
-                    "group_name": "SolarWinds",
-                    "filter_logic": "exact",
-                    "is_cloneable": False,
-                    "ui_visible": "if-set",
-                    "search_weight": 400,
-                },
-            )
-        elif field["filter_logic"]["value"] != "exact" or field["type"]["value"] != "text":
-            raise ValueError("conflicting orion custom fields")
+def lookup(api, resource, name):
+    found = api("GET", resource, params={"name": name})["results"]
+    if len(found) != 1:
+        raise ValueError(f"apply gitops/awx first (automation/awx-objects.yml): {resource} {name}")
+    return found[0]
+
+
+def provision_identity(nb, client, token):
+    """Scoped NetBox identity for the reconciler. Custom fields and tags are data in gitops/netbox."""
     if (STATE / "poller-token").exists():
         return
     name = "inventory-reconciler"
@@ -182,24 +127,27 @@ def grant(policy, source):
 
 def control(action, path=None):
     statefile = STATE / "poller.json"
-    ids = json.loads(statefile.read_text())
+    ids = json.loads(statefile.read_text()) if statefile.exists() else {}
     with admin() as client:
 
         def api(method, resource, **opts):
             return call(client, method, API + resource + "/", **opts)
 
-        job = f"job_templates/{ids['job']}"
-        obj = api("GET", job)
+        want = expected()
+        obj = lookup(api, "job_templates", NAME)
+        summary = obj["summary_fields"]
         if (
-            obj["name"] != NAME
-            or obj["project"] != ids["project"]
-            or obj["inventory"] != ids["inventory"]
-            or obj["execution_environment"] != ids["ee"]
-            or obj["playbook"] != "reconcile.yml"
+            summary["project"]["name"] != want["project"]
+            or summary["inventory"]["name"] != want["inventory"]
+            or summary["execution_environment"]["name"] != want["execution_environment"]
+            or obj["playbook"] != want["playbook"]
             or obj["allow_simultaneous"]
             or obj["ask_variables_on_launch"]
+            or obj["survey_enabled"]
         ):
             raise ValueError("controller template drift")
+        job = f"job_templates/{obj['id']}"
+        ids["job"] = obj["id"]
         if action in ("run", "bind"):
             for _ in range(45):
                 instances = api("GET", "instances")["results"]
@@ -254,8 +202,8 @@ def control(action, path=None):
                 "credentials",
                 json={
                     "inputs": inputs,
-                    "credential_type": ids["kind"],
-                    "organization": ids["org"],
+                    "credential_type": lookup(api, "credential_types", KIND)["id"],
+                    "organization": api("GET", f"projects/{obj['project']}")["organization"],
                     "name": NAME,
                 },
             )["id"]

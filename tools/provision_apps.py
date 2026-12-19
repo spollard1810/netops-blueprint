@@ -6,10 +6,7 @@ from pathlib import Path
 
 import requests
 
-from netops import camera_sync, change, diagnostics, intent_netbox, portmap
 from netops.netbox import NetBox
-from netops_inventory import setup
-from netops_inventory.model import load
 
 from .identity import STATE, password, save
 
@@ -121,31 +118,6 @@ def gitea():
                 )
 
 
-def controller():
-    with requests.Session() as client:
-        client.trust_env = False
-        client.auth = ("admin", password("awx"))
-
-        def ensure(path, name, **fields):
-            url = "http://127.0.0.1:18084/api/v2/" + path + "/"
-            items = call(client, "GET", url, params={"name": name})["results"]
-            if len(items) > 1:
-                raise ValueError("ambiguous AWX name")
-            if items:
-                return items[0]["id"]
-            return call(client, "POST", url, json={"name": name, **fields})["id"]
-
-        org = ensure("organizations", "Network Operations")
-        inventory = ensure("inventories", "Approved devices", organization=org)
-        for team in ["Readers", "Engineers", "Approvers"]:
-            ensure("teams", team, organization=org)
-        for item in setup.credential_types():
-            ensure("credential_types", **item)
-        from . import poller
-
-        poller.install(ensure, org, inventory)
-
-
 def netbox():
     api_url = "http://127.0.0.1:8081/api/"
 
@@ -173,21 +145,10 @@ def netbox():
 
         nb = Local()
         try:
-            fields = {"url": api_url, "fields": camera_sync.schema(nb)}
-            camera_sync.publish(nb, fields, change.digest(fields))
-            compliance = intent_netbox.definitions(nb)
-            intent_netbox.apply(nb, compliance, change.digest(compliance))
-            ports = portmap.schema(nb)
-            portmap.publish(nb, ports, change.digest(ports))
-            cfg = diagnostics.profile(load(Path("inventory/diagnostics.yml")))
-            plan = diagnostics.plan(nb, cfg, "views")
-            diagnostics.apply(nb, plan, change.digest(plan))
+            # Custom fields, links and tags are data: automation/netbox-objects.yml. AWX objects: automation/awx-objects.yml.
             from . import poller
 
-            poller.schema(nb, client, token)
-            for slug in ["netdisco-approved", "mac-notify-approved", "solarwinds-approved"]:
-                if not nb.one("extras/tags", slug=slug):
-                    nb.api("POST", "extras/tags", json={"slug": slug, "name": slug})
+            poller.provision_identity(nb, client, token)
             if not (STATE / "netbox-reader.json").exists():
                 title = "Network inventory · review only"
                 source = nb.one("core/data-sources", name=title) or nb.api(
@@ -224,8 +185,8 @@ def netbox():
             nb.api("DELETE", f"users/tokens/{token_id}")
 
 
-def initialize(cfg):
-    for stage in [users, gitea, netbox] + ([controller] if cfg["controllers"] else []):
+def initialize():
+    for stage in [users, gitea, netbox]:
         flag = STATE / ("configured-" + stage.__name__)
         if not flag.exists():
             print("Initializing", stage.__name__, flush=True)
