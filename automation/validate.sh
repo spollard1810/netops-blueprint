@@ -110,11 +110,12 @@ check_tofu() {
     image=$(sed -n 's/^TOFU_IMAGE=//p' automation/semaphore-objects.sh)
     [ -n "$image" ] || { echo "FAIL: TOFU_IMAGE not found in automation/semaphore-objects.sh" >&2; exit 1; }
     tofu() {
-        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e TF_DATA_DIR=/tmp/tofu \
-            -v "$PWD:/repo" -w /repo/gitops/semaphore "$image" "$@"
+        # Provider cache in the run's scratch directory so init and validate share it; the lock file stays read-only.
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e TF_DATA_DIR=/work/tofu \
+            -v "$PWD:/repo:ro" -v "$work:/work" -w /repo/gitops/semaphore "$image" "$@"
     }
     tofu fmt -check -recursive -diff
-    tofu init -backend=false -input=false
+    tofu init -backend=false -input=false -lockfile=readonly
     tofu validate
 }
 
