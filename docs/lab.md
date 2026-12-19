@@ -1,4 +1,36 @@
-# Disposable FRR and NetBox lab
+# Lab: vEOS switches, FRR routers and simulators
+
+## vEOS lab switches
+
+Two Arista vEOS 4.23 switches run as containers (`lab/devices/`, QEMU under KVM): `lab-sw1` (172.31.0.11) and
+`lab-sw2` (172.31.0.12) on the `netops-mgmt` Docker network, cabled Ethernet1 to Ethernet1 through a UDP tunnel.
+Each container's address is the switch's management address (SSH 22, SNMP 161/udp forwarded into Management1).
+The reviewed lab inventory is `inventory/devices.yml`; the vEOS device type is a local catalog entry
+(`catalog/device-types/Arista/vEOS.yaml`). Lab only: closed network, never production addresses or accounts.
+
+```sh
+docker network create --subnet 172.31.0.0/24 netops-mgmt         # once (foundation.sh creates it too)
+VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/lab-secrets \
+  docker compose -f lab/devices/compose.yaml up -d --build          # first boot ~3 min
+docker attach lab-sw1                                               # console; detach Ctrl-P Ctrl-Q
+```
+
+`VEOS_IMAGE_DIR` holds `hda.qcow2` and `cdrom.iso` from the reviewed vEOS tgz (not in Git). `LAB_SECRETS` holds
+`lab_admin_password`, `lab_ro_password`, `lab_rw_password`, `lab_snmp_community`. First start writes the startup
+config (`lab/devices/configs/*.cfg`), serial, MAC and "ZTP off" onto the flash; `write memory` survives restarts;
+delete the volume to factory-reset. Accounts: `netops-ro` (Oxidized, Netdisco checks, plans), `netops-rw` (approved
+applies, stored only at `devices/write` in OpenBao), `admin` (console).
+
+What the lab proves end to end: Oxidized archives both configurations (encrypted commits in `config-archive`);
+Netdisco discovers both switches and their LLDP link (no end hosts sit behind Ethernet2, so there is no MAC history yet); `description plan` (NetOps) prints a SHA256;
+`description` (NetOps write) with that SHA256 backs up, writes `Ethernet2` and reads it back; a wrong digest and an
+undeclared `approval` on the plan template are refused. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
+Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS
+reports `EOS version ...`.
+
+Cisco IOU images need a host-bound `iourc` license file; add an IOU service only after it is provided.
+
+## Disposable FRR and NetBox lab
 
 ## Maintenance rehearsal
 
@@ -16,7 +48,7 @@ For real compatibility, obtain an approved [SolarWinds evaluation](https://docum
 
 ## Routing lab
 
-Run on an approved isolated Linux Docker host with Python 3.12+, Compose 2.30+, OpenSSL, a free `198.18.77.0/24` container subnet and no existing `netops-frr` project. Use a separate clean clone. Never copy production dotenv, vault files, firmware, user credentials or live inventory into this lab. The lab has no published ports. The Compose network and the router fabric are internal. No network mode host, privileged containers, device passthrough or SSH to the routers. Data passes through the lab runner via explicit Docker exec/copy.
+Run on an approved isolated Linux Docker host with Python 3.12+, Compose 2.30+, OpenSSL, a free `198.18.77.0/24` container subnet and no existing `netops-frr` project. Use a separate clean clone. Never copy production dotenv, OpenBao data, firmware, user credentials or live inventory into this lab. The lab has no published ports. The Compose network and the router fabric are internal. No network mode host, privileged containers, device passthrough or SSH to the routers. Data passes through the lab runner via explicit Docker exec/copy.
 
 ```bash
 export LAB_PROJECT=netops-lab-poc

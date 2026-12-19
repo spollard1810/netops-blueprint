@@ -137,7 +137,9 @@ class IdentityTests(unittest.TestCase):
             "              LABSW1000001\n"
         )
         body = "! device: lab-sw1 (vEOS, EOS-4.23.2.1F)\nhostname lab-sw1\n"
-        self.assertEqual(oxidized.parse("eos", header, body), Facts("vEOS", "LABSW1000001", "4.23.2.1F"))
+        self.assertEqual(
+            oxidized.parse("eos", header, body), Facts("vEOS", "LABSW1000001", "4.23.2.1F")
+        )
         with self.assertRaises(ValueError):
             oxidized.parse("eos", header.replace("LABSW1000001", ""), body)
 

@@ -2,21 +2,23 @@
 
 **[Platform map](docs/platform.md): which container owns what, where to edit it, and how changes flow through Git.** Start there.
 
-**Full appliance · 0.6.0-rc2:** [Verify and install the signed Ubuntu release](docs/appliance.md). No agent or migration required. Includes local accounts, persistent Vault, AWX, Argo CD, NetBox diagnostics, Netdisco, Gitea and recurring inventory intake. The dedicated VM installer requires the built archive, not a Git checkout. [One environment file](examples/appliance/environment.yml) · [Vault and Git setup](docs/environment.md) · [SolarWinds ↔ AWX ↔ NetBox policy](examples/appliance/reconcile.yml) · [API repair index](docs/api-index.md). External connections and writer schedules start disabled.
+**Platform:** NetBox, Netdisco, Oxidized, Gitea, Semaphore (jobs), OpenBao (secrets), Caddy (HTTPS, internal CA), PostgreSQL, Valkey and Gatus, all in one Docker Compose project. Every job is defined once in [automation/catalog.yml](automation/catalog.yml); every credential a job may read is named once in [automation/secrets.yml](automation/secrets.yml). [Signed appliance install](docs/appliance.md) · [Docker host runbook](docs/ubuntu.md) · [environment and secrets](docs/environment.md) · [config as code](gitops/README.md) · [vEOS lab](docs/lab.md#veos-lab-switches) · [API repair index](docs/api-index.md). External connections and schedules start disabled.
 
 **[Configuration compliance](docs/intent.md)** compares managed resources from Git intent, a separately reviewed baseline and encrypted running snapshots. Start with `netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml`. No implicit baseline, whole-device replacement or automatic remediation. Use only the signed artifacts matching this revision. The previous release is not an in-place upgrade target.
 
-**Compose-only alternative.** On a fresh, dedicated Ubuntu VM with Docker Compose v2.30+, Git, OpenSSL and curl, use the [first boot runbook](docs/ubuntu.md#first-boot) and the [infrastructure-only prompt](AGENT_PROMPT.md#fresh-poc). From the reviewed private checkout:
+**Fresh host.** On a dedicated Ubuntu VM or Docker host with Docker Compose v2.30+, Git, OpenSSL, curl and Python 3, use the [first boot runbook](docs/ubuntu.md#first-boot) and the [infrastructure-only prompt](AGENT_PROMPT.md#fresh-poc). From the reviewed private checkout:
 
 ```sh
-sh automation/foundation.sh init
+sh automation/foundation.sh init        # every service, random secrets, localhost only
+sh automation/openbao.sh init           # then unseal, policies
+sh automation/semaphore-objects.sh plan # then apply <sha256>: job templates from the catalog
 ```
 
-This starts empty NetBox, Netdisco, Gitea and Gatus with PostgreSQL, Valkey and workers. Localhost only. No job migration, network credentials, production inventory, Okta, or prior database required. Set up local administrators separately. Use `status`, `stop` and `up` for the same installation. Add [empty AWX and Argo CD](docs/ubuntu.md#awx--argo-cd) separately when the base is working.
+No job migration, network credentials, production inventory, Okta or prior database required. Use `status`, `stop` and `up` for the same installation.
 
-**Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [local credential GUI and mTLS](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
+**Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [credential onboarding](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
 
-**Changing an existing NetBox or AWX?** Give your agent the [migration prompt](AGENT_PROMPT.md#existing-environment), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). A fresh PoC elsewhere does not require this assessment.
+**Changing an existing NetBox or job controller (e.g. AWX)?** Give your agent the [migration prompt](AGENT_PROMPT.md#existing-environment), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). A fresh PoC elsewhere does not require this assessment.
 
 | Stage | Repository for operational changes | Identity |
 |---|---|---|
@@ -24,7 +26,7 @@ This starts empty NetBox, Netdisco, Gitea and Gatus with PostgreSQL, Valkey and 
 | After PoC acceptance | Private GitHub Enterprise, after a reviewed [cutover](docs/migration.md#github-enterprise-cutover) | Keep current application logins; follow the destination Git host's access policy |
 | Optional later project | Same private operational repository | Evaluate [Okta federation](docs/identity.md) separately |
 
-This public repository is **reference material only**. Never use it as an AWX project, Argo CD sync source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
+This public repository is **reference material only**. Never use it as a Semaphore repository, deployment source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
 
 **Device lifecycle · 0.4.0:** [Register a planned device, provision a switch hostname, enroll in SolarWinds, compare encrypted backups and publish Netdisco observations](docs/operations.md#device-lifecycle). Rehearse with `sh lab/lifecycle.sh` on a clean Linux builder. The included SWIS simulator is not a licensed SolarWinds instance.
 
@@ -37,40 +39,39 @@ Start with [guided onboarding](docs/onboarding.md), [agent contract](AGENTS.md),
 ```mermaid
 flowchart LR
   sw[SolarWinds NodeIDs] --> pr[Git review]
-  pr --> awx[AWX jobs]
-  pr --> argo[Argo CD]
-  argo --> awx
-  awx --> hw[Approved device or controller]
+  pr --> sem[Semaphore jobs]
+  bao[OpenBao credentials] --> sem
+  sem --> hw[Approved device or controller]
+  nd[Netdisco observations] --> sem
   hw --> f[Normalized facts]
   f --> nb[NetBox]
-  nb -->|Active and approved| enrollment[AWX SolarWinds enrollment]
+  nb -->|Active and approved| enrollment[SolarWinds enrollment job]
   enrollment -->|NodeID proposal| pr
   f --> diode[Optional external Diode]
   diode --> nb
   types[Git-pinned hardware catalog] --> nb
-  hw --> age[age encrypted snapshots]
+  ox[Oxidized] --> age[age encrypted snapshots]
   age --> archive[Separate Git archive]
-  nd[Netdisco observations] --> pr
+  nd --> pr
   pr --> chart[Editable Mermaid]
   chart -->|Reviewed site image| nb
   axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
-  pg --> awx
-  nd --> awx
+  pg --> sem
   local[Existing local users and groups] --> nb
-  local --> awx
+  local --> sem
 ```
 
 ## Onboard a brownfield site
 
-Start with the [SolarWinds to NetBox admission policy](docs/admission.md) and [switch prerequisites, command templates and AWX rollout](docs/switch-bootstrap.md). `examples/bootstrap.yml` is an offline rehearsal, not authorization. Review all 13 targets locally with `netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json`. The optional [AWX playbook](automation/bootstrap.yml) separates inventory intake, planning, approval and single-switch Netdisco refresh. APs and controllers are observation-only. Protect both ends of every wireless bridge.
+Start with the [SolarWinds to NetBox admission policy](docs/admission.md) and [switch prerequisites, command templates and job rollout](docs/switch-bootstrap.md). `examples/bootstrap.yml` is an offline rehearsal, not authorization. Review all 13 targets locally with `netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json`. The optional [bootstrap playbook](automation/bootstrap.yml) separates inventory intake, planning, approval and single-switch Netdisco refresh. APs and controllers are observation-only. Protect both ends of every wireless bridge.
 
 ## Bursty MAC events
 
-Keep native Netdisco polling. `netops refresh` asks Netdisco to walk one approved switch for an operator or event. If event damping is ever needed, put Event-Driven Ansible throttling (`throttle: once_within`) in front of it; never launch AWX per notification.
+Keep native Netdisco polling. `netops refresh` asks Netdisco to walk one approved switch for an operator or event. If event damping is ever needed, put Event-Driven Ansible throttling (`throttle: once_within`) in front of it; never launch a job per notification.
 
 ## Add a recorder to NetBox camera inventory
 
-Edit [inventory/cameras.yml](inventory/cameras.yml) in the private Gitea project during the PoC, then in the private Enterprise project after cutover. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in AWX and manual Argo CD promotion. No NetBox plugin or access to its database is required.
+Edit [inventory/cameras.yml](inventory/cameras.yml) in the private Gitea project during the PoC, then in the private Enterprise project after cutover. One reviewed row per NVR, **not** per camera. The shipped registry is empty; offline tests use separate fixtures. Run `python -m netops_inventory.setup check-nvrs` from the installed workspace. [Recorder onboarding](docs/onboarding.md#recorder-targets-in-git) covers the existing PostgreSQL updater, optional NetBox ID checks in Semaphore and manual Argo CD promotion. No NetBox plugin or access to its database is required.
 
 ## Run locally, no device access
 
@@ -90,7 +91,7 @@ netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/o
 python -m netops_inventory.setup check-nvrs
 ```
 
-**[Network Diagnostics](docs/onboarding.md#network-diagnostics):** Start on the NetBox homepage. Find a camera by name or browse site counts and open a problem list. Review the last switch and port, follow the MAC to Netdisco, or open the approved AWX template. No plugin or independent dashboard. Adopt [the shared views](inventory/diagnostics.yml) separately from reader permissions; the default grants no access.
+**[Network Diagnostics](docs/onboarding.md#network-diagnostics):** Start on the NetBox homepage. Find a camera by name or browse site counts and open a problem list. Review the last switch and port, follow the MAC to Netdisco, or open the job history in Semaphore. No plugin or independent dashboard. Adopt [the shared views](inventory/diagnostics.yml) separately from reader permissions; the default grants no access.
 
 ## Ownership
 
@@ -99,8 +100,8 @@ python -m netops_inventory.setup check-nvrs
 | Private Gitea, then GitHub Enterprise | approved targets, hardware YAML, links, recipes, change requests and deployment | store plaintext configuration, tokens or interactive logs |
 | SolarWinds | candidate address for an approved NodeID | enroll targets or overwrite approved mappings |
 | NetBox | DCIM/IPAM, canonical hardware and approved cabling | infer cable or device identity from a learned MAC |
-| AWX | credential binding, schedules, approval, audit history | launch arbitrary commands or accept untrusted branches |
+| Semaphore | job launch, schedules, run history, who may launch which job | hold job credentials, launch arbitrary commands or accept untrusted branches |
+| OpenBao | every job credential, readable per job class | unseal itself or hand write credentials to read jobs |
 | Netdisco / AXIS | switch sightings, neighbor observations, NVR inventory and camera identifiers | infer camera health or control any camera or recorder |
-| Argo CD | Kubernetes AWX operator and instance | run device changes on cluster sync |
 
-The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI is usable without Kubernetes; camera inventory is optional. Reuse existing NetBox, Gitea, Netdisco and AWX installations independently. Neither Okta nor Keycloak is required. Only one system should own each write path. The core flow does not need Diode, emulators or Kubernetes credentials.
+The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI runs without the platform; camera inventory is optional. Reuse existing NetBox, Gitea and Netdisco installations independently. Okta is not required. Only one system should own each write path. The core flow does not need Diode or emulators.

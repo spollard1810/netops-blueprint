@@ -16,12 +16,14 @@ on the approved new host. On a repeat use status or up, never recreate state.
 Report service readiness, loopback URLs, secret escrow location (not values),
 and operator steps for first local admin login. Have the operator create
 accounts privately. Check persistence after stop/up. No job migration, switch
-or SolarWinds credentials, inventory, polling, webhooks, triggers, SSO, vault
-lab, or production data. Do not point automation at the public repository.
+or SolarWinds credentials, inventory, polling, webhooks, triggers, SSO, secret
+values, or production data. Do not point automation at the public repository.
 
-Stop after the base is healthy. Separately propose the empty AWX and Argo CD
-stage on a new dedicated K3s cluster; do not use an ambient kubeconfig. No
-application sync or AWX job imports. Report what was verified vs deferred.
+Stop after the base is healthy. Separately propose the Semaphore, OpenBao and
+Caddy stage (profiles jobs, secrets, edge in state/foundation/compose.env) on
+the same host; no OpenBao init or unseal without the operators present, no
+secret values, no application sync or job runs. Report what was verified vs
+deferred.
 ```
 
 ## Existing environment
@@ -52,7 +54,8 @@ Use synthetic mock endpoints only. Do not enroll devices or suppress alerts.
 
 CURRENT STATE — PRESERVE IT
 - The private Gitea project is the sole operational Git source during the PoC.
-  Keep its existing branch protections, CI, webhooks, AWX project and history.
+  Keep its existing branch protections, CI, webhooks, job-runner project (AWX
+  or Semaphore) and history.
   Never wire public GitHub to internal jobs, runners, backups, or deployment.
 - Authentication is LOCAL. Some services and devices have existing logins.
   Preserve account IDs, memberships, effective roles, API/SCM credential
@@ -65,20 +68,21 @@ CURRENT STATE — PRESERVE IT
   project. Confirm Cloud vs Server before planning runners and credentials.
   Require a freeze, parity checks, protected branches, a read-only project
   sync, one active trigger path and a rollback window. Do not cut over now.
-- Okta is NOT deployed or required. Do not install Keycloak, activate an SSO
-  profile or require federation for this work. Preserve application-local
+- Okta is NOT deployed or required. Do not install an SSO broker, activate an
+  SSO profile or require federation for this work. Preserve application-local
   roles so a later, independently approved Okta pilot can map to them.
 
 DESIGN AND SCOPE
-- Reuse the existing NetBox deployment, AWX workflows, inventory updater,
-  PostgreSQL, approved monitoring and secret storage. Prefer supported native
+- Reuse the existing NetBox deployment, AWX workflows (or Semaphore templates),
+  inventory updater, PostgreSQL, approved monitoring and secret storage (OpenBao
+  or the enterprise manager). Prefer supported native
   features. No forks, wholesale imports, new dashboards, NetBox plugins or
   duplicate collectors. Explain where the destination is already stronger.
 - NetBox is the operator entry point: search a camera or site, see the last
   trusted attachment and timestamp, then follow authorized diagnostic links.
   Keep the inventory model outside the UI. Netdisco owns MAC history and port
   observations. SolarWinds supplies monitored object IDs, availability and
-  dependencies. AWX executes approved operations; Git records reviewed intent.
+  dependencies. The job runner (AWX or Semaphore) executes approved operations; Git records reviewed intent.
   Keep one writer per field and scope; never publish the same data through
   both NetBox REST and Diode. Never write to NetBox or Netdisco tables.
 - Assess existing config comparison, hardware staging, SWIS enrollment,
