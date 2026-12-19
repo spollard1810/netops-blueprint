@@ -267,21 +267,27 @@ class IndependentApproval(unittest.TestCase):
         self.assertEqual(
             access.members(self.DOC),
             {
-                "NetOps": {"alice": "task_runner", "Bob@example.org": "task_runner", "carol": "task_runner",
-                           "dave": "guest"},
+                "NetOps": {
+                    "alice": "task_runner",
+                    "Bob@example.org": "task_runner",
+                    "carol": "task_runner",
+                    "dave": "guest",
+                },
                 "NetOps write": {"alice-adm": "task_runner", "bob-adm": "task_runner"},
             },
         )
 
     def test_plans_write_records_that_only_applies_can_read_and_people_cannot_touch(self):
-        records = f'{SECRETS["mount"]}/data/{SECRETS["approvals"]}/*'
+        records = f"{SECRETS['mount']}/data/{SECRETS['approvals']}/*"
         read = credentials.policy(SECRETS, "read")
         write = credentials.policy(SECRETS, "write")
         editor = credentials.policy(SECRETS, "editor")
         self.assertIn(f'path "{records}" {{ capabilities = ["create", "update"] }}', read)
         self.assertNotIn(f'path "{records}" {{ capabilities = ["read"] }}', read)
         self.assertIn(f'path "{records}" {{ capabilities = ["read"] }}', write)
-        self.assertNotRegex(write, rf'"{re.escape(records)}" {{ capabilities = \[[^]]*"(create|update)"')
+        self.assertNotRegex(
+            write, rf'"{re.escape(records)}" {{ capabilities = \[[^]]*"(create|update)"'
+        )
         self.assertIn(f'path "{records}" {{ capabilities = ["deny"] }}', editor)
 
 

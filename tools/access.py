@@ -36,7 +36,11 @@ def load(path=FILE):
         owner[account.lower()] = who
 
     for person, roles in people.items():
-        if not isinstance(roles, dict) or "operator" not in roles or not roles.keys() <= {"operator", "approver"}:
+        if (
+            not isinstance(roles, dict)
+            or "operator" not in roles
+            or not roles.keys() <= {"operator", "approver"}
+        ):
             raise ValueError(f"{person}: needs operator and, for approvers, approver")
         for account in roles.values():
             claim(account, person)
@@ -49,7 +53,9 @@ def members(doc):
     """{project name: {account: role}} that gitops/semaphore/access.tf assigns."""
     read = {roles["operator"]: "task_runner" for roles in doc["people"].values()}
     read.update({account: "guest" for account in doc["viewers"]})
-    write = {roles["approver"]: "task_runner" for roles in doc["people"].values() if "approver" in roles}
+    write = {
+        roles["approver"]: "task_runner" for roles in doc["people"].values() if "approver" in roles
+    }
     return {READ: read, WRITE: write}
 
 
@@ -66,7 +72,9 @@ def approve(doc, applier, planners):
     if person is None or doc["people"][person].get("approver", "").lower() != applier.lower():
         raise ValueError(f"{applier} is not an approver account in automation/access.yml")
     if not planners:
-        raise ValueError("no recorded plan for this digest; run the `<job> plan` template in NetOps first")
+        raise ValueError(
+            "no recorded plan for this digest; run the `<job> plan` template in NetOps first"
+        )
     if any(person_of(doc, planner) == person for planner in planners):
         raise ValueError(f"{person} planned this change; another person must approve it")
     return person
