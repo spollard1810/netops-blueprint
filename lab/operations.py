@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from lab.monitoring import Monitoring
 from lab.swis import simulator
-from netops import change, collectors, maintenance, profiles, qualification, solarwinds, transition
+from netops import change, collectors, maintenance, profiles, qualification, transition
 from netops_inventory import source, swis
 from netops_inventory.model import inventory, load
 
@@ -60,7 +60,7 @@ def rehearse():
         rows = swis.approved_nodes(devices)
         if source.proposal(devices, rows) != source.proposal(devices, load(EX / "swis.json")):
             raise ValueError("mock Orion identity mismatch")
-        api = solarwinds.Swis()
+        api = swis.Client()
 
         def snapshot():
             return api.post("Lab/Snapshot", {})

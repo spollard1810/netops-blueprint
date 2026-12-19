@@ -14,7 +14,7 @@ from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, SWITCH_ROLES, load
 
-from . import collectors
+from . import backup, collectors
 
 # ansible_network_os per platform (netops_inventory.model.PLATFORMS); collections pinned in automation/collections.yml.
 NETWORK_OS = {name: p.network_os for name, p in PLATFORMS.items() if p.network_os}
@@ -168,7 +168,6 @@ def description(device, document, raw, approval=None, *, verify=False, recheck=N
     if approval and not converged:
         if recheck:
             recheck(facts, config)
-        from . import backup
 
         revision = backup.save(device, config, facts=facts)
     return {

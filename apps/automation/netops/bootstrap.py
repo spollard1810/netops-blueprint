@@ -8,7 +8,7 @@ from ipaddress import ip_address, ip_interface
 
 from netops_inventory.model import Facts, identifier, label, load
 
-from . import change, refresh
+from . import backup, change, refresh
 from .catalog import definition
 from .netbox import NetBox
 
@@ -342,8 +342,6 @@ def execute(policy, inventory, library, name, raw, approval=None, *, verify=Fals
     if approval:
         change.authorize(document, approval)
         if operations:
-            from . import backup
-
             revision = backup.save(device, config)
     return {
         "sha256": change.digest(document),

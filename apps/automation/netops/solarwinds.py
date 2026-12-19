@@ -1,26 +1,12 @@
 """Create one approved Orion node and reconcile missing pollers, never overwrite a node."""
 
-import os
 import re
 from dataclasses import asdict, replace
 from ipaddress import ip_address
 
-from netops_inventory.source import endpoint, request
-from netops_inventory.swis import ROOT
+from netops_inventory.swis import Client
 
 from . import change, provision
-
-
-class Swis:
-    def __init__(self):
-        self.url = endpoint("SWIS_URL") + ROOT
-        self.auth = (os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"])
-
-    def post(self, method, body):
-        return request("POST", self.url + method, auth=self.auth, json=body).json()
-
-    def query(self, sql, **params):
-        return self.post("Query", {"query": sql, "parameters": params})["results"]
 
 
 def _node(order):
@@ -111,7 +97,7 @@ def plan(client, order, hardware):
 
 
 def enroll(order, hardware, devices, approval, *, expected_device_id=None):
-    client = Swis()
+    client = Client()
     document = plan(client, order, hardware)
     if expected_device_id is not None and document["netbox_id"] != expected_device_id:
         raise ValueError("upstream admission ID changed")

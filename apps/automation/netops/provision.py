@@ -7,7 +7,7 @@ from ipaddress import ip_address
 
 from netops_inventory.model import Device, Facts, load
 
-from . import change, collectors, netbox
+from . import backup, change, collectors, netbox
 from .catalog import definition
 
 
@@ -166,7 +166,6 @@ def _hostname(config):
 
 def identity(order, hardware, library, approval, raw=None, *, verify=False):
     """Gate one hostname change; return Ansible vars. With an approval also archive the old config."""
-    from . import backup
 
     device = order.device
     if not order.previous_hostname:

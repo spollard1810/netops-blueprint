@@ -32,17 +32,23 @@ def fetch(name, client, send, secret):
     return assess(collect_nodes(query), [])["candidates"]
 
 
+class Client:
+    """The one SWIS JSON client: SWIS_URL, SWIS_USER, SWIS_PASSWORD over the shared HTTPS rules (source.request)."""
+
+    def __init__(self):
+        self.url = endpoint("SWIS_URL") + ROOT
+        self.auth = (os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"])
+
+    def post(self, method, body):
+        return request("POST", self.url + method, auth=self.auth, json=body).json()
+
+    def query(self, sql, **params):
+        return self.post("Query", {"query": sql, "parameters": params})["results"]
+
+
 def snapshot():
     """One bounded SWIS snapshot with a matching independent count; never contact a node."""
-    url = endpoint("SWIS_URL") + ROOT + "Query"
-    auth = (os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"])
-
-    def query(statement, **params):
-        return request("POST", url, auth=auth, json={"query": statement, "parameters": params}).json()[
-            "results"
-        ]
-
-    return collect_nodes(query)
+    return collect_nodes(Client().query)
 
 
 def collect_nodes(query):
@@ -73,18 +79,15 @@ def collect_nodes(query):
 
 
 def approved_nodes(devices: list[Device]) -> list[dict]:
+    client = Client()
     rows = []
     for start in range(0, len(devices), 100):
         params = {f"id{i}": int(d.source_id) for i, d in enumerate(devices[start : start + 100])}
         bind = ",".join("@" + k for k in params)
-        response = request(
-            "POST",
-            endpoint("SWIS_URL") + ROOT + "Query",
-            auth=(os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"]),
-            json={
-                "query": f"SELECT NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID IN ({bind})",
-                "parameters": params,
-            },
+        rows.extend(
+            client.query(
+                f"SELECT NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID IN ({bind})",
+                **params,
+            )
         )
-        rows.extend(response.json()["results"])
     return rows
