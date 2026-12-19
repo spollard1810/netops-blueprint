@@ -1,24 +1,27 @@
 #!/bin/bash
+# Root operator commands on an installed host (/srv/netops). Everything runs through the same scripts an
+# unprivileged Docker host uses: automation/foundation.sh (services), automation/openbao.sh (secrets),
+# automation/semaphore-objects.sh (jobs), tools/appliance.py (feeds, checks).
 set -euo pipefail
 [[ $EUID = 0 ]] || { echo 'Run with sudo.'; exit 2; }
 cd /srv/netops
 umask 077
 unset COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_FILE DOCKER_CONTEXT DOCKER_HOST
 export PYTHONPATH=/srv/netops/apps/automation:/srv/netops/packages/inventory:/srv/netops
-APPLIANCE_HOST=$(jq -er .hostname state/platform.json)
-export APPLIANCE_HOST
-controllers() { if jq -e '.controllers == true' state/platform.json >/dev/null; then bash automation/controllers.sh "$1"; fi; }
 platform() { /usr/bin/python3 -m tools.appliance "$@"; }
 case ${1:-help} in
   install) exec bash install.sh ;;
   initialize) platform initialize; bash automation/enable-sync.sh ;;
-  start) sh automation/foundation.sh up; controllers start; platform start; rm -f state/stopped; systemctl start netops-sync.timer ;;
-  boot) sh automation/foundation.sh up; platform start ;;
-  stop) touch state/stopped; systemctl stop netops-sync.timer netops-sync.service; platform stop; controllers stop; sh automation/foundation.sh stop ;;
-  status|doctor|verify) sh automation/foundation.sh status; controllers status; platform "$1"; systemctl is-active netops-sync.timer ;;
-  environment|configure|sync|sources|certs|unseal|reports|poller|site-plan|retire-bootstrap) platform "$@" ;;
-  logs) [[ ${2:-} =~ ^(netbox|gitea|worker|nd-web|nd-backend|health|cache|postgres)$ ]] || exit 2
-        docker compose --env-file state/foundation/compose.env -f deploy/compose/compose.yaml logs --tail=100 "$2" ;;
+  start) sh automation/foundation.sh up; sh automation/openbao.sh unseal; rm -f state/stopped; systemctl start netops-sync.timer ;;
+  boot) sh automation/foundation.sh up ;;
+  stop) touch state/stopped; systemctl stop netops-sync.timer netops-sync.service; sh automation/foundation.sh stop ;;
+  status|doctor|verify) sh automation/foundation.sh status; platform "$1"; systemctl is-active netops-sync.timer ;;
+  unseal|policies|approle) shift 0; exec sh automation/openbao.sh "$@" ;;
+  jobs) shift; exec sh automation/semaphore-objects.sh "$@" ;;
+  environment|configure|sync|sources|reports|site-plan) platform "$@" ;;
+  logs) [[ ${2:-} =~ ^[a-z-]+$ ]] || exit 2
+        project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' state/foundation/compose.env)
+        docker compose -p "$project" --env-file state/foundation/compose.env -f deploy/compose/compose.yaml logs --tail=100 "$2" ;;
   backup|restore)
     if jq -e '.settings' state/platform.json >/dev/null; then
       RESTIC_REPOSITORY=$(jq -er .settings.RESTIC_REPOSITORY state/platform.json)
@@ -27,5 +30,5 @@ case ${1:-help} in
     fi
     exec bash automation/release-ops.sh "$@" ;;
   upgrade|rollback) exec bash automation/release-ops.sh "$@" ;;
-  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | certs | environment [example|validate FILE|check PROFILE|bindings|project|run PROFILE OP ...] | configure FILE | poller bind FILE | poller run | poller pause | sync | sources | reports SOURCE | unseal | retire-bootstrap --verified-external-quorum | backup | restore | upgrade | rollback'; exit 2 ;;
+  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | unseal | policies | approle read|write|collector | jobs plan|apply SHA | environment [example|validate FILE] | configure FILE | sync | sources | reports SOURCE | site-plan ... | backup | restore | upgrade | rollback'; exit 2 ;;
 esac

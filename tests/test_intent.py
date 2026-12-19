@@ -272,34 +272,18 @@ class Settings(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 environment.validate(self.cfg | {"git": self.cfg["git"] | {field: value}})
-        self.cfg["profiles"]["audit"]["fields"]["DEVICE_PASSWORD"] = "password"
+        # Credentials belong in OpenBao (automation/secrets.yml), never in the operator file.
         with self.assertRaises(ValueError):
-            environment.validate(self.cfg)
+            environment.validate(
+                self.cfg | {"settings": self.cfg["settings"] | {"DEVICE_PASSWORD": "x"}}
+            )
+        with self.assertRaises(ValueError):
+            environment.validate(self.cfg | {"profiles": {}})
 
-    def test_disabled_missing_and_ephemeral_file(self):
-        with patch("tools.environment.lookup") as lookup:
-            with self.assertRaises(ValueError), environment.inject(self.cfg, "project"):
-                self.fail()
-            lookup.assert_not_called()
-            self.cfg["profiles"]["project"]["enabled"] = True
-            lookup.return_value = {}
-            with self.assertRaises(ValueError), environment.inject(self.cfg, "project"):
-                self.fail()
-            for value in ["synthetic-1", "synthetic-2"]:
-                lookup.return_value = {"private_key": value}
-                with environment.inject(self.cfg, "project") as env:
-                    path = Path(env["GIT_KEY_FILE"])
-                    self.assertEqual(path.read_text().strip(), value)
-                    self.assertNotIn(value, str(env))
-                    self.assertNotIn("DEVICE_PASSWORD", env)
-                self.assertFalse(path.exists())
-            self.assertNotIn("synthetic", json.dumps(environment.bindings(self.cfg)))
-
-    def test_verify_awx_secret_separation(self):
-        self.cfg["profiles"]["audit"]["enabled"] = True
-        self.cfg["profiles"]["report"]["enabled"] = True
-        plans = environment.bindings(environment.validate(self.cfg))
-        self.assertEqual(set(plans["audit"]["inputs"]), {"git_key_file", "age_identity_file"})
-        self.assertIn("netbox_token", plans["report"]["inputs"])
-        self.assertNotIn("device_password", str(plans))
-        self.assertNotIn("INTENT_CANARY", str(plans))
+    def test_describe_names_storage_without_values(self):
+        plan = environment.describe(environment.validate(self.cfg))
+        self.assertEqual(plan["sources"]["monitor"], "netops/sources/monitor")
+        self.assertEqual(
+            plan["jobs"]["devices/write"]["fields"], ["known_hosts", "password", "username"]
+        )
+        self.assertNotIn("@file", json.dumps(plan))

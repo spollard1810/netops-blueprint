@@ -12,22 +12,91 @@
   "lockFileMaintenance": {
     "enabled": true
   },
+  "pre-commit": {
+    "enabled": true
+  },
+  "docker-compose": {
+    "managerFilePatterns": [
+      "/(^|/)deploy/compose/.+\\.ya?ml$/"
+    ]
+  },
+  "terraform": {
+    "managerFilePatterns": [
+      "/^gitops/semaphore/.+\\.tf$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "description": "Galaxy collection pins in automation/collections.yml: {name: ns.coll, version: x.y.z}",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^automation/collections\\.yml$/"
+      ],
+      "matchStrings": [
+        "\\{name: (?<depName>[a-z0-9_]+\\.[a-z0-9_]+), version: (?<currentValue>[^,}\\s]+)\\}"
+      ],
+      "datasourceTemplate": "galaxy-collection"
+    },
+    {
+      "description": "OpenTofu container pin (tag and digest) in automation/semaphore-objects.sh",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^automation/semaphore-objects\\.sh$/"
+      ],
+      "matchStrings": [
+        "TOFU_IMAGE=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "uv pin in pyproject.toml; the uv image tags in deploy/**/Dockerfile follow through the uv group",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^pyproject\\.toml$/"
+      ],
+      "matchStrings": [
+        "required-version = \"==(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "astral-sh/uv",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Tool versions in Dockerfile ARGs and shell scripts, annotated: '# renovate: datasource=github-releases depName=owner/repo' on the line above 'ARG NAME=1.2.3' or 'NAME=1.2.3'",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile[^/]*$/",
+        "/^automation/.+\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+(?:ARG )?[A-Z0-9_]+=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
   "packageRules": [
     {
-      "matchManagers": [
-        "docker-compose",
-        "dockerfile",
-        "kubernetes"
+      "matchDatasources": [
+        "docker"
       ],
       "groupName": "platform images",
       "group": {
         "commitMessageTopic": "platform images"
       }
+    },
+    {
+      "description": "Semaphore server and runner image must always be the same version.",
+      "matchPackageNames": [
+        "semaphoreui/semaphore",
+        "semaphoreui/runner"
+      ],
+      "groupName": "semaphore"
+    },
+    {
+      "description": "uv in pyproject.toml and the uv image in Dockerfiles move together (validate.sh pins check).",
+      "matchPackageNames": [
+        "astral-sh/uv",
+        "ghcr.io/astral-sh/uv"
+      ],
+      "groupName": "uv"
     }
-  ],
-  "kubernetes": {
-    "managerFilePatterns": [
-      "/deploy/k8s/.+\\.ya?ml$/"
-    ]
-  }
+  ]
 }

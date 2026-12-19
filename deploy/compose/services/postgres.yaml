@@ -1,22 +1,36 @@
+# PostgreSQL for NetBox, Netdisco, Gitea, Semaphore and the OpenTofu state. Roles and databases are listed
+# once in postgres/databases; db-init applies that list on every `up` (idempotent, never drops).
+x-pg-image: &pg-image postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
 services:
   postgres:
     extends: {file: services/base.yaml, service: runtime}
-    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-    command: [postgres, -c, shared_buffers=384MB, -c, max_connections=90, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=60s]
+    image: *pg-image
+    command: [postgres, -c, shared_buffers=384MB, -c, max_connections=120, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=60s]
     mem_limit: 2048m
     cpus: 1.50
     shm_size: 256m
-    volumes: [pg:/var/lib/postgresql, ./init.sh:/docker-entrypoint-initdb.d/10-netops.sh:ro]
+    volumes: [pg:/var/lib/postgresql]
     environment:
       POSTGRES_PASSWORD: ${PG_ADMIN:?}
-      NB_DB: ${NB_DB:?}
-      GIT_DB: ${GIT_DB:?}
-      ND_DB: ${ND_DB:?}
-      TRACKER_DB: ${TRACKER_DB:?}
-      KC_DB_PASS: ${KC_DB_PASS:?}
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
       interval: 5s
       timeout: 3s
       retries: 20
+  db-init:
+    image: *pg-image
+    restart: 'no'
+    depends_on: {postgres: {condition: service_healthy}}
+    entrypoint: [sh, /init/init.sh]
+    volumes: ['./postgres:/init:ro']
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${PG_ADMIN:?}
+      NB_DB: ${NB_DB:?}
+      GIT_DB: ${GIT_DB:?}
+      ND_DB: ${ND_DB:?}
+      SEMAPHORE_DB: ${SEMAPHORE_DB:?}
+      TOFU_DB: ${TOFU_DB:?}
+      TRACKER_DB: ${TRACKER_DB:?}
 volumes: {pg: {}}

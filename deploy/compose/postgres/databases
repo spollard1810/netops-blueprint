@@ -1,0 +1,11 @@
+# One line per Postgres role. Read by postgres/init.sh (db-init service), automation/backup-databases.sh
+# and lab/recovery.py; add a service's database here and nowhere else.
+#   database NAME PASSWORD_VARIABLE [extensions=a,b]   role NAME owns database NAME (backed up)
+#   reader   NAME PASSWORD_VARIABLE database=DB         login role, read-only by default, CONNECT on DB only;
+#                                                       table/column grants belong to the owning service
+database netbox    NB_DB
+database gitea     GIT_DB
+database netdisco  ND_DB      extensions=pg_trgm,hstore
+database semaphore SEMAPHORE_DB
+database tofu      TOFU_DB
+reader   tracker   TRACKER_DB database=netdisco

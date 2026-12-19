@@ -6,13 +6,13 @@ cd "$(dirname "$0")"
 [[ $ID = ubuntu && $VERSION_ID = 24.04 && $(uname -m) = x86_64 ]] || { echo 'Ubuntu 24.04 amd64 required'; exit 1; }
 [[ -z ${DOCKER_HOST:-}${DOCKER_CONTEXT:-} && -z ${KUBECONFIG:-} ]] || { echo 'Do not use remote contexts'; exit 1; }
 [[ $(stat -c %u .) = 0 && ! -L state ]] || exit 1
-[[ -s manifests/compose.list && -s manifests/ee.tar.zst ]] || { echo 'Use the built release, not a source checkout.'; exit 1; }
+[[ -s manifests/compose.list && -s manifests/built.tar.zst ]] || { echo 'Use the built release, not a source checkout.'; exit 1; }
 chmod 700 .
 umask 077
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 if [[ ! -f state/installing ]]; then
-  [[ ! -e state/foundation && ! -e /etc/rancher/k3s && ! -e /etc/netops && ! -e /usr/local/bin/netopsctl ]] || { echo 'Existing installation; refusing initial setup'; exit 1; }
-  if ss -Hlnt | awk '{print $4}' | grep -E ':(2222|3000|5000|6443|8081|8083|18200|18201|18443|18084|18444|18445|18446|18447)$'; then echo 'Reserved port is occupied'; exit 1; fi
+  [[ ! -e state/foundation && ! -e /etc/netops && ! -e /usr/local/bin/netopsctl ]] || { echo 'Existing installation; refusing initial setup'; exit 1; }
+  if ss -Hlnt | awk '{print $4}' | grep -E ':(2222|3000|3001|5000|8081|8083|8443)$'; then echo 'Reserved port is occupied'; exit 1; fi
   [[ $(df --output=avail -k . | tail -1) -gt 41943040 && $(nproc) -ge 4 && $(awk '/MemTotal/{print $2}' /proc/meminfo) -gt 15000000 ]] || { echo 'Need 40 GiB free, 4 CPUs, 16 GB RAM minimum'; exit 1; }
   mkdir -p state
   cp "${1:-deploy/appliance/platform.json}" state/platform.json
@@ -40,16 +40,9 @@ if [[ ! -e state/packages ]]; then
       docker image tag "$tag" "${image%@*}"
     done < manifests/compose.list
   fi
+  # Locally built images (runner, oxidized) ship in the release; never rebuilt on the host.
+  zstdcat manifests/built.tar.zst | docker load >/dev/null
   touch state/packages
-fi
-if [[ -d offline ]]; then
-  # docker load preserves tags, not repository digests. Use verified local content IDs only.
-  rm -rf deploy/compose/offline.d
-  mkdir deploy/compose/offline.d
-  for file in deploy/compose/services/*.yaml; do
-    sed -E 's|image: [^ ]+@sha256:([0-9a-f]{64})|image: netops.local/locked:\1|g' "$file" > "deploy/compose/offline.d/${file##*/}"
-  done
-  sed 's|path: services/|path: offline.d/|' deploy/compose/compose.yaml > deploy/compose/offline.yaml
 fi
 install -m 755 netopsctl /usr/local/bin/netopsctl
 install -d -m 0750 state/published
@@ -59,12 +52,12 @@ python3 - <<'PY'
 from tools.identity import save
 from tools.synchronize import PLATFORM, configuration
 cfg = configuration()
-if any(source.get('enabled') for source in cfg['sources'].values()) or any(p['enabled'] for p in cfg.get('profiles',{}).values()):
-    raise SystemExit('Disable integrations on first boot; enable with netopsctl configure after Vault setup.')
+if any(source.get('enabled') for source in cfg['sources'].values()):
+    raise SystemExit('Disable feed sources on first boot; enable with netopsctl configure after OpenBao setup.')
 save(PLATFORM, cfg)
 PY
-APPLIANCE_HOST=$(jq -er .hostname state/platform.json)
-export APPLIANCE_HOST
+# Service names resolve to this host's Caddy (127.0.0.1:8443) for operators and host-side commands.
+grep -q 'netops.internal' /etc/hosts || echo '127.0.0.1 netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal openbao.netops.internal health.netops.internal' >> /etc/hosts
 python3 - <<'PY'
 from pathlib import Path
 from netops import diagnostics
@@ -77,12 +70,15 @@ file=Path('state/extra.py')
 file.write_text('DEFAULT_DASHBOARD = '+repr(widgets)+'\n')
 file.chmod(0o640)
 PY
-if [[ ! -e state/foundation/compose.env ]]; then sh automation/foundation.sh init; else sh automation/foundation.sh up; fi
-if jq -e '.controllers == true' state/platform.json >/dev/null; then bash automation/controllers.sh install; fi
+if [[ ! -e state/foundation/compose.env ]]; then
+  sh automation/foundation.sh init
+  echo "NETBOX_EXTRA_CONFIG=/srv/netops/state/extra.py" >> state/foundation/compose.env
+fi
+sh automation/foundation.sh up
 install -m644 deploy/appliance/boot.service /etc/systemd/system/netops-boot.service
 systemctl daemon-reload
 systemctl enable netops-boot.service
 netopsctl initialize
-netopsctl verify
 touch state/installed
-echo 'Ready. Read docs/appliance.md for operator access. Escrow credentials separately.'
+echo 'Services ready. Next (docs/appliance.md): sh automation/openbao.sh init, sudo netopsctl unseal,'
+echo 'sudo netopsctl policies, store credentials, sudo netopsctl jobs plan, then sudo netopsctl verify.'

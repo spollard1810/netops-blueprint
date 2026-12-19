@@ -18,6 +18,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     security_opt: ['no-new-privileges:true']
+    networks: [default, mgmt]
     tmpfs:
       - /run/oxidized:mode=0755,size=8m
       - /var/lib/oxidized:mode=0755,size=128m
@@ -39,3 +40,7 @@ secrets:
   oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}
   oxidized_git_key: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/git-key'}
   oxidized_known_hosts: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/known-hosts'}
+networks:
+  mgmt:
+    name: ${MGMT_NETWORK:-netops-mgmt}
+    external: true

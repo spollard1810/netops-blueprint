@@ -126,6 +126,21 @@ class IdentityTests(unittest.TestCase):
                 self.assertIn("hostname", body)
                 self.assertEqual(oxidized.parse(DEV[name].platform, header, body), Facts(**RAW[name]))
 
+    def test_eos_serial_with_empty_hardware_version(self):
+        # vEOS 4.23 `show inventory` as captured from the lab switch: no HW Version, serial in column 2.
+        header = (
+            "  Model                    Description\n"
+            "  ------------------------ ----------------------------------------------------\n"
+            "  vEOS                     vEOS\n\n"
+            "  HW Version  Serial Number  Mfg Date   Epoch\n"
+            "  ----------- -------------- ---------- -----\n"
+            "              LABSW1000001\n"
+        )
+        body = "! device: lab-sw1 (vEOS, EOS-4.23.2.1F)\nhostname lab-sw1\n"
+        self.assertEqual(oxidized.parse("eos", header, body), Facts("vEOS", "LABSW1000001", "4.23.2.1F"))
+        with self.assertRaises(ValueError):
+            oxidized.parse("eos", header.replace("LABSW1000001", ""), body)
+
     def test_config_body_cannot_spoof_identity(self):
         header, body = oxidized.split(OUTPUT["access-01"])
         self.assertNotIn("SPOOF", header)

@@ -18,7 +18,7 @@ from netops import (
     topology,
 )
 from netops.catalog import definition
-from netops_inventory.model import PLATFORMS, Device, Facts, inventory, load
+from netops_inventory.model import PLATFORMS, Device, Facts, Platform, inventory, load
 
 root = Path("/tmp/netops-acceptance")
 
@@ -270,7 +270,7 @@ def accept():
         print("Converged:", len(records), "devices,", len(applied), "REST writes, 2 cables")
         if os.environ.get("LIVE_FRR") == "1":
             # Register the virtual hardware only in this disposable process. No physical port inference.
-            PLATFORMS["frr"] = "FRRouting"
+            PLATFORMS["frr"] = Platform("FRRouting")
             hardware = {
                 "manufacturer": "FRRouting",
                 "model": "FRR lab router",

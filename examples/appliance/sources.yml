@@ -1,8 +1,6 @@
 # Copy outside the release; run sudo netopsctl configure /absolute/path/to/sources.yml.
 # Set enabled: true only for reviewed origins. Use a dedicated unprivileged upstream reader.
-controllers: true
 hostname: localhost
-certificate_days: 90
 interval_minutes: 15
 sources:
   monitor:

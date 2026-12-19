@@ -1,0 +1,4 @@
+# shellcheck settings for every script (install.sh, netopsctl, automation/*.sh, deploy/**, lab/*.sh).
+# Run: sh automation/validate.sh shell   (adds --severity=warning: style notes are advisory)
+# Sourced files (.venv/bin/activate, generated env files) do not exist at lint time.
+disable=SC1091

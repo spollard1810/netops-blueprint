@@ -1,4 +1,0 @@
-# Optional broker rehearsal only. Import explicitly from a lab copy of Caddyfile.
-{$SSO_HOST} {
-	reverse_proxy 127.0.0.1:8082
-}

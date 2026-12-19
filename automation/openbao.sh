@@ -1,0 +1,69 @@
+#!/bin/sh
+# OpenBao operations for the platform (service `openbao` in deploy/compose). Runs the `bao` CLI inside the
+# container, so nothing is installed on the host.
+#   init [SHARES THRESHOLD]   first start only: prints unseal key shares and the root token ONCE.
+#                             Hand each share to a different person; nothing is written to disk.
+#   unseal                    after every restart: asks for shares until unsealed (input hidden)
+#   status                    seal state
+#   policies                  (root or admin token) enable KV v2 + AppRole and (re)write the policies and roles
+#                             generated from automation/secrets.yml: netops-read, netops-write, collector, editor
+#   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
+#                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
+#   approle collector         save a NEW login for `netopsctl sync` to state/identity/sync/login.json
+# Commands that change OpenBao ask for a token on stdin (hidden); it is never stored.
+set -eu
+cd "$(dirname "$0")/.."
+env_file=state/foundation/compose.env
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$env_file")
+bao() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml exec -T openbao bao "$@"; }
+py() { PYTHONPATH=. python3 -m tools.credentials "$@"; }
+ask_token() {
+  printf 'OpenBao token: ' >&2
+  stty -echo 2>/dev/null || true; read -r BAO_TOKEN; stty echo 2>/dev/null || true; echo >&2
+  [ -n "$BAO_TOKEN" ] || { echo 'empty token' >&2; exit 1; }
+}
+authed() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml exec -T -e BAO_TOKEN="$BAO_TOKEN" openbao bao "$@"; }
+case ${1:-} in
+  init)
+    shares=${2:-5} threshold=${3:-3}
+    [ "$threshold" -ge 2 ] && [ "$threshold" -lt "$shares" ] || { echo 'need 2 <= threshold < shares' >&2; exit 2; }
+    bao operator init -key-shares="$shares" -key-threshold="$threshold"
+    echo 'Distribute the shares now. Revoke the root token after setup: bao token revoke -self' >&2 ;;
+  unseal)
+    while bao status -format=json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["sealed"] else 1)'; do
+      printf 'Unseal key share: ' >&2
+      stty -echo 2>/dev/null || true; read -r share; stty echo 2>/dev/null || true; echo >&2
+      bao operator unseal "$share" >/dev/null
+    done
+    echo 'Unsealed.' ;;
+  status) bao status || true ;;
+  policies)
+    ask_token
+    mount=$(py mount)
+    authed secrets list -format=json | grep -q "\"$mount/\"" || authed secrets enable -path="$mount" kv-v2
+    authed auth list -format=json | grep -q '"approle/"' || authed auth enable approle
+    for role in read write collector editor; do
+      py policy "$role" | authed policy write "netops-$role" -
+    done
+    # Short-lived job tokens; secret_ids expire after a year and are rotated with `approle`.
+    for role in read write collector; do
+      authed write "auth/approle/role/netops-$role" token_policies="netops-$role" \
+        token_ttl=10m token_max_ttl=30m secret_id_ttl=8760h >/dev/null
+    done
+    echo "Policies and roles written from automation/secrets.yml (mount $mount)." ;;
+  approle)
+    case ${2:-} in read|write|collector) ;; *) echo 'approle read|write|collector' >&2; exit 2 ;; esac
+    ask_token
+    role_id=$(authed read -field=role_id "auth/approle/role/netops-$2/role-id")
+    secret_id=$(authed write -f -field=secret_id "auth/approle/role/netops-$2/secret-id")
+    if [ "$2" = collector ]; then
+      # netopsctl sync reads feed credentials with this login (tools/identity.py COLLECTOR).
+      umask 077; mkdir -p state/identity/sync
+      printf '{"role_id": "%s", "secret_id": "%s"}\n' "$role_id" "$secret_id" > state/identity/sync/login.json
+      echo 'Saved state/identity/sync/login.json'
+    else
+      echo "BAO_ROLE_ID=$role_id"
+      echo "BAO_SECRET_ID=$secret_id"
+    fi ;;
+  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+esac

@@ -13,15 +13,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 root=$work/netops
 mkdir -p "$root"/{manifests,sbom}
-for entry in VERSION install.sh netopsctl deploy automation tools apps packages examples tests snippets inventory intent catalog docs lab .gitignore .gitattributes .python-version README.md AGENT_PROMPT.md AGENTS.md pyproject.toml uv.lock renovate.json; do
+for entry in VERSION install.sh netopsctl deploy automation gitops tools apps packages examples tests inventory intent catalog docs lab .gitignore .gitattributes .python-version README.md AGENT_PROMPT.md AGENTS.md pyproject.toml uv.lock renovate.json; do
   cp -a "$entry" "$root/"
 done
 if find "$root" \( -type l -o -name '*.key' -o -name '*.pem' -o -name '*.env' -o -name '.env*' -o -name '*.password' -o -name '*.log' -o -name __pycache__ -o -name generated -o -name offline.yaml -o -name identity-offline.yaml \) -print | grep .; then echo 'Unexpected local artifacts; use a clean source export'; exit 1; fi
 chmod +x "$root"/{install.sh,netopsctl}
-for item in argo operator awx; do cp "$CACHE/$item.yaml" "$root/manifests/"; done
-cp "$CACHE/ee.tar.zst" "$root/manifests/"
-grep -hE 'image: [^ ]+@sha256:' deploy/compose/services/*.yaml deploy/appliance/identity.yaml | awk '{print $2}' | grep -v keycloak | sort -u > "$root/manifests/compose.list"
-(cd "$CACHE"; sha256sum -c "$root/deploy/appliance/k3s.sha256")
+# Locally built images (runner, oxidized), saved by the builder as one archive: docker save netops/runner:$version netops/oxidized:1.0.0 | zstd
+cp "$CACHE/built.tar.zst" "$root/manifests/"
+grep -hoE '[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}' deploy/compose/services/*.yaml | sort -u > "$root/manifests/compose.list"
 cp "$CACHE"/sbom/*.cdx.json "$root/sbom/"
 [[ $(find "$root/sbom" -name '*.cdx.json' | wc -l) -ge 19 ]]
 export SYFT_CHECK_FOR_APP_UPDATE=false
@@ -32,7 +31,7 @@ cd "$OUT"
 for mode in online offline; do
   if [[ $mode == offline ]]; then
     mkdir -p "$root/offline"
-    cp -a "$CACHE"/{debs,compose.tar.zst,controllers.tar.zst,k3s,k3s-airgap-images-amd64.tar.zst} "$root/offline/"
+    cp -a "$CACHE"/{debs,compose.tar.zst} "$root/offline/"
     syft scan -q dir:"$root/offline/debs" -o cyclonedx-json="$root/sbom/ubuntu.cdx.json"
   fi
   name="netops-$version-$mode.tar.gz"

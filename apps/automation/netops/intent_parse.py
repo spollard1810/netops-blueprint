@@ -7,13 +7,9 @@ from ipaddress import IPv4Address
 from defusedxml import ElementTree
 from hier_config import Platform, get_hconfig
 
-DRIVERS = {
-    "ios": Platform.CISCO_IOS,
-    "eos": Platform.ARISTA_EOS,
-    "nxos": Platform.CISCO_NXOS,
-    "aos": Platform.HP_PROCURVE,
-    "aoscx": Platform.ARUBA_AOSCX,
-}
+from netops_inventory.model import PLATFORMS
+
+DRIVERS = {name: Platform[p.hier_config] for name, p in PLATFORMS.items() if p.hier_config}
 
 
 def resources(values):

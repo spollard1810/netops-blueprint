@@ -1,88 +1,52 @@
 ---
+# Execute one catalog job that has no playbook of its own. Semaphore passes `operation=<job>` (fixed template
+# argument) plus the survey answers; the job's netops arguments and the allowed answers come from catalog.yml.
 - name: Execute one approved network operation
   hosts: localhost
   connection: local
   gather_facts: false
   vars:
-    # Run modules with the interpreter that runs ansible-playbook (the EE/venv Python with the pinned libraries).
+    # Run modules with the interpreter that runs ansible-playbook (the runner venv with the pinned libraries).
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    automation_dir: "{{ playbook_dir }}"
     root: "{{ playbook_dir | dirname }}"
-    inventory_path: inventory/devices.yml
-    jobs:
-      intent_filters: [intent-filters]
-      intent_preview: [intent-preview, "{{ asset | default('') }}", inventory/intent/policy.yml]
-      intent_publish: [intent-publish, "{{ asset | default('') }}", inventory/intent/policy.yml]
-      intent_audit: [intent-audit, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}"]
-      intent_report: [intent-report, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}"]
-      intent_fleet: [intent-fleet, inventory/intent/policy.yml, /runner/observations/revisions.json]
-      intent_adopt: [intent-adopt, "{{ asset | default('') }}", inventory/intent/policy.yml, "{{ after_rev | default('') }}", --candidate, "/runner/proposals/{{ asset | default('') }}-{{ after_rev | default('') }}.yml.age"]
-      solarwinds: [solarwinds]
-      register: [register, "changes/{{ ticket | default('') }}.yml"]
-      solarwinds_add: "{{ ['solarwinds-add', 'changes/' ~ (ticket | default('')) ~ '.yml'] + (['--netbox-id', admission_device_id | string] if admission_device_id is defined else []) }}"
-      config_diff: [config-diff, "{{ asset | default('') }}", "{{ before_rev | default('') }}", "{{ after_rev | default('') }}"]
-      compliance: [compliance, "{{ asset | default('') }}", "inventory/compliance/{{ asset | default('') }}.yml", "{{ after_rev | default('') }}"]
-      impact: [impact, "{{ asset | default('') }}", "inventory/paths/{{ site_id | default('') }}.yml", "/runner/observations/{{ site_id | default('') }}.json"]
-      profile_preview: [profile-preview, "{{ asset | default('') }}", /runner/observations/facts.json, "changes/profiles/{{ ticket | default('') }}.yml"]
-      hardware_matrix: [hardware-matrix, /runner/observations/facts.json, inventory/firmware.yml]
-      site_image: [site-image, "topology/{{ site_id | default('') }}"]
-      facts: [collect, "{{ asset | default('') }}"]
-      sync: [sync, "{{ asset | default('') }}", --sink, netbox]
-      diode: [sync, "{{ asset | default('') }}", --sink, diode]
-      backup: [backup, "{{ asset | default('') }}"]
-      cameras: [cameras, inventory/cameras.yml]
-      nvr_check: [nvr-check, inventory/cameras.yml]
-      diagnostics_views: [diagnostics, inventory/diagnostics.yml]
-      diagnostics_access: [diagnostics, inventory/diagnostics.yml, --section, access]
-      camera_preflight: [camera-preflight, inventory/cameras.yml, "{{ recorder | default('') }}"]
-      camera_sync: [camera-sync, inventory/cameras.yml, "{{ recorder | default('') }}"]
-      camera_http: [camera-http, inventory/cameras.yml, "{{ annotation | default('') }}"]
-      nvr_pull: [nvr-pull, inventory/cameras.yml, "{{ recorder | default('') }}"]
-      topology: [neighbors]
-      cables: [cables, topology/approved.yml]
-      mac: [mac, "{{ mac_address | default('') }}"]
+    # Directories mounted in the runner container (deploy/compose); names are used by argv in catalog.yml.
+    observations_dir: "{{ lookup('ansible.builtin.env', 'NETOPS_OBSERVATIONS', default='/srv/observations') }}"
+    proposals_dir: "{{ lookup('ansible.builtin.env', 'NETOPS_PROPOSALS', default='/srv/proposals') }}"
   tasks:
-    - name: Limit the monitoring workflow to its upstream ticket
+    - name: Validate the launch answers against the catalog
+      ansible.builtin.include_tasks: _survey.yml
+      vars:
+        survey_job: "{{ operation }}"
+    - name: Require a job that run.yml owns
       ansible.builtin.assert:
         that:
-          - ticket == admission_ticket
-          - admission_device_id | string is match('^[1-9][0-9]*$')
-      when: operation == 'solarwinds_add' and (admission_ticket is defined or admission_device_id is defined)
-    - name: Reject unbounded targets and invalid approvals
-      ansible.builtin.assert:
-        that:
-          - operation in jobs
-          - operation not in ['intent_preview','intent_publish','intent_audit','intent_report','intent_adopt'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation not in ['intent_audit','intent_report','intent_adopt'] or after_rev is match('^[a-f0-9]{40}$')
-          - operation not in ['camera_preflight','camera_sync','nvr_pull'] or recorder is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation != 'camera_http' or annotation is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation not in ['facts','sync','diode','backup','config_diff','impact','profile_preview','compliance'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation not in ['register','solarwinds_add','profile_preview'] or ticket is match('^CHG-[0-9]+$')
-          - operation not in ['site_image','impact'] or site_id is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation != 'compliance' or after_rev is match('^[a-f0-9]{40}$')
-          - operation != 'config_diff' or (before_rev is match('^[a-f0-9]{40}$') and after_rev is match('^[a-f0-9]{40}$'))
-          - approval | default('') == '' or (operation in ['intent_filters','intent_publish','register','solarwinds_add','site_image','sync','diode','cables','camera_sync','diagnostics_views','diagnostics_access'] and approval is match('^[a-f0-9]{64}$'))
-    - name: Run bounded job from the checked-out project
-      ansible.builtin.command:
-        chdir: "{{ root }}"
-        argv: "{{ ['netops','--inventory',inventory_path] + jobs[operation] + (['--approve',approval] if approval | default('') else []) }}"
-      register: outcome
-      changed_when: operation in ['backup','intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0,2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
-      failed_when: outcome.rc not in [0,2]
-    - name: Carry the reviewed ticket to the next workflow node without propagating approval
-      ansible.builtin.set_stats:
-        data:
-          admission_ticket: "{{ ticket }}"
-          admission_device_id: "{{ (outcome.stdout | from_json).netbox_id }}"
-      when: operation == 'register' and approval | default('') != '' and outcome.rc == 0
-    - name: Publish plan or observation to authorized workflow viewers
+          - catalog.jobs[operation].argv is defined
+          - catalog.jobs[operation].playbook | default('automation/run.yml') == 'automation/run.yml'
+        fail_msg: "{{ operation }} has its own playbook or no argv in automation/catalog.yml"
+    - name: Run the bounded job with its credentials
+      block:
+        - name: Fetch the job credentials from OpenBao
+          ansible.builtin.include_tasks: _secrets.yml
+          vars:
+            secrets_job: "{{ operation }}"
+            # A writer launched without an approval digest only plans and gets the read-only credentials.
+            secrets_plan: "{{ catalog.jobs[operation].approval | default('') == 'plan-sha256' and approval | default('') == '' }}"
+        - name: Run bounded job from the checked-out project
+          ansible.builtin.command:
+            chdir: "{{ root }}"
+            argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[operation].argv + (['--approve', approval] if approval | default('') else []) }}"
+          environment: "{{ job_env }}"
+          register: outcome
+          changed_when: operation in ['backup','intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0,2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
+          failed_when: outcome.rc not in [0,2]
+      always:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: _secrets_clean.yml
+    - name: Publish plan or observation to the task log
       ansible.builtin.debug:
         var: outcome.stdout
-    - name: Record scoped compliance evidence without forwarding approval
-      ansible.builtin.set_stats:
-        data:
-          intent_result: '{{ outcome.stdout | from_json }}'
-      when: operation in ['intent_audit','intent_report']
-    - name: Hold workflow on incomplete evidence, drift or inventory conflicts
+    - name: Hold on incomplete evidence, drift or inventory conflicts
       ansible.builtin.fail:
         msg: Review job findings before promotion. No remediation is authorized.
       when: outcome.rc != 0

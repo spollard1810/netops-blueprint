@@ -1,6 +1,7 @@
-# Ansible collections baked into the execution environment (EE).
-# One pinned list for every playbook in automation/. Bump versions in a reviewed PR,
-# rebuild the EE, then rerun the check-mode jobs before any apply job.
+# Ansible collections used by every playbook in automation/.
+# One pinned list, installed into the runner image (deploy/runner/Dockerfile) and into .cache/collections by
+# automation/validate.sh (ansible-lint and syntax checks). Bump versions in a reviewed PR (Renovate opens it),
+# rebuild the runner image, then rerun the plan templates before any apply template.
 collections:
   - {name: ansible.netcommon, version: 8.8.1}
   - {name: ansible.utils, version: 6.1.1}
@@ -8,8 +9,11 @@ collections:
   - {name: cisco.nxos, version: 14.1.0}
   - {name: arista.eos, version: 12.3.0}
   - {name: arubanetworks.aoscx, version: 4.5.2}
-  # Vendor collection for ArubaOS-Switch (ProCurve); last release 2023. Qualify per firmware.
+  # STALE: ArubaOS-Switch (ProCurve) vendor collection, last release 1.7.0 on 2023-08-01 (more than 12 months
+  # without a release, no maintained replacement). Qualify per firmware; writers only reach it through the
+  # hardware catalog and firmware matrix.
   - {name: arubanetworks.aos_switch, version: 1.7.0}
   - {name: netbox.netbox, version: 3.24.0}
-  # Must match the AWX server version (deploy/k8s/awx).
-  - {name: awx.awx, version: 24.6.1}
+  # AppRole login and KV v2 reads against OpenBao (API compatible with Vault). Needs the hvac Python package
+  # in the runner image (installed from uv.lock). Used by automation/_secrets.yml.
+  - {name: community.hashi_vault, version: 7.1.0}

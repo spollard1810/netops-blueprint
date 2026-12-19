@@ -1,10 +1,11 @@
+# Gitea: the private Git server and source of truth for this repository and the encrypted config archive.
 services:
   gitea:
     extends: {file: services/base.yaml, service: runtime}
     image: docker.gitea.com/gitea:1.25.5@sha256:f846d26a4fc389c5806a580a765e00bfdd1fd181e6f2060da98ea2669d914472
     profiles: [git]
     mem_limit: 768m
-    depends_on: {postgres: {condition: service_healthy}}
+    depends_on: {db-init: {condition: service_completed_successfully}}
     ports: ['127.0.0.1:3000:3000', '127.0.0.1:2222:22']
     volumes: [git:/data]
     environment:
@@ -19,4 +20,9 @@ services:
       GITEA__service__REQUIRE_SIGNIN_VIEW: 'true'
       GITEA__security__INSTALL_LOCK: 'true'
       GITEA__repository__DEFAULT_PRIVATE: private
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:3000/api/healthz']
+      interval: 15s
+      start_period: 60s
+      retries: 6
 volumes: {git: {}}

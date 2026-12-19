@@ -9,13 +9,11 @@ inventory's approved catalog model, nothing is committed.
 import re
 from pathlib import Path
 
-from netops_inventory.model import Device, Facts
+from netops_inventory.model import PLATFORMS, Device, Facts
 
 from . import backup, collectors
 from .catalog import definition
 
-# Inventory platform -> Oxidized model. Oxidized prefixes every model comment line with "! ".
-MODELS = {"ios": "ios", "nxos": "nxos", "eos": "eos", "aoscx": "aoscx", "aos": "procurve"}
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
 
@@ -23,7 +21,7 @@ BODY_START = re.compile(r"! Command: show running-config")
 def targets(devices: list[Device]) -> str:
     """Oxidized CSV source: name,ip,model,group (site). Switches only; nothing from discovery."""
     rows = [
-        f"{d.name},{d.address},{MODELS[d.platform]},{d.site}"
+        f"{d.name},{d.address},{PLATFORMS[d.platform].oxidized},{d.site}"
         for d in sorted(devices, key=lambda d: d.name)
         if collectors.switch(d)
     ]
@@ -65,7 +63,7 @@ def parse(platform: str, header: str, body: str) -> Facts:
     if platform == "eos":
         return Facts(
             field(r"^\s*Model +Description\s*\n\s*-+ +-+\s*\n\s*(\S+)", header),
-            field(r"^\s*HW Version +Serial Number[^\n]*\n\s*-+ [^\n]*\n\s*\S+\s+(\S+)", header),
+            column(header, r"HW Version +Serial Number", 1),
             field(r"^! device: [^\n(]*\([^,\n]+, EOS-(\d+(?:\.\d+)+[A-Z]?)", body),
         )
     if platform == "aoscx":
@@ -82,6 +80,26 @@ def parse(platform: str, header: str, body: str) -> Facts:
             field(r"Software revision\s*:\s*(\S+)", header),
         )
     raise ValueError("unsupported switch OS")
+
+
+def column(text: str, heading: str, index: int) -> str:
+    """Value under the `index`-th dashed column of a table whose header matches `heading`.
+
+    EOS `show inventory` leaves HW Version empty on virtual switches, so split by the dash ruler's
+    column positions instead of by whitespace. Exactly one table and a non-empty cell are required.
+    """
+    tables = re.findall(rf"^[ \t]*{heading}[^\n]*\n([ \t]*-[- \t]*)\r?\n([^\r\n]*)", text, re.M)
+    if len(tables) != 1:
+        raise ValueError("unrecognized or ambiguous device response")
+    ruler, row = tables[0]
+    spans = [m.span() for m in re.finditer(r"-+", ruler)]
+    if index >= len(spans):
+        raise ValueError("unrecognized or ambiguous device response")
+    start, end = spans[index]
+    value = row[start : end + 1].strip()
+    if not value or " " in value:
+        raise ValueError("unrecognized or ambiguous device response")
+    return value
 
 
 def store(device: Device, path: Path, library: Path) -> str:

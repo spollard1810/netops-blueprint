@@ -1,0 +1,31 @@
+---
+# Shared by every playbook that a Semaphore template starts. Loads the job catalog once (fact `catalog`) and checks
+# the launch-form answers against the survey table in catalog.yml: the same patterns Semaphore's form describes,
+# enforced again here because a form is not a security control.
+# Inputs: automation_dir (this directory), survey_job (catalog job name).
+- name: Load the job catalog
+  ansible.builtin.include_vars:
+    file: "{{ automation_dir }}/catalog.yml"
+    name: catalog
+  when: catalog is not defined
+
+- name: Require a catalog job
+  ansible.builtin.assert:
+    that: survey_job in catalog.jobs
+    fail_msg: "unknown job {{ survey_job }}; add it to automation/catalog.yml"
+
+- name: Reject malformed survey answers
+  ansible.builtin.assert:
+    that: >-
+      (answer == '' and not catalog.surveys[item].required)
+      or (answer is match(catalog.surveys[item].pattern))
+    fail_msg: "{{ item }}: {{ catalog.surveys[item].description }}"
+  vars:
+    answer: "{{ lookup('ansible.builtin.vars', item, default='') | string }}"
+  loop: "{{ catalog.jobs[survey_job].survey }}"
+
+- name: Refuse an approval the job does not take
+  ansible.builtin.assert:
+    that: "'approval' in catalog.jobs[survey_job].survey"
+    fail_msg: "{{ survey_job }} takes no approval digest"
+  when: approval | default('') != ''

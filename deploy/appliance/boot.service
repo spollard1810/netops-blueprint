@@ -1,5 +1,5 @@
 [Unit]
-Description=Start NetOps PoC services and unlock the lab credential store
+Description=Start NetOps services (OpenBao stays sealed until operators unseal it)
 After=docker.service network-online.target
 Requires=docker.service
 ConditionPathExists=/srv/netops/state/installed

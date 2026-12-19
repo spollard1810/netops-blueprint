@@ -1,0 +1,18 @@
+---
+# Local definition, not from devicetype-library (no virtual switches there): the Arista vEOS lab switch
+# (lab/devices). `show inventory` reports model "vEOS"; serial and system MAC come from veos-config.
+manufacturer: Arista
+model: vEOS
+slug: arista-veos
+part_number: vEOS
+u_height: 0
+is_full_depth: false
+comments: Virtual lab switch (lab/devices). Not a hardware model.
+interfaces:
+  - name: Management1
+    type: virtual
+    mgmt_only: true
+  - name: Ethernet1
+    type: virtual
+  - name: Ethernet2
+    type: virtual

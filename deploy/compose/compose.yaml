@@ -1,5 +1,7 @@
-# One file per service group under services/. Edit the group you need; add a group by adding a line.
-# project_directory keeps every relative path (./init.sh, ./netdisco, ../../catalog) relative to this directory.
+# The whole platform: one file per service group under services/. Which groups run is chosen by
+# COMPOSE_PROFILES in state/foundation/compose.env (git, netbox, netdisco, jobs, secrets, edge, health,
+# oxidized). Add a group: new services/<name>.yaml + one line here. See docs/platform.md for owners.
+# project_directory keeps every relative path (./postgres, ./netdisco, ../../catalog) relative to this directory.
 name: netops
 include:
   - {path: services/postgres.yaml, project_directory: .}
@@ -8,5 +10,8 @@ include:
   - {path: services/gitea.yaml, project_directory: .}
   - {path: services/netdisco.yaml, project_directory: .}
   - {path: services/oxidized.yaml, project_directory: .}
-  - {path: services/keycloak.yaml, project_directory: .}
+  - {path: services/semaphore.yaml, project_directory: .}
+  - {path: services/runner.yaml, project_directory: .}
+  - {path: services/openbao.yaml, project_directory: .}
+  - {path: services/caddy.yaml, project_directory: .}
   - {path: services/health.yaml, project_directory: .}

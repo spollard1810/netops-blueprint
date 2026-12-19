@@ -1,4 +1,4 @@
-"""Local CLI for the fresh Ubuntu installation only."""
+"""Host-side commands behind `netopsctl` (run from the installation directory)."""
 
 import json
 import shutil
@@ -14,55 +14,34 @@ from netops_inventory.model import identifier
 from . import environment, identity, provision_apps, synchronize
 from .identity import STATE
 
+# Web endpoints behind Caddy (deploy/compose/caddy/Caddyfile) and the path that proves each one works.
+ENDPOINTS = {
+    "netbox": "login/",
+    "gitea": "api/healthz",
+    "netdisco": "health",
+    "semaphore": "api/ping",
+}
 
-def verify(config):
-    if identity.vault("sys/seal-status")["sealed"]:
-        raise RuntimeError("Vault sealed: unseal in Vault UI")
-    print("Vault unsealed; machine TLS verified")
-    if config["controllers"]:
-        # The actual AWX job uses this service DNS name via cluster DNS.
-        response = subprocess.run(
-            [
-                "curl",
-                "-sS",
-                "--max-time",
-                "8",
-                "--noproxy",
-                "*",
-                "--resolve",
-                "netops-machine.awx.svc.cluster.local:18448:10.42.0.1",
-                "--cacert",
-                "state/identity/awx/ca.crt",
-                "--cert",
-                "state/identity/awx/client.crt",
-                "--key",
-                "state/identity/awx/client.key",
-                "https://netops-machine.awx.svc.cluster.local:18448/api/dcim/sites/",
-                "-o",
-                "/dev/null",
-                "-w",
-                "%{http_code}",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        if response.stdout not in ("401", "403"):
-            raise RuntimeError("NetBox machine gateway must require an additional token")
-    for port, path in [(18444, "login/"), (18445, "api/healthz"), (18446, "health"), (18200, "ui/")] + (
-        [(18447, "api/v2/ping/")] if config["controllers"] else []
-    ):
-        with requests.Session() as session:
-            session.trust_env = False
-            req = requests.Request("GET", f"https://{config['hostname']}:{port}/{path}").prepare()
-            result = session.send(
-                req, verify=str(identity.BASE / "web/ca.crt"), allow_redirects=False, timeout=12
+
+def verify():
+    status = identity.custody()
+    if status["sealed"]:
+        raise RuntimeError("OpenBao sealed: sh automation/openbao.sh unseal")
+    print("OpenBao unsealed")
+    with requests.Session() as session:
+        session.trust_env = False
+        for name, path in ENDPOINTS.items():
+            result = session.get(
+                f"https://{name}.netops.internal:8443/{path}",
+                verify=str(identity.CADDY_ROOT),
+                allow_redirects=False,
+                timeout=12,
             )
             if result.status_code != 200:
-                raise RuntimeError(f"gateway {port} HTTP {result.status_code}")
-            if port == 18446 and (result.json()["db"] != "ok" or not result.json()["workers"]):
+                raise RuntimeError(f"{name} HTTP {result.status_code}")
+            if name == "netdisco" and (result.json()["db"] != "ok" or not result.json()["workers"]):
                 raise RuntimeError("Netdisco backend unavailable")
-            print("HTTPS ready:", port)
+            print("HTTPS ready:", name)
     if not (STATE / "netbox-reader.json").exists():
         raise ValueError("NetBox data source not provisioned")
 
@@ -75,11 +54,8 @@ def main(command, *args):
         elif args == ("example",):
             print(environment.SAMPLE.read_text(), end="")
         else:
-            if "profiles" not in cfg:
-                raise ValueError("run netopsctl environment example then configure the reviewed file")
-            environment.command(cfg, args)
+            raise ValueError("environment example | validate FILE")
     elif command == "initialize":
-        identity.initialize(cfg)
         provision_apps.initialize()
     elif command == "configure":
         if len(args) != 1:
@@ -91,47 +67,21 @@ def main(command, *args):
         from .site_policy import main as site_plan
 
         site_plan(args)
-    elif command == "poller":
-        from . import poller
-
-        poller.control(*args)
     elif command == "sync":
         synchronize.run(cfg)
-    elif command == "start":
-        identity.compose("up", "-d")
-        identity.unseal()
-    elif command == "stop":
-        identity.compose("stop")
-    elif command == "retire-bootstrap" and args == ("--verified-external-quorum",):
-        identity.retire_bootstrap()
-    elif command == "unseal":
-        identity.unseal()
     elif command == "reports":
         if len(args) != 1:
             raise ValueError("specify one source name")
         print((synchronize.PUBLISHED / (identifier(args[0]) + ".json")).read_text())
-    elif command == "certs":
-        for path in identity.BASE.glob("*/*.crt"):
-            print(path, identity.ssl("x509", "-in", path, "-noout", "-enddate").decode().strip())
     elif command in ("verify", "doctor", "status", "sources"):
         if command != "sources":
-            verify(cfg)
+            verify()
         if command == "doctor":
-            free = shutil.disk_usage("/srv/netops").free // 2**30
+            free = shutil.disk_usage(".").free // 2**30
             print("Disk free GiB:", free)
             if free < 20:
                 raise RuntimeError("less than 20 GiB available")
-            for cert in identity.BASE.glob("*/*.crt"):
-                identity.ssl("x509", "-checkend", "604800", "-noout", "-in", cert)
-            print("Certificates valid beyond 7 days")
-        binding = STATE / "poller.json"
-        controller = json.loads(binding.read_text()) if binding.exists() else {}
         for name, source in cfg["sources"].items():
-            if name == controller.get("source"):
-                print(
-                    name, "AWX job template", controller["job"], "schedule", controller.get("schedule")
-                )
-                continue
             status = STATE / "results" / (name + ".json")
             print(
                 name,

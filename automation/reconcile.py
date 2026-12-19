@@ -1,4 +1,7 @@
-"""AWX job: reconcile explicit SolarWinds and NetBox identities, never infer admission."""
+"""Catalog job `reconcile`: reconcile explicit SolarWinds and NetBox identities, never infer admission.
+
+Usage: python reconcile.py POLICY.yml. Credentials and endpoints arrive as environment variables from OpenBao
+(automation/_secrets.yml). Exit 0 converged, 2 conflicts to review, 1 failure."""
 
 import json
 import os
@@ -6,13 +9,12 @@ import re
 import sys
 from ipaddress import ip_interface
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import requests
 
 from netops_inventory import intake
 from netops_inventory import swis as orion
-from netops_inventory.model import identifier, label
+from netops_inventory.model import identifier, label, load
 
 POLLERS = ("N.Status.ICMP.Native", "N.ResponseTime.ICMP.Native")
 
@@ -279,78 +281,61 @@ class Cycle:
         return self.counts
 
 
-def execute(bundle):
-    with TemporaryDirectory() as folder, requests.Session() as client:
-        client.trust_env = False
+def clients(env, client):
+    """NetBox and SolarWinds callers bound to the job's credentials (environment from automation/_secrets.yml).
 
-        def pem(name):
-            path = Path(folder) / name
-            path.write_text(bundle[name])
-            return str(path)
+    A plan run holds the read-only SolarWinds and NetBox logins (automation/secrets.yml replaces `/write` by `/read`),
+    an apply run the write logins; the Cycle itself only writes in `mode: apply`.
+    """
+    ca = env.get("REQUESTS_CA_BUNDLE") or True
+    netbox = endpoint(env, "NETBOX_URL")
+    swis_url = endpoint(env, "SWIS_URL")
+    token = env["NETBOX_TOKEN"]
+    login = {"username": env["SWIS_USER"], "password": env["SWIS_PASSWORD"]}
 
-        cert = (pem("client.crt"), pem("client.key"))
-        ca = pem("ca.crt")
-        origin = "https://netops-machine.awx.svc.cluster.local:18448"
+    def request(service, method, url, **kw):
+        r = client.request(method, url, allow_redirects=False, timeout=(5, 40), verify=ca, **kw)
+        if not 200 <= r.status_code < 300:
+            raise RuntimeError(f"{service} HTTP {r.status_code}")
+        return r.json()
 
-        def request(method, url, **kw):
-            r = client.request(method, url, allow_redirects=False, timeout=(5, 40), **kw)
-            if not 200 <= r.status_code < 300:
-                service = (
-                    "NetBox"
-                    if url.startswith(origin + "/api/")
-                    else "Vault"
-                    if url.startswith(origin + "/v1/")
-                    else "SolarWinds"
-                )
-                raise RuntimeError(f"{service} HTTP {r.status_code}")
-            return r.json()
-
-        def nb(method, path, data):
-            return request(
-                method,
-                origin + "/api/" + path + "/",
-                headers={"Authorization": bundle["netbox"]},
-                cert=cert,
-                verify=ca,
-                **({"params": data} if method == "GET" else {"json": data}),
-            )
-
-        def vault(method, path, **kw):
-            return request(method, origin + "/v1/" + path, cert=cert, verify=ca, **kw)
-
-        token = vault("POST", "auth/approle/login", json=bundle["login"])["auth"]["client_token"]
-        source = bundle["policy"]["source"]
-
-        def lookup(path):
-            return vault("GET", "netops/data/" + path, headers={"X-Vault-Token": token})["data"]["data"]
-
-        read = lookup("sources/" + source)
-        write = (
-            lookup("writers/" + source)
-            if bundle["policy"]["enroll"] and bundle["policy"]["mode"] == "apply"
-            else None
+    def nb(method, path, data):
+        return request(
+            "NetBox",
+            method,
+            netbox + "/api/" + path + "/",
+            headers={"Authorization": ("Bearer " if token.startswith("nbt_") else "Token ") + token},
+            **({"params": data} if method == "GET" else {"json": data}),
         )
-        trust = pem("source.crt") if bundle.get("source.crt") else True
 
-        def swis(action, data):
-            auth = read if action == "Query" else write
-            if not auth:
-                raise ValueError("no monitoring writer")
-            args = orion.authentication(auth)
-            return request(
-                "POST",
-                bundle["url"].rstrip("/") + orion.ROOT + action,
-                json=data,
-                verify=trust,
-                **args,
-            )
+    def swis(action, data):
+        return request(
+            "SolarWinds",
+            "POST",
+            swis_url + orion.ROOT + action,
+            json=data,
+            **orion.authentication(login),
+        )
 
-        return Cycle(nb, swis, bundle["policy"]).run()
+    return nb, swis
+
+
+def endpoint(env, key):
+    origin = env[key].rstrip("/")
+    if not origin.startswith("https://"):
+        raise RuntimeError(f"{key} must be an HTTPS endpoint")
+    return origin
+
+
+def execute(policy, env=os.environ):
+    with requests.Session() as client:
+        client.trust_env = False
+        return Cycle(*clients(env, client), policy).run()
 
 
 if __name__ == "__main__":
     try:
-        report = execute(json.loads(Path(os.environ["NETOPS_JOB_FILE"]).read_text()))
+        report = execute(load(Path(sys.argv[1])))
     except Exception as exc:
         print(json.dumps({"failed": str(exc) if type(exc) is RuntimeError else type(exc).__name__}))
         sys.exit(1)

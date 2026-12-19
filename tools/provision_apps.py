@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-from pathlib import Path
 
 import requests
 
@@ -12,14 +11,20 @@ from .identity import STATE, password, save
 
 
 def dc(*args, data=None, env=None):
-    manifest = "offline" if Path("offline").exists() else "compose"
+    """`docker compose exec` into the platform project (same files as automation/foundation.sh)."""
+    settings = (STATE / "foundation" / "compose.env").read_text().splitlines()
+    project = next(
+        line.split("=", 1)[1] for line in settings if line.startswith("COMPOSE_PROJECT_NAME=")
+    )
     command = [
         "docker",
         "compose",
+        "-p",
+        project,
         "--env-file",
         "state/foundation/compose.env",
         "-f",
-        f"deploy/compose/{manifest}.yaml",
+        "deploy/compose/compose.yaml",
         "exec",
     ]
     if data is not None:
@@ -145,10 +150,7 @@ def netbox():
 
         nb = Local()
         try:
-            # Custom fields, links and tags are data: automation/netbox-objects.yml. AWX objects: automation/awx-objects.yml.
-            from . import poller
-
-            poller.provision_identity(nb, client, token)
+            # Custom fields, links and tags are data: automation/netbox-objects.yml; Semaphore objects: gitops/semaphore.
             if not (STATE / "netbox-reader.json").exists():
                 title = "Network inventory · review only"
                 source = nb.one("core/data-sources", name=title) or nb.api(

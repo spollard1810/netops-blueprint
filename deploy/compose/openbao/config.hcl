@@ -1,0 +1,18 @@
+# OpenBao (open-source, Vault-compatible API): the one secret store for job credentials.
+# Plain HTTP only on the internal `secrets` network, which only Caddy shares; every client reaches it as
+# https://openbao.netops.internal through Caddy's internal CA. Data is encrypted at rest and sealed until
+# a quorum of unseal keys is entered (automation/openbao.sh unseal). Single-node integrated storage (raft).
+ui           = true
+api_addr     = "https://openbao.netops.internal"
+cluster_addr = "http://openbao:8201"
+storage "raft" {
+  path    = "/openbao/file"
+  node_id = "openbao-1"
+}
+listener "tcp" {
+  address     = "0.0.0.0:8200"
+  tls_disable = true
+  # Caddy forwards the client address; trust it only from the private Docker ranges.
+  x_forwarded_for_authorized_addrs  = "172.16.0.0/12"
+  x_forwarded_for_reject_not_present = false
+}

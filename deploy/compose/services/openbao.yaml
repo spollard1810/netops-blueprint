@@ -1,0 +1,29 @@
+# OpenBao: secret store for job credentials (replaces HashiCorp Vault, which is no longer open source).
+# Which job may read which secret: automation/secrets.yml -> `sh automation/openbao.sh policies`.
+# Starts sealed after every restart: `sh automation/openbao.sh unseal` (operators hold the key shares).
+services:
+  openbao:
+    extends: {file: services/base.yaml, service: runtime}
+    image: openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+    profiles: [secrets]
+    entrypoint: [bao, server, -config=/openbao/config/config.hcl]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./openbao/config.hcl:/openbao/config/config.hcl:ro
+      - openbao:/openbao/file
+    networks: [secrets]
+    healthcheck:
+      # Healthy when the server answers, sealed or not (sealed = 503, uninitialized = 501).
+      test: [CMD-SHELL, 'wget -q -O /dev/null "http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200&standbyok=true"']
+      interval: 10s
+      start_period: 20s
+      retries: 6
+volumes: {openbao: {}}
+networks:
+  secrets:
+    internal: true

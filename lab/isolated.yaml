@@ -4,6 +4,7 @@ services:
   gitea: {ports: !reset []}
   nd-web: {ports: !reset []}
   health: {ports: !reset []}
-  keycloak: {ports: !reset []}
+  semaphore: {ports: !reset []}
+  caddy: {ports: !reset []}
 networks:
   default: {internal: true}

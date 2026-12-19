@@ -7,10 +7,9 @@ Switch facts come from Netdisco's database and switch configuration archives fro
 import re
 
 from netops_inventory import ion, netdisco, panos
-from netops_inventory.model import Device, Facts
+from netops_inventory.model import PLATFORMS, SWITCH_ROLES, Device, Facts
 
-SWITCH_PLATFORMS = frozenset({"ios", "nxos", "aos", "aoscx", "eos"})
-SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})
+SWITCH_PLATFORMS = frozenset(name for name, p in PLATFORMS.items() if p.switch)
 
 
 def switch(device: Device) -> bool:

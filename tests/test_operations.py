@@ -15,41 +15,30 @@ from tools.migration.ownership import assess
 
 
 class IdentityTests(unittest.TestCase):
-    def test_custody_refuses_single_share_pending_rekey_and_downgrade(self):
+    def test_custody_pins_cluster_and_refuses_weaker_or_missing_store(self):
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            custody = state / "external-custody"
-            recovery = state / "vault.json"
-            recovery.write_text(json.dumps({"root_token": "lab", "keys": ["lab"]}))
-            for flag in ("installed", "vault-ready"):
-                (state / flag).touch()
+            custody = Path(directory) / "external-custody"
             status = {"sealed": False, "t": 1, "n": 1, "type": "shamir", "cluster_id": "alpha"}
-            with (
-                patch.object(identity, "STATE", state),
-                patch.object(identity, "RECOVERY", state),
-                patch.object(identity, "CUSTODY", custody),
-                patch.object(identity, "vault") as vault,
-            ):
-                vault.return_value = status
+            quorum = status | {"t": 2, "n": 3}
+            with patch.object(identity, "CUSTODY", custody), patch.object(identity, "bao") as bao:
+                bao.side_effect = [{"initialized": True}, status]
                 with self.assertRaisesRegex(ValueError, "quorum"):
-                    identity.retire_bootstrap()
-                quorum = status | {"t": 2, "n": 3}
-                vault.side_effect = [quorum, {"started": True}]
-                with self.assertRaisesRegex(ValueError, "verification"):
-                    identity.retire_bootstrap()
-                self.assertTrue(recovery.exists())
+                    identity.custody()
+                bao.side_effect = [{"initialized": True}, quorum | {"sealed": True}]
+                identity.custody()
                 self.assertFalse(custody.exists())
-                vault.side_effect = [quorum, {"started": False}, None]
-                identity.retire_bootstrap()
-                self.assertFalse(recovery.exists())
-                self.assertEqual(json.loads(custody.read_text())["threshold"], 2)
-                for invalid in (status, quorum | {"cluster_id": "other"}, quorum | {"sealed": True}):
-                    vault.side_effect = [{"initialized": True}, invalid]
+                bao.side_effect = [{"initialized": True}, quorum]
+                identity.custody()
+                self.assertEqual(
+                    json.loads(custody.read_text()), {"cluster_id": "alpha", "threshold": 2}
+                )
+                for invalid in (quorum | {"cluster_id": "other"}, quorum | {"t": 2, "n": 2}):
+                    bao.side_effect = [{"initialized": True}, invalid]
                     with self.assertRaises(ValueError):
-                        identity.unseal()
-                vault.side_effect = [{"initialized": False}]
-                with self.assertRaisesRegex(ValueError, "missing Vault data"):
-                    identity.unseal()
+                        identity.custody()
+                bao.side_effect = [{"initialized": False}]
+                with self.assertRaisesRegex(ValueError, "missing OpenBao data"):
+                    identity.custody()
 
     def test_source_fence_and_rollback_divergence(self):
         source = {

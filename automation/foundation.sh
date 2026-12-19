@@ -1,57 +1,51 @@
 #!/bin/sh
-# Dedicated, fresh PoC only. No remote Docker, account import, schedules or volume deletion.
+# Start, stop and check the whole platform (deploy/compose). The only place that runs `docker compose` for it.
+#   init    fresh host only: generate state/foundation/compose.env (random secrets), then `up`
+#   up      add secrets that a newer release needs, start every enabled profile, export the Caddy root CA,
+#           create the Semaphore API token used by automation/semaphore-objects.sh
+#   status  list services; fail if an enabled one is not running and healthy
+#   stop    stop containers (volumes stay)
+#   admin gitea|netbox|netdisco   create the first administrator interactively
+# Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
 state=state/foundation
 file=$state/compose.env
+admin=$state/admin
 case ${1:-} in
   init|up|status|stop) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
   *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|admin {gitea|netbox|netdisco}' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
-# Shell values override --env-file in Compose. Never inherit another install's credentials or profiles.
-unset COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_FILE PG_ADMIN NB_DB GIT_DB ND_DB \
-  TRACKER_DB KC_DB_PASS CACHE_PASS NB_SECRET NB_PEPPER KC_ADMIN NB_HOSTS GITEA_URL OKTA_CERT OKTA_SSO_URL SSO_HOST \
-  CLUSTER_NETWORK BACKUP_REMOTE AGE_RECIPIENTS
+# Shell values override --env-file in Compose: never inherit another install's settings.
+unset COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_FILE
 [ -z "${DOCKER_HOST:-}" ] || fail 'Unset DOCKER_HOST and select a local Docker context.'
-endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
-case "$endpoint" in unix://*|npipe://*) ;; *) fail 'Use a local Docker engine on the dedicated PoC host.' ;; esac
-docker info --format '{{.OSType}}' | grep -qx linux || fail 'Linux containers required.'
-manifest=deploy/compose/compose.yaml
-if [ -f deploy/compose/offline.yaml ]; then manifest=deploy/compose/offline.yaml; fi
-dc() {
-  if [ -f state/installing ]; then set -- -f deploy/appliance/observations.yaml "$@"; fi
-  # Docker-only hosts with AWX in k3d: attach services to the cluster network (deploy/compose/cluster.yaml).
-  if grep -q '^CLUSTER_NETWORK=' "$file"; then set -- -f deploy/compose/cluster.yaml "$@"; fi
-  docker compose -p "$project" --env-file "$file" -f "$manifest" "$@"
-}
-case "$1" in init|up|status) command -v curl >/dev/null || fail 'Install curl first.' ;; esac
+case $(docker context inspect --format '{{.Endpoints.docker.Host}}') in unix://*|npipe://*) ;; *) fail 'Use a local Docker engine.' ;; esac
+for tool in openssl curl python3; do command -v $tool >/dev/null || fail "Install $tool first."; done
+setting() { sed -n "s/^$1=//p" "$file"; }
+dc() { docker compose -p "$project" --env-file "$file" -f deploy/compose/compose.yaml "$@"; }
+
 if [ "$1" = init ]; then
-  [ ! -e "$state" ] || fail 'Foundation already initialized. Use up, not init.'
-  existing=$(docker ps -aq --filter 'name=^/netops-poc-')
-  volumes=$(docker volume ls -q --filter 'name=^netops-poc[-_]')
-  [ -z "$existing$volumes" ] || fail 'Existing netops-poc resources found. Restore the original state; do not regenerate keys.'
-  command -v openssl >/dev/null || fail 'Install OpenSSL first.'
-  id=$(openssl rand -hex 8)
-  mkdir -p state
-  mkdir "$state"
+  [ ! -e "$state" ] || fail 'Already initialized. Use up; never regenerate compose.env.'
+  mkdir -p "$state"
   (cd "$state" && sh ../../deploy/compose/generate-env.sh)
-  printf 'COMPOSE_PROJECT_NAME=netops-poc-%s\nCOMPOSE_PROFILES=git,netbox,netdisco,health\n' "$id" >> "$state/.env"
+  printf '%s\n' "COMPOSE_PROJECT_NAME=netops-poc-$(openssl rand -hex 8)" \
+    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health' >> "$state/.env"
   mv "$state/.env" "$file"
-  echo "Escrow $file privately. On interruption use up, never regenerate it."
+  echo "Escrow $file privately: it is the only copy of the service passwords."
 fi
-[ -f "$file" ] || fail 'Missing foundation settings. Use init only on a fresh host.'
-project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$file")
-services="postgres cache netbox worker gitea nd-web nd-backend health"
-# Oxidized joins only when its profile is enabled (it needs reviewed targets in the inventory file).
-if sed -n 's/^COMPOSE_PROFILES=//p' "$file" | tr ',' '\n' | grep -qx oxidized; then services="$services oxidized"; fi
-[ "${#project}" -eq 27 ] && echo "$project" | grep -Eq '^netops-poc-[a-f0-9]{16}$' || fail 'Invalid PoC project ID. Restore the original settings.'
-case "$1" in
+[ -f "$file" ] || fail 'Missing state/foundation/compose.env. Use init only on a fresh host.'
+project=$(setting COMPOSE_PROJECT_NAME)
+echo "$project" | grep -Eqx 'netops-poc-[a-f0-9]{16}' || fail 'Invalid project name in compose.env; restore the original file.'
+profiles=$(setting COMPOSE_PROFILES)
+enabled() { echo ",$profiles," | grep -q ",$1,"; }
+
+case $1 in
   stop) dc stop; exit ;;
   admin)
-    case "$2" in
+    case $2 in
       gitea) dc exec --user git gitea gitea admin user create --username bootstrap --email admin@example.org --admin --random-password ;;
       netbox) dc exec netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py createsuperuser ;;
       netdisco) dc exec nd-backend /home/netdisco/bin/netdisco-deploy ;;
@@ -59,28 +53,44 @@ case "$1" in
     esac
     exit ;;
   init|up)
+    # Upgrades: append any secret a newer generate-env.sh knows and compose.env lacks. Existing values never change.
+    fresh=$(mktemp -d)
+    (cd "$fresh" && sh "$OLDPWD/deploy/compose/generate-env.sh")
+    while IFS= read -r line; do
+      key=${line%%=*}
+      grep -q "^$key=" "$file" || { printf '%s\n' "$line" >> "$file"; echo "added $key to compose.env"; }
+    done < "$fresh/.env"
+    rm -rf "$fresh"
+    # Refuse to start on missing data volumes after the first start (it would silently create empty databases).
     if [ -f "$state/initialized" ]; then
       for volume in pg git media valkey; do
-        docker volume inspect "${project}_$volume" >/dev/null || fail "Volume $volume missing. Restore before restarting."
+        docker volume inspect "${project}_$volume" >/dev/null 2>&1 || fail "Volume $volume missing. Restore it before starting."
       done
     fi
+    mgmt=$(setting MGMT_NETWORK); mgmt=${mgmt:-netops-mgmt}
+    docker network inspect "$mgmt" >/dev/null 2>&1 || docker network create "$mgmt" >/dev/null
     dc config -q
-    # shellcheck disable=SC2086
-    dc up -d --wait --wait-timeout 600 $services
-    touch "$state/initialized" ;;
+    # Caddy first: its root CA is mounted into the runner and given to browsers.
+    if enabled edge; then
+      dc up -d --wait --wait-timeout 120 caddy
+      dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$state/caddy-root.crt"
+      chmod 644 "$state/caddy-root.crt"
+    fi
+    dc up -d --wait --wait-timeout 900 --remove-orphans
+    touch "$state/initialized"
+    if enabled jobs && [ ! -s "$admin/semaphore-token" ]; then
+      mkdir -p "$admin"
+      jar=$(mktemp)
+      SEMAPHORE_ADMIN_PW=$(setting SEMAPHORE_ADMIN_PW) python3 -c \
+        'import json, os; print(json.dumps({"auth": "admin", "password": os.environ["SEMAPHORE_ADMIN_PW"]}))' |
+        curl -fsS -c "$jar" -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:3001/api/auth/login
+      curl -fsS -b "$jar" -X POST http://127.0.0.1:3001/api/user/tokens |
+        python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])' > "$admin/semaphore-token"
+      rm -f "$jar"
+      echo "Semaphore API token saved to $admin/semaphore-token"
+    fi ;;
 esac
-dc ps -a
-running=$(dc ps --services --status running)
-for service in $services; do
-  echo "$running" | grep -qx "$service" || fail "$service isn't running."
-done
-probe() {
-  curl --noproxy '*' -fsS --connect-timeout 2 --max-time 5 --retry 15 --retry-delay 2 \
-    --retry-connrefused --retry-all-errors "http://127.0.0.1:$1" >/dev/null
-}
-probe 8081/login/
-probe 3000/api/healthz
-probe 5000/health
-probe 8083/health
-printf '%s\n' 'Local endpoints responding:' 'NetBox http://127.0.0.1:8081/' 'Gitea http://localhost:3000/' \
-  'Netdisco http://127.0.0.1:5000/' 'Gatus http://127.0.0.1:8083/'
+dc ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+bad=$(dc ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy") {print $1}')
+[ -z "$bad" ] || fail "Not running or unhealthy: $bad"
+echo 'All enabled services are running. Web UIs: https://<name>.netops.internal:8443 via Caddy (trust state/foundation/caddy-root.crt).'

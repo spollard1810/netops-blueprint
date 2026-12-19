@@ -1,0 +1,41 @@
+# Semaphore runner with the local executor: every job runs as a process in this container, which
+# carries the pinned netops install, ansible-core and collections (deploy/runner/Dockerfile).
+# It registers once with the registration token and keeps its own token in the `runner` volume.
+# Networks: default (Semaphore, Gitea, NetBox, Caddy) and mgmt (the device management segment).
+# Device and API credentials never live here: each job fetches them from OpenBao with its AppRole
+# (variable group BAO_*), trusting Caddy's root CA mounted below.
+# Prerequisite: state/foundation/caddy-root.crt (foundation.sh exports it from Caddy).
+services:
+  runner:
+    extends: {file: services/base.yaml, service: runtime}
+    profiles: [jobs]
+    build:
+      context: ../..
+      dockerfile: deploy/runner/Dockerfile
+    image: netops/runner:${NETOPS_VERSION:-dev}
+    mem_limit: 1024m
+    cpus: 1.0
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    depends_on: {semaphore: {condition: service_healthy}}
+    networks: [default, mgmt]
+    environment:
+      SEMAPHORE_WEB_ROOT: http://semaphore:3000
+      SEMAPHORE_RUNNER_REGISTRATION_TOKEN: ${SEMAPHORE_RUNNER_TOKEN:?}
+    volumes:
+      - runner:/var/lib/semaphore
+      - proposals:/srv/proposals
+      - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
+      - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
+    healthcheck:
+      # Healthy once registered (token saved) and the runner process is alive; [t] keeps pgrep from matching itself.
+      test: [CMD-SHELL, 'test -s /var/lib/semaphore/runner_token.txt && pgrep -f "semaphore runner star[t]" >/dev/null']
+      interval: 15s
+      start_period: 30s
+      retries: 4
+volumes: {runner: {}, proposals: {}}
+networks:
+  mgmt:
+    name: ${MGMT_NETWORK:-netops-mgmt}
+    external: true

@@ -1,8 +1,6 @@
 """Run the portable, isolated rehearsal without any production endpoints."""
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 from lab.operations import rehearse
@@ -20,7 +18,6 @@ def main():
     if report["blocked"]:
         raise RuntimeError("conflicting synthetic routes")
     print(json.dumps(report), flush=True)
-    subprocess.run([sys.executable, "-m", "lab.identity", "test"], check=True)
     result = rehearse()
     print(
         json.dumps(

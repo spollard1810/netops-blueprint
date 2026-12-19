@@ -1,9 +1,0 @@
-quay.io/brancz/kube-rbac-proxy:v0.15.0 sha256:2c7b120590cbe9f634f5099f2cbb91d0b668569023a81505ca124a5c437e7663
-public.ecr.aws/docker/library/redis:8.2.3-alpine sha256:08ad0b1d280850169a790dba1393ff7a90aef951fc19632cf4d3ce4f78e679ba
-quay.io/ansible/awx-ee:24.6.1 sha256:89593d2a0268acacdbd1c075d8810ab50d961cf7769e36de19219bb6cb4efcc1
-quay.io/ansible/awx-operator:2.19.1 sha256:7302e0c8e5a79c11275848b36c63c61d8e7487840164c109b7cda9aa93456901
-quay.io/ansible/awx:24.6.1 sha256:5d47e132014ae4c6a026a2e8f19ce7b3cf3c8f313d59e44fdfa95cd9f3669209
-quay.io/argoproj/argocd:v3.4.4 sha256:2fb3efa9eaa42382acb39c9a1485eaac7a1ad7a09e8aa7da7143ca256fa6da09
-quay.io/centos/centos:stream9 sha256:b33c02027732769fe042ef2c4b9ae7ba3f60bd9c04cc4bc0bae4ab99b25c9da9
-quay.io/sclorg/postgresql-15-c9s:latest sha256:60d26c871acef3980287384c0d0dbd8cdddcbbac367ff40f88c15553cc387599
-redis:7 sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738

@@ -1,7 +1,5 @@
 {
-  "controllers": true,
   "interval_minutes": 15,
-  "certificate_days": 90,
   "hostname": "localhost",
   "sources": {}
 }

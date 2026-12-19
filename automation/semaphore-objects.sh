@@ -1,0 +1,50 @@
+#!/bin/sh
+# Create or update Semaphore projects, templates and schedules from gitops/semaphore (OpenTofu).
+#   sh automation/semaphore-objects.sh plan            -> saved plan + its sha256; review the printed diff
+#   sh automation/semaphore-objects.sh apply SHA256    -> applies exactly that saved plan
+# Runs OpenTofu in a container on the Compose network; state is kept in Postgres database `tofu`.
+# Reads: state/foundation/compose.env (TOFU_DB, project name), state/foundation/admin/semaphore-token,
+# optional state/gitops/semaphore.tfvars (site settings, no secrets).
+set -eu
+cd "$(dirname "$0")/.."
+TOFU_IMAGE=ghcr.io/opentofu/opentofu:1.13.12@sha256:3e0947935fed2fbb8c996e9b299634bb38975b210d53b0bacc7a31dd3db5dd73
+env_file=state/foundation/compose.env
+token_file=state/foundation/admin/semaphore-token
+work=state/gitops/semaphore
+plan=$work/semaphore.plan
+case ${1:-} in
+  plan) [ "$#" = 1 ] || exit 2 ;;
+  apply) [ "$#" = 2 ] && echo "$2" | grep -Eqx '[a-f0-9]{64}' || { echo 'apply needs the plan sha256' >&2; exit 2; } ;;
+  *) echo 'Usage: sh automation/semaphore-objects.sh plan | apply SHA256' >&2; exit 2 ;;
+esac
+[ -s "$env_file" ] && [ -s "$token_file" ] || { echo 'Run automation/foundation.sh init/up first.' >&2; exit 1; }
+value() { sed -n "s/^$1=//p" "$env_file"; }
+project=$(value COMPOSE_PROJECT_NAME)
+umask 077
+mkdir -p "$work"
+secrets=$(mktemp)
+trap 'rm -f "$secrets"' EXIT
+printf 'PG_CONN_STR=postgres://tofu:%s@postgres:5432/tofu?sslmode=disable\nSEMAPHOREUI_API_TOKEN=%s\n' \
+  "$(value TOFU_DB)" "$(cat "$token_file")" > "$secrets"
+tofu() {
+  docker run --rm --network "${project}_default" --env-file "$secrets" \
+    -e SEMAPHOREUI_HOSTNAME=semaphore -e SEMAPHOREUI_PORT=3000 -e SEMAPHOREUI_PROTOCOL=http \
+    -e TF_DATA_DIR=/work/.terraform -e TF_IN_AUTOMATION=1 \
+    -v "$PWD:/repo:ro" -v "$PWD/$work:/work" -w /repo/gitops/semaphore \
+    --user "$(id -u):$(id -g)" "$TOFU_IMAGE" "$@"
+}
+vars=
+[ ! -f state/gitops/semaphore.tfvars ] || { cp state/gitops/semaphore.tfvars "$work/site.tfvars"; vars=-var-file=/work/site.tfvars; }
+tofu init -input=false -lockfile=readonly >/dev/null
+case $1 in
+  plan)
+    # shellcheck disable=SC2086
+    tofu plan -input=false -out=/work/semaphore.plan $vars
+    echo "Plan sha256: $(sha256sum "$plan" | cut -d' ' -f1)"
+    echo "Apply after review: sh automation/semaphore-objects.sh apply <that sha256>" ;;
+  apply)
+    [ -f "$plan" ] || { echo 'No saved plan; run plan first.' >&2; exit 1; }
+    [ "$(sha256sum "$plan" | cut -d' ' -f1)" = "$2" ] || { echo 'Plan changed since review; plan again.' >&2; exit 1; }
+    tofu apply -input=false /work/semaphore.plan
+    rm -f "$plan" ;;
+esac

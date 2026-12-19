@@ -12,22 +12,22 @@ from defusedxml.common import DefusedXmlException
 from netops import feeds
 from netops_inventory.model import identifier, load
 
-from .identity import STATE, credentials, save
+from .identity import STATE, save
+from .identity import source as credentials
 
 PUBLISHED = STATE / "published"
 PLATFORM = STATE / "platform.json"
 
 
 def configuration(path=PLATFORM):
+    """Minimal platform.json ({hostname, interval_minutes, sources}) or the full operator environment file."""
     cfg = load(path)
-    if "profiles" in cfg:
+    if "git" in cfg:
         from .environment import validate
 
         validate(cfg)
-    elif cfg.keys() != {"sources", "hostname", "controllers", "interval_minutes", "certificate_days"}:
+    elif cfg.keys() != {"sources", "hostname", "interval_minutes"}:
         raise ValueError("unexpected platform settings")
-    if type(cfg["controllers"]) is not bool:
-        raise ValueError("invalid platform configuration")
     if type(cfg["interval_minutes"]) is not int or not 1 <= cfg["interval_minutes"] <= 1440:
         raise ValueError("interval must be 1..1440 minutes")
     if not isinstance(cfg["sources"], dict):
@@ -41,9 +41,8 @@ def configuration(path=PLATFORM):
 def install_config(path):
     cfg = configuration(path)
     previous = configuration()
-    for key in ("controllers", "hostname", "certificate_days"):
-        if previous[key] != cfg[key]:
-            raise ValueError("runtime configure accepts sources and interval only")
+    if previous["hostname"] != cfg["hostname"]:
+        raise ValueError("runtime configure accepts sources and interval only")
     for name, source in cfg["sources"].items():
         original = previous["sources"].get(name)
         if original and {k: v for k, v in original.items() if k != "enabled"} != {
@@ -52,26 +51,8 @@ def install_config(path):
             raise ValueError("use a new source name for changed origin, trust or scope")
     if previous["sources"].keys() - cfg["sources"].keys():
         raise ValueError("disable retired sources instead of reusing names")
-    binding = STATE / "poller.json"
-    if binding.exists():
-        owner = json.loads(binding.read_text()).get("source")
-        if owner and (
-            previous["sources"][owner] != cfg["sources"][owner]
-            or previous["interval_minutes"] != cfg["interval_minutes"]
-        ):
-            raise ValueError(
-                "pause and review the AWX schedule separately; do not change its source or interval here"
-            )
-    if "profiles" in previous and "profiles" not in cfg:
+    if "git" in previous and "git" not in cfg:
         raise ValueError("keep the complete private environment file")
-    if "profiles" in cfg:
-        from .environment import disable, grant
-
-        for name, rule in cfg["profiles"].items():
-            if rule["enabled"]:
-                grant(name)
-            elif previous.get("profiles", {}).get(name, {}).get("enabled"):
-                disable(name)
     save(PLATFORM, cfg)
 
 
@@ -138,11 +119,9 @@ def run(cfg):
     with (STATE / "sync.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         errors = []
-        binding = STATE / "poller.json"
-        owner = json.loads(binding.read_text()).get("source") if binding.exists() else None
         attempted = False
         for name, source in cfg["sources"].items():
-            if not source.get("enabled") or name == owner:
+            if not source.get("enabled"):
                 continue
             attempted = True
             stamp = datetime.now(UTC).isoformat()

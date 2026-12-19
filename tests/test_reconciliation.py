@@ -1,14 +1,11 @@
-import json
-import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock
 
-from automation.reconcile import Cycle, validate
+from automation.reconcile import Cycle, clients, validate
 from lab.swis import Orion
 from netops_inventory.model import inventory, load
-from tools import poller
 from tools.site_policy import waves
 
 
@@ -56,56 +53,32 @@ class Reconciliation(unittest.TestCase):
 
         return Cycle(nb, swis, self.policy).run()
 
-    def controller(self, template, policy="{}"):
-        """Run `poller bind` against a scripted AWX that holds a bound schedule; records the HTTP methods used."""
-        want = poller.expected()
-        found = {
-            "id": 2,
-            "project": 1,
-            "playbook": want["playbook"],
-            "allow_simultaneous": False,
-            "ask_variables_on_launch": False,
-            "survey_enabled": False,
-            "summary_fields": {
-                "project": {"name": want["project"]},
-                "inventory": {"name": want["inventory"]},
-                "execution_environment": {"name": want["execution_environment"]},
-            },
-        } | template
-        replies = [
-            {"results": [found]},
-            {"results": [{"enabled": True, "node_state": "ready", "capacity": 1}]},
-        ]
-        with tempfile.TemporaryDirectory() as tmp:
-            state = Path(tmp)
-            (state / "poller.json").write_text(json.dumps({"schedule": 5, "credential": 9}))
-            (state / "policy.yml").write_text(policy)
-            with (
-                patch("tools.poller.STATE", state),
-                patch("tools.poller.admin"),
-                patch("tools.poller.call", side_effect=replies) as api,
-            ):
-                try:
-                    poller.control("bind", state / "policy.yml")
-                finally:
-                    self.methods = [c.args[1] for c in api.call_args_list]
-
-    def test_invalid_policy_cannot_pause_the_working_schedule(self):
-        with self.assertRaisesRegex(ValueError, "explicit policy"):
-            self.controller({})
-        # The bound schedule was not paused: only the template lookup and executor check ran.
-        self.assertEqual(self.methods, ["GET", "GET"])
-
-    def test_template_drift_from_git_blocks_before_any_write(self):
-        for drift in [
-            {"allow_simultaneous": True},
-            {"ask_variables_on_launch": True},
-            {"survey_enabled": True},
-            {"playbook": "automation/run.yml"},
-        ]:
-            with self.subTest(drift), self.assertRaisesRegex(ValueError, "controller template drift"):
-                self.controller(drift)
-            self.assertEqual(self.methods, ["GET"])
+    def test_credentials_come_from_the_job_environment_over_https_without_redirects(self):
+        env = {
+            "NETBOX_URL": "https://netbox.example/",
+            "NETBOX_TOKEN": "nbt_k.v",
+            "SWIS_URL": "https://orion.example:17774",
+            "SWIS_USER": "reader",
+            "SWIS_PASSWORD": "pw",
+            "REQUESTS_CA_BUNDLE": "/etc/netops/caddy-root.crt",
+        }
+        session = Mock()
+        session.request.return_value = Mock(status_code=200, json=lambda: {"results": []})
+        nb, swis = clients(env, session)
+        nb("GET", "dcim/devices", {"name": "x"})
+        swis("Query", {"query": "SELECT 1", "parameters": {}})
+        netbox, orion = session.request.call_args_list
+        self.assertEqual(netbox.args, ("GET", "https://netbox.example/api/dcim/devices/"))
+        self.assertEqual(netbox.kwargs["headers"], {"Authorization": "Bearer nbt_k.v"})
+        self.assertEqual(orion.kwargs["auth"], ("reader", "pw"))
+        for call in (netbox, orion):
+            self.assertIs(call.kwargs["allow_redirects"], False)
+            self.assertEqual(call.kwargs["verify"], "/etc/netops/caddy-root.crt")
+        session.request.return_value = Mock(status_code=403)
+        with self.assertRaisesRegex(RuntimeError, "NetBox HTTP 403"):
+            nb("GET", "dcim/devices", {})
+        with self.assertRaisesRegex(RuntimeError, "HTTPS"):
+            clients(env | {"SWIS_URL": "http://orion.example"}, session)
 
     def test_unowned_node_after_partial_create_never_auto_binds(self):
         self.orion.create(

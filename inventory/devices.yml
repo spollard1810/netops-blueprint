@@ -1,0 +1,20 @@
+# Reviewed device inventory: the only list of devices any job, Oxidized or Netdisco scope may touch.
+# This copy holds the closed lab on wendigo (lab/devices: two vEOS switches on the netops-mgmt network).
+# Replace it with your reviewed production inventory in your private repository; never merge the two.
+# source_id: SolarWinds NodeID. The lab has no SolarWinds, so these are lab-only placeholders (9000xx).
+- name: "lab-sw1"
+  address: "172.31.0.11"
+  platform: "eos"
+  site: "lab"
+  role: "access"
+  model: "vEOS"
+  source_id: "900001"
+  transit_ports: [Ethernet1, Et1]
+- name: "lab-sw2"
+  address: "172.31.0.12"
+  platform: "eos"
+  site: "lab"
+  role: "access"
+  model: "vEOS"
+  source_id: "900002"
+  transit_ports: [Ethernet1, Et1]

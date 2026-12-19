@@ -13,15 +13,18 @@
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
     write_root: "{{ playbook_dir | dirname | dirname }}"
     write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
-    write_argv: [netops, --inventory, inventory/devices.yml, bootstrap, "inventory/sites/{{ site_id | default('') }}.yml", --site, "{{ site_id | default('') }}", --asset, "{{ asset | default('') }}"]
+    automation_dir: "{{ playbook_dir | dirname }}"
+    secrets_job: bootstrap
+    # Without an approval digest the run only plans: read-only credentials (devices/read).
+    secrets_plan: "{{ approval | default('') == '' }}"
+    write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
   tasks:
-    - name: Reject unbounded targets and malformed approvals
-      ansible.builtin.assert:
-        that:
-          - asset | default('') is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - site_id | default('') is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - ticket | default('') is match('^CHG-[0-9]+$')
-          - approval | default('') == '' or approval is match('^[a-f0-9]{64}$')
+    - name: Validate the launch answers against the catalog
+      ansible.builtin.include_tasks: ../_survey.yml
+      vars:
+        survey_job: "{{ secrets_job }}"
+    - name: Fetch the device login and tool credentials from OpenBao
+      ansible.builtin.include_tasks: ../_secrets.yml
     - ansible.builtin.include_tasks: _target.yml
     - name: Require the ticket that the reviewed site policy names
       ansible.builtin.assert:
@@ -96,3 +99,10 @@
             gate_flags: [--verify]
         - ansible.builtin.debug:
             msg: "{{ write_result }}"
+
+- name: Remove credential files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_tasks: ../_secrets_clean.yml

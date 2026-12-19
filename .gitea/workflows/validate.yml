@@ -1,13 +1,25 @@
+# The only CI workflow. Every step calls automation/validate.sh, the same entry point as local runs and
+# pre-commit, so a failure reproduces with `sh automation/validate.sh <check>`.
+# uv version: read from pyproject.toml ([tool.uv] required-version); do not repeat it here.
+# Infra checks (OpenTofu, docker compose config) need docker on the runner; without it they are skipped with a
+# message. Add `env: {REQUIRE_DOCKER: '1'}` to the infra step to make that a failure.
 name: offline-acceptance
 on: [push, pull_request]
 permissions: {contents: read}
 jobs:
   acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with: {version: '0.13.15'}
-      - run: sh automation/validate.sh
+        with: {version-file: pyproject.toml}
+      - name: Lint (pins, ruff, shellcheck, yamllint, ansible-lint, syntax checks)
+        run: sh automation/validate.sh lint
+      - name: Infra (OpenTofu fmt and validate, docker compose config)
+        run: sh automation/validate.sh infra
+      - name: Unit tests
+        run: sh automation/validate.sh unit
+      - name: Domain checks
+        run: sh automation/validate.sh domain

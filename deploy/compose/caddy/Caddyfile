@@ -1,0 +1,46 @@
+# Caddy: the single HTTPS front door and the only certificate authority (its internal CA).
+# One site block per application; each name is also a network alias of the caddy service, so jobs in the
+# runner reach the same names. Browsers on the host use https://<name>:8443 (127.0.0.1 only; add the names to
+# your hosts file or tunnel). Trust the root once: state/foundation/caddy-root.crt (exported by foundation.sh).
+# Add an app: one block below + one alias in services/caddy.yaml.
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	local_certs
+}
+
+(app) {
+	tls internal
+	encode gzip
+}
+
+netbox.netops.internal, netbox.netops.internal:8443 {
+	import app
+	reverse_proxy netbox:8080
+}
+
+gitea.netops.internal, gitea.netops.internal:8443 {
+	import app
+	reverse_proxy gitea:3000
+}
+
+netdisco.netops.internal, netdisco.netops.internal:8443 {
+	import app
+	reverse_proxy nd-web:5000
+}
+
+semaphore.netops.internal, semaphore.netops.internal:8443 {
+	import app
+	reverse_proxy semaphore:3000
+}
+
+openbao.netops.internal, openbao.netops.internal:8443 {
+	import app
+	reverse_proxy openbao:8200
+}
+
+health.netops.internal, health.netops.internal:8443 {
+	import app
+	reverse_proxy health:8080
+}

@@ -12,19 +12,12 @@ from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from netops_inventory.model import load
+from netops_inventory.model import PLATFORMS, SWITCH_ROLES, load
 
 from . import collectors
 
-# ansible_network_os per platform; the collection must be pinned in automation/collections.yml.
-NETWORK_OS = {
-    "ios": "cisco.ios.ios",
-    "nxos": "cisco.nxos.nxos",
-    "eos": "arista.eos.eos",
-    "aoscx": "arubanetworks.aoscx.aoscx",
-    "aos": "arubanetworks.aos_switch.arubaoss",
-}
-SWITCH_ROLES = {"access", "core", "distribution", "leaf", "spine", "router"}
+# ansible_network_os per platform (netops_inventory.model.PLATFORMS); collections pinned in automation/collections.yml.
+NETWORK_OS = {name: p.network_os for name, p in PLATFORMS.items() if p.network_os}
 PORTS = {
     "ios": r"GigabitEthernet\d+/\d+/\d+",
     "nxos": r"Ethernet\d+/\d+",

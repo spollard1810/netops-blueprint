@@ -1,4 +1,4 @@
-"""Offline contract tests for gitops/netbox and gitops/awx, the data applied by automation/*-objects.yml."""
+"""Offline contract tests for gitops/ and the job catalog: NetBox objects, Semaphore templates and job secrets."""
 
 import re
 import unittest
@@ -8,11 +8,11 @@ from unittest.mock import patch
 import yaml
 
 from netops import camera_sync, intent_netbox
-from tools import poller
+from tools import credentials
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Argument names accepted by the pinned collections (netbox.netbox 3.24.0, awx.awx 24.6.1). A misspelled or
+# Argument names accepted by the pinned collection (netbox.netbox 3.24.0). A misspelled or
 # unsupported key makes the module fail at apply time, so catch it here.
 NETBOX_ARGS = {
     "custom_fields": {
@@ -33,42 +33,8 @@ NETBOX_ARGS = {
         "mime_type", "file_extension", "as_attachment",
     },
 }  # fmt: skip
-ORG = {"organization"}
-AWX_ARGS = {
-    "teams": {"name", "description", "new_name"} | ORG,
-    "inventories": {"name", "description", "variables", "kind", "host_filter", "instance_groups"} | ORG,
-    "execution_environments": {"name", "image", "description", "credential", "pull"} | ORG,
-    "projects": {
-        "name", "description", "scm_type", "scm_url", "local_path", "scm_branch", "scm_refspec", "credential",
-        "scm_clean", "scm_delete_on_update", "scm_track_submodules", "scm_update_on_launch",
-        "scm_update_cache_timeout", "allow_override", "timeout", "default_environment", "wait",
-        "update_project",
-    } | ORG,
-    "credential_types": {"name", "description", "kind", "inputs", "injectors"},
-    "credentials": {"name", "description", "credential_type"} | ORG,
-    "credential_input_sources": {
-        "description", "input_field_name", "target_credential", "source_credential", "metadata",
-    },
-    "schedules": {"name", "description", "rrule", "unified_job_template", "enabled", "extra_data"},
-    "workflow_job_templates": {
-        "name", "description", "extra_vars", "survey_spec", "survey_enabled", "allow_simultaneous",
-        "ask_variables_on_launch", "ask_labels_on_launch", "ask_tags_on_launch", "ask_skip_tags_on_launch",
-        "inventory", "limit", "scm_branch", "ask_inventory_on_launch", "ask_scm_branch_on_launch",
-        "ask_limit_on_launch", "workflow_nodes",
-    } | ORG,
-    "job_templates": {
-        "name", "description", "job_type", "inventory", "project", "playbook", "credentials",
-        "execution_environment", "forks", "limit", "verbosity", "extra_vars", "timeout", "survey_enabled",
-        "survey_spec", "allow_simultaneous", "diff_mode", "become_enabled",
-    } | {f"ask_{name}_on_launch" for name in (
-        "variables", "limit", "tags", "skip_tags", "job_type", "verbosity", "inventory", "credential",
-        "execution_environment", "forks", "instance_groups", "job_slice_count", "labels", "timeout",
-        "diff_mode", "scm_branch",
-    )} | ORG,
-}  # fmt: skip
-BUILTIN_CREDENTIAL_TYPES = {"Machine", "Source Control", "HashiCorp Vault Secret Lookup"}
 SECRET_KEYS = re.compile(r"password|passwd|token|secret|private|key_data|dsn|api_key", re.I)
-SECRET_ALLOWED = {"secret_backend", "secret_path", "secret_key", "secret"}  # Vault references and flags
+SECRET_ALLOWED = {"secret"}  # flags
 SECRET_VALUE = re.compile(
     r"-----BEGIN|\bnbt_[A-Za-z0-9]|Bearer\s|://[^/\s:@]+:[^/\s@]+@|\bAKIA[0-9A-Z]{12}"
 )
@@ -116,9 +82,14 @@ def names(items, key="name"):
 
 
 NETBOX = merged("netbox")
-AWX = merged("awx")
-CATALOG = read(ROOT / "automation/catalog.yml")["jobs"]
-WRITERS = {job for job, meta in CATALOG.items() if "playbook" in meta}
+CATALOG_DOC = read(ROOT / "automation/catalog.yml")
+CATALOG = CATALOG_DOC["jobs"]
+SURVEYS = CATALOG_DOC["surveys"]
+SECRETS = credentials.load()
+WRITERS = {job for job, meta in CATALOG.items() if meta.get("approval") == "plan-sha256"}
+TERRAFORM = "\n".join(
+    p.read_text(encoding="utf-8") for p in sorted((ROOT / "gitops/semaphore").glob("*.tf"))
+)
 
 
 class NetBoxData(unittest.TestCase):
@@ -172,225 +143,92 @@ class NetBoxData(unittest.TestCase):
                 self.assertIsInstance(link["data"][key], Unsafe, f"{link['data']['name']}.{key}")
 
 
-class AwxData(unittest.TestCase):
-    def test_every_definition_is_a_valid_unique_module_argument(self):
-        for key, allowed in AWX_ARGS.items():
-            if key == "credential_input_sources":
-                pairs = [(r["target_credential"], r["input_field_name"]) for r in AWX[key]]
-                self.assertEqual(len(pairs), len(set(pairs)))
-            else:
-                names(AWX[key])
-            for row in AWX[key]:
-                self.assertFalse(
-                    set(row) - allowed, f"{key}/{row.get('name')}: unsupported {set(row) - allowed}"
-                )
+class JobCatalog(unittest.TestCase):
+    """automation/catalog.yml drives Semaphore templates (gitops/semaphore) and every playbook."""
 
-    def test_references_resolve(self):
-        credentials = names(AWX["credentials"])
-        referenced = names(AWX["referenced_credentials"])
-        types = names(AWX["credential_types"]) | BUILTIN_CREDENTIAL_TYPES
-        templates = names(AWX["job_templates"]) | names(AWX["workflow_job_templates"])
-        projects = names(AWX["projects"])
-        for row in AWX["credentials"]:
-            self.assertIn(row["credential_type"], types)
-        for row in AWX["referenced_credentials"]:
-            self.assertIn(row["credential_type"], types)
-        self.assertEqual(AWX["awx_organization"], "Default")
-        for row in AWX["job_templates"]:
-            self.assertIn(row["project"], projects)
-            self.assertIn(row["inventory"], names(AWX["inventories"]))
-            self.assertIn(row["execution_environment"], names(AWX["execution_environments"]))
-            self.assertTrue(set(row.get("credentials", [])) <= credentials, row["name"])
-            self.assertTrue((ROOT / row["playbook"]).is_file(), f"{row['name']}: {row['playbook']}")
-        for row in AWX["projects"]:
-            self.assertIn(row["credential"], referenced)
-            self.assertIn(row["default_environment"], names(AWX["execution_environments"]))
-        for row in AWX["schedules"]:
-            self.assertIn(row["unified_job_template"], templates | projects)
-            self.assertIs(row["enabled"], False, f"{row['name']} must ship disabled")
-            self.assertRegex(row["rrule"], r"^DTSTART:\d{8}T\d{6}Z RRULE:FREQ=")
+    def test_every_job_runs_something_and_asks_only_known_questions(self):
+        playbooks = {path.relative_to(ROOT).as_posix() for path in (ROOT / "automation").rglob("*.yml")}
+        for job, meta in CATALOG.items():
+            playbook = meta.get("playbook", "automation/run.yml")
+            self.assertIn(playbook, playbooks, job)
+            self.assertTrue("argv" in meta or playbook != "automation/run.yml", f"{job}: no argv")
+            self.assertLessEqual(set(meta["survey"]), set(SURVEYS), job)
+            self.assertEqual(len(meta["survey"]), len(set(meta["survey"])), job)
 
-    def test_every_catalog_job_has_a_template_and_run_yml_knows_its_operation(self):
-        templates = {row["name"]: row for row in AWX["job_templates"]}
-        run = read(ROOT / "automation/run.yml")[0]["vars"]["jobs"]
+    def test_writers_take_an_approval_and_nothing_else_does(self):
+        for job, meta in CATALOG.items():
+            self.assertEqual("approval" in meta["survey"], job in WRITERS, job)
+        self.assertFalse(SURVEYS["approval"]["required"])
+        for name, survey in SURVEYS.items():
+            re.compile(survey["pattern"])
+            self.assertTrue(survey["pattern"].startswith("^") and survey["pattern"].endswith("$"), name)
+
+    def test_schedules_only_for_jobs_without_required_answers(self):
+        for job, meta in CATALOG.items():
+            if "schedule" in meta:
+                self.assertFalse([s for s in meta["survey"] if SURVEYS[s]["required"]], job)
+                self.assertEqual(len(meta["schedule"].split()), 5, job)
+
+    def test_semaphore_reads_the_catalog_instead_of_listing_jobs(self):
+        self.assertIn('yamldecode(file("${path.module}/../../automation/catalog.yml"))', TERRAFORM)
         for job in CATALOG:
-            self.assertIn(f"NetOps | {job}", templates)
-        for name, row in templates.items():
-            operation = row.get("extra_vars", {}).get("operation")
-            if row["playbook"] == "automation/run.yml":
-                self.assertIn(operation, run, name)
-        self.assertEqual(
-            {name for name in templates if name.startswith("NetOps | ")}
-            - {f"NetOps | {job}" for job in CATALOG},
-            {f"NetOps | {job} plan" for job in WRITERS} | {poller.NAME},
-        )
+            self.assertNotIn(
+                f'"{job}"',
+                TERRAFORM,
+                f"{job} is listed in gitops/semaphore; derive it from the catalog",
+            )
+        self.assertIn("allow_override_args_in_task = false", TERRAFORM)
+        self.assertIn("ignore_changes = [secrets]", TERRAFORM)
 
-    def test_no_prompts_no_concurrency_and_surveys_limited_to_known_variables(self):
-        allowed = {
-            "asset",
-            "ticket",
-            "approval",
-            "site_id",
-            "after_rev",
-            "before_rev",
-            "recorder",
-            "annotation",
-            "mac_address",
-        }
-        for row in AWX["job_templates"] + AWX["workflow_job_templates"]:
-            asks = {key: value for key, value in row.items() if key.startswith("ask_")}
-            self.assertTrue(asks and not any(asks.values()), row["name"])
-            self.assertIs(row["allow_simultaneous"], False, row["name"])
-            variables = {q["variable"] for q in row.get("survey_spec", {}).get("spec", [])}
-            self.assertEqual(bool(variables), row["survey_enabled"], row["name"])
-            self.assertLessEqual(variables, allowed, row["name"])
 
-    def test_single_privilege_class_per_credential(self):
-        facts = {"facts", "sync", "diode"}
-        plans = {f"{job} plan" for job in WRITERS}
-        allowed = {
-            "netops-solarwinds-read": {"solarwinds", "intake"},
-            "netops-netdisco-read": facts,
-            "netops-panos-read": facts | {"backup"},
-            "netops-ion-read": facts | {"backup"},
-            "netops-netbox-write": {"sync", "diode"},
-            "netops-diode-write": {"diode"},
-            "netops-archive": {"backup"},
-            "netops-machine-read": plans,
-            "netops-machine-write": WRITERS,
-            "netops-known-hosts": plans | WRITERS,
-        }
-        used = {}
-        for row in AWX["job_templates"]:
-            job = row["name"].removeprefix("NetOps | ")
-            for credential in row.get("credentials", []):
-                used.setdefault(credential, set()).add(job)
-        self.assertEqual(used.keys(), allowed.keys())
-        for credential, jobs in used.items():
-            self.assertLessEqual(jobs, allowed[credential], credential)
+class JobSecrets(unittest.TestCase):
+    """automation/secrets.yml: which OpenBao paths each job may read."""
 
-    def test_no_template_injects_a_device_login_except_the_writers_machine_credential(self):
-        # netops opens no device session and intent_jobs.run refuses these variables in its environment;
-        # AWX injects credential env into the whole job, so one such credential would break intent_change.
-        forbidden = {"DEVICE_USER", "DEVICE_PASSWORD", "PANOS_API_KEY", "ION_TOKEN"}
-        injected = {
-            kind["name"]: set(kind["injectors"].get("env", {})) for kind in AWX["credential_types"]
-        }
-        self.assertFalse(
-            [name for name, env in injected.items() if env & {"DEVICE_USER", "DEVICE_PASSWORD"}]
-        )
-        kinds = {c["name"]: c["credential_type"] for c in AWX["credentials"]}
-        for row in AWX["job_templates"]:
-            attached = [kinds[c] for c in row.get("credentials", [])]
-            for kind in attached:
-                self.assertFalse(
-                    injected.get(kind, set()) & {"DEVICE_USER", "DEVICE_PASSWORD"}, row["name"]
-                )
-            if row["name"].removeprefix("NetOps | ").startswith("intent_"):
-                # audit/publish/report jobs must not see vendor or device secrets (writers excepted: Machine only)
-                for kind in attached:
-                    self.assertFalse(injected.get(kind, set()) & forbidden, row["name"])
+    def test_every_job_has_a_credential_list(self):
+        self.assertEqual(set(SECRETS["jobs"]), set(CATALOG))
 
-    def test_every_writer_template_has_a_machine_login_and_the_known_hosts_file(self):
-        kinds = {c["name"]: c["credential_type"] for c in AWX["credentials"]}
-        templates = {row["name"]: row for row in AWX["job_templates"]}
-        self.assertTrue(WRITERS)
+    def test_read_jobs_never_get_write_paths_or_device_logins(self):
+        for job, meta in CATALOG.items():
+            paths = SECRETS["jobs"][job]
+            if meta["access"] == "read":
+                self.assertFalse([p for p in paths if p.endswith("/write")], job)
+            if job not in WRITERS:
+                self.assertFalse([p for p in paths if p.startswith("devices/")], job)
+
+    def test_plans_swap_every_write_path_for_its_read_twin(self):
         for job in WRITERS:
-            for name, machine in (
-                (f"NetOps | {job} plan", "netops-machine-read"),
-                (f"NetOps | {job}", "netops-machine-write"),
-            ):
-                credentials = templates[name]["credentials"]
-                self.assertEqual(sorted(credentials), sorted([machine, "netops-known-hosts"]), name)
-                self.assertEqual([kinds[c] for c in credentials].count("Machine"), 1, name)
-                self.assertIn("NetOps | SSH known hosts", [kinds[c] for c in credentials], name)
+            plan = credentials.job_paths(SECRETS, job, plan=True)
+            self.assertFalse([p for p in plan if p.endswith("/write")], job)
+            if "devices/write" in SECRETS["jobs"][job]:
+                self.assertIn("devices/read", plan)
 
-    def test_known_hosts_credential_is_the_only_file_with_host_keys_and_holds_no_secret(self):
-        (kind,) = [k for k in AWX["credential_types"] if k["name"] == "NetOps | SSH known hosts"]
-        self.assertEqual([f["id"] for f in kind["inputs"]["fields"]], ["known_hosts"])
-        self.assertFalse(kind["inputs"]["fields"][0].get("secret"))
-        self.assertEqual(set(kind["injectors"]["env"]), {"KNOWN_HOSTS"})
-        self.assertFalse(
-            [
-                link
-                for link in AWX["credential_input_sources"]
-                if link["target_credential"] == "netops-known-hosts"
-            ]
-        )
+    def test_writer_playbooks_get_the_device_login_and_known_hosts(self):
+        for job, meta in CATALOG.items():
+            if meta.get("playbook", "").startswith("automation/write/"):
+                self.assertIn("devices/write", SECRETS["jobs"][job], job)
+        for path in ("devices/read", "devices/write"):
+            self.assertEqual(SECRETS["paths"][path]["KNOWN_HOSTS"], "known_hosts@file")
 
-    def test_write_templates_plan_without_approval_and_workflows_gate_apply(self):
-        templates = {row["name"]: row for row in AWX["job_templates"]}
-        workflows = {row["name"]: row for row in AWX["workflow_job_templates"]}
-        self.assertEqual(set(workflows), {f"NetOps | {job} workflow" for job in WRITERS})
-        for job in WRITERS:
-            plan, apply = templates[f"NetOps | {job} plan"], templates[f"NetOps | {job}"]
-            self.assertEqual(plan["playbook"], apply["playbook"])
-            self.assertNotIn("approval", {q["variable"] for q in plan["survey_spec"]["spec"]})
-            self.assertIn("approval", {q["variable"] for q in apply["survey_spec"]["spec"]})
-            nodes = {
-                n["identifier"]: n for n in workflows[f"NetOps | {job} workflow"]["workflow_nodes"]
-            }
-            self.assertEqual(list(nodes), ["plan", "approve", "apply"])
-            self.assertEqual(nodes["plan"]["unified_job_template"]["name"], plan["name"])
-            self.assertEqual(nodes["apply"]["unified_job_template"]["name"], apply["name"])
-            self.assertEqual(nodes["approve"]["unified_job_template"]["type"], "workflow_approval")
-            self.assertEqual(nodes["plan"]["related"]["success_nodes"], [{"identifier": "approve"}])
-            self.assertEqual(nodes["approve"]["related"]["success_nodes"], [{"identifier": "apply"}])
-            self.assertNotIn("related", nodes["apply"])
-
-    def test_reconciliation_template_is_the_single_policy_bound_template(self):
-        (row,) = [r for r in AWX["job_templates"] if r["name"] == poller.NAME]
-        self.assertNotIn("credentials", row)  # `netops poller bind` owns the one attachment
-        self.assertFalse(row["survey_enabled"])
-        self.assertNotIn("extra_vars", row)
-        self.assertIn(poller.KIND, names(AWX["credential_types"]))
-        self.assertFalse([s for s in AWX["schedules"] if s["unified_job_template"] == poller.NAME])
-
-    def test_project_and_image_are_pinned_and_never_update_on_launch(self):
-        (project,) = AWX["projects"]
-        self.assertEqual((project["scm_type"], project["scm_branch"]), ("git", "main"))
-        self.assertIs(project["scm_update_on_launch"], False)
-        (image,) = AWX["execution_environments"]
-        self.assertRegex(
-            image["image"], r"^\{\{ ee_image \}\}$"
-        )  # playbook refuses anything but repo@sha256:
-
-    def test_vault_links_never_share_a_source_between_roles_and_name_real_secret_fields(self):
-        types = {t["name"]: t for t in AWX["credential_types"]}
-        targets = {c["name"]: c["credential_type"] for c in AWX["credentials"]}
-        roles = {}
-        for link in AWX["credential_input_sources"]:
-            kind = targets[link["target_credential"]]
-            if kind in types:
-                secret = {f["id"] for f in types[kind]["inputs"]["fields"] if f.get("secret")}
-                self.assertIn(link["input_field_name"], secret)
-            else:
-                self.assertEqual((kind, link["input_field_name"]), ("Machine", "password"))
-            role = link["metadata"]["secret_path"].rsplit("/", 1)[-1]
-            roles.setdefault(link["source_credential"], set()).add(role)
-            if kind in types:
-                self.assertEqual(link["target_credential"], "netops-" + role)
-        self.assertTrue(all(len(v) == 1 for v in roles.values()), roles)
-        self.assertEqual(len(roles), len({next(iter(v)) for v in roles.values()}))
-
-    def test_credential_types_hold_no_values_and_keep_injector_jinja_unsafe(self):
-        for kind in AWX["credential_types"]:
-            for field in kind["inputs"]["fields"]:
-                if re.search(r"password|secret|token|dsn|api_key", field["id"]):
-                    self.assertTrue(field.get("secret"), f"{kind['name']}.{field['id']}")
-            for _, value in walk(kind["injectors"]):
-                if isinstance(value, str):
-                    self.assertIsInstance(value, Unsafe, kind["name"])
+    def test_read_policy_cannot_reach_write_paths(self):
+        policy = credentials.policy(SECRETS, "read")
+        self.assertNotIn("/write", policy)
+        self.assertIn("devices/read", policy)
+        self.assertIn("/write", credentials.policy(SECRETS, "write"))
 
 
 class NoSecrets(unittest.TestCase):
     def test_no_credential_material_in_any_definition(self):
-        for path in (ROOT / "gitops").glob("*/*.yml"):
+        for path in [*(ROOT / "gitops").glob("*/*.yml"), ROOT / "automation/secrets.yml"]:
             for where, value in walk(read(path)):
                 if not isinstance(value, str):
                     continue
                 self.assertIsNone(SECRET_VALUE.search(value), f"{path.name}: {where}")
                 key = where[-1] if where and isinstance(where[-1], str) else ""
                 if SECRET_KEYS.search(key) and key not in SECRET_ALLOWED:
-                    # Injector env names such as SWIS_PASSWORD may only carry a Jinja reference, never a value.
-                    self.assertIn("{{", value, f"{path.name}: {where}")
+                    # Only field names (secrets.yml) or Jinja references, never a value.
+                    self.assertTrue(
+                        "{{" in value or re.fullmatch(r"[a-z_]+(@file)?", value),
+                        f"{path.name}: {where}",
+                    )
+        for word in ("password", "secret_id", "token"):
+            self.assertNotRegex(TERRAFORM, rf'{word}\s*=\s*"(?!set-in-semaphore-ui)[^"]+"')

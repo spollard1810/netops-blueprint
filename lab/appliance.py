@@ -92,9 +92,16 @@ def fixtures(cert, key):
 
 
 def exercise():
-    import subprocess
+    """On a disposable installed host: three HTTPS feeds through `netopsctl configure`, failure retention, timer.
 
-    from tools import identity, synchronize
+    Needs an OpenBao token allowed to write `<mount>/<collector>/*` in BAO_TOKEN (e.g. the editor policy).
+    """
+    import os
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from tools import credentials, identity, synchronize
     from tools.identity import STATE
 
     if not (STATE / "disposable-vm").exists():
@@ -102,50 +109,74 @@ def exercise():
     cfg = synchronize.configuration()
     if cfg["sources"]:
         raise ValueError("refuse existing sources")
-    path = identity.BASE / "web"
-    token = identity.vault("auth/userpass/login/operator", {"password": identity.password("vault")})[
-        "auth"
-    ]["client_token"]
-    with fixtures(path / "server.crt", path / "server.key") as (server, url, secret):
-        for name, kind, values in [
-            ("monitor", "solarwinds", {"username": "test", "password": secret}),
-            ("nac", "clearpass", {"client_id": "demo", "client_secret": secret}),
-            ("west", "axis", {"key": secret}),
-        ]:
-            identity.vault("netops/data/sources/" + name, {"data": values}, token)
-            cfg["sources"][name] = {
-                "kind": kind,
-                "url": url,
-                "enabled": True,
-                "ca_file": str((path / "ca.crt").resolve()),
-            }
-        identity.save(STATE / "test-config.json", cfg)
-        subprocess.run(["netopsctl", "configure", str(STATE / "test-config.json")], check=True)
-
-        def check():
-            for name, count in [("monitor", 13), ("nac", 3), ("west", 1)]:
-                payload = (synchronize.PUBLISHED / f"{name}.json").read_text()
-                assert (
-                    secret not in payload
-                    and "private" not in payload
-                    and len(json.loads(payload)["records"]) == count
-                )
-
-        check()
-        old = (synchronize.PUBLISHED / "nac.json").read_bytes()
-        server.reject = "/api/endpoint"
-        result = subprocess.run(["netopsctl", "sync"])
-        assert result.returncode and old == (synchronize.PUBLISHED / "nac.json").read_bytes()
-        server.reject = None
-        subprocess.run(["systemctl", "start", "netops-sync.service"], check=True)
-        check()
-        print(
-            "PASS: all three HTTPS feeds, failed feed retention, independent recovery and timer service"
+    doc = credentials.load()
+    token = os.environ["BAO_TOKEN"]
+    with tempfile.TemporaryDirectory() as work:
+        cert, key = Path(work) / "server.crt", Path(work) / "server.key"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                str(key),
+                "-out",
+                str(cert),
+            ],
+            check=True,
+            capture_output=True,
         )
-        for row in cfg["sources"].values():
-            row["enabled"] = False
-        identity.save(STATE / "test-config.json", cfg)
-        subprocess.run(["netopsctl", "configure", str(STATE / "test-config.json")], check=True)
+        with fixtures(cert, key) as (server, url, secret):
+            for name, kind, values in [
+                ("monitor", "solarwinds", {"username": "test", "password": secret}),
+                ("nac", "clearpass", {"client_id": "demo", "client_secret": secret}),
+                ("west", "axis", {"key": secret}),
+            ]:
+                identity.bao(f"{doc['mount']}/data/{doc['collector']}/{name}", {"data": values}, token)
+                cfg["sources"][name] = {
+                    "kind": kind,
+                    "url": url,
+                    "enabled": True,
+                    "ca_file": str(cert.resolve()),
+                }
+            identity.save(STATE / "test-config.json", cfg)
+            subprocess.run(["netopsctl", "configure", str(STATE / "test-config.json")], check=True)
+
+            def check():
+                for name, count in [("monitor", 13), ("nac", 3), ("west", 1)]:
+                    payload = (synchronize.PUBLISHED / f"{name}.json").read_text()
+                    assert (
+                        secret not in payload
+                        and "private" not in payload
+                        and len(json.loads(payload)["records"]) == count
+                    )
+
+            check()
+            old = (synchronize.PUBLISHED / "nac.json").read_bytes()
+            server.reject = "/api/endpoint"
+            result = subprocess.run(["netopsctl", "sync"])
+            assert result.returncode and old == (synchronize.PUBLISHED / "nac.json").read_bytes()
+            server.reject = None
+            subprocess.run(["systemctl", "start", "netops-sync.service"], check=True)
+            check()
+            print(
+                "PASS: all three HTTPS feeds, failed feed retention, independent recovery and timer service"
+            )
+            for row in cfg["sources"].values():
+                row["enabled"] = False
+            identity.save(STATE / "test-config.json", cfg)
+            subprocess.run(["netopsctl", "configure", str(STATE / "test-config.json")], check=True)
 
 
 if __name__ == "__main__":

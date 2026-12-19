@@ -1,7 +1,7 @@
 ---
 # NetBox custom links (netbox.netbox.netbox_custom_link). `data:` is the module argument; Jinja evaluated by NetBox
 # must be `!unsafe`. An item with `requires: VAR` is applied only when the playbook variable VAR is non-empty;
-# git_review_url comes from GIT_REVIEW_URL and controller_host from CONTROLLER_HOST (both must be https://).
+# git_review_url comes from GIT_REVIEW_URL and semaphore_url from SEMAPHORE_URL (both must be https://).
 # Links created by `netops diagnostics` (site views) stay in apps/automation/netops/diagnostics.py.
 
 custom_links:
@@ -30,12 +30,12 @@ custom_links:
       enabled: true
       link_text: !unsafe "{% if object.cf.ni_state %}Review policy{% endif %}"
       link_url: "{{ git_review_url | regex_replace('/+$', '') }}"
-  - requires: controller_host
+  - requires: semaphore_url
     data:
-      name: AWX history
+      name: Job history
       object_types: [dcim.device]
       group_name: Configuration compliance
       button_class: default
       enabled: true
-      link_text: !unsafe "{% if object.cf.ni_state %}AWX history{% endif %}"
-      link_url: "{{ controller_host | regex_replace('/+$', '') }}/#/jobs"
+      link_text: !unsafe "{% if object.cf.ni_state %}Job history{% endif %}"
+      link_url: "{{ semaphore_url | regex_replace('/+$', '') }}/"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh registered inventory feeds
+[Timer]
+OnBootSec=3min
+# Interval comes from state/platform.json: automation/enable-sync.sh writes a drop-in overriding this.
+OnUnitInactiveSec=15min
+RandomizedDelaySec=20s
+[Install]
+WantedBy=timers.target

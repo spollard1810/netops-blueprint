@@ -8,20 +8,16 @@ flock -n 9 || { echo 'Maintenance already running'; exit 1; }
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' state/foundation/compose.env)
 [[ $project =~ ^netops-poc-[a-f0-9]{16}$ ]] || exit 1
 runtime=(/srv/netops/state)
-for name in git media pg valkey; do
+for name in git media pg valkey openbao caddy-data runner; do
   volume=$(docker volume inspect --format '{{.Mountpoint}}' "${project}_$name")
   [[ $volume == /var/lib/docker/volumes/${project}_"$name"/_data ]] || exit 1
   runtime+=("$volume")
 done
-if jq -e .controllers state/platform.json >/dev/null; then
-  runtime+=(/var/lib/rancher/k3s/server /var/lib/rancher/k3s/storage /etc/rancher)
-fi
 for dir in "${runtime[@]}"; do [[ -d $dir && ! -L $dir ]] || exit 1; done
 cold() {
-  if [[ -n $(docker ps -q --filter "name=^/${project}-") ]] || systemctl is-active --quiet k3s || systemctl is-active --quiet netops-sync.timer; then
+  if [[ -n $(docker ps -q --filter "name=^/${project}-") ]] || systemctl is-active --quiet netops-sync.timer; then
     echo 'Run netopsctl stop after draining work; maintenance requires a stopped installation.' >&2; exit 1
   fi
-  if [[ -d /var/lib/rancher/k3s/storage ]] && [[ -n $(find /var/lib/rancher/k3s/storage -name postmaster.pid -print -quit) ]]; then echo 'AWX database is not quiesced'; exit 1; fi
 }
 repo() {
   : "${RESTIC_REPOSITORY:?set an initialized repository outside the installation}"
@@ -62,7 +58,7 @@ case $1 in
       source=$base/previous
       [[ -f $source/VERSION ]] || { echo 'No previous release'; exit 1; }
     fi
-    for path in deploy/compose/compose.yaml deploy/compose/services deploy/appliance deploy/k8s manifests automation/controllers.sh automation/reconcile.py automation/reconcile.yml; do
+    for path in deploy/compose/compose.yaml deploy/compose/services deploy/compose/postgres deploy/runner deploy/appliance manifests; do
       diff -qr -x identity-offline.yaml "$path" "$source/$path" >/dev/null || { echo "Incompatible platform files: $path. Rehearse on a fresh VM."; exit 1; }
     done
     sync_release() {

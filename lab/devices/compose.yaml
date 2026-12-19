@@ -1,0 +1,59 @@
+# Lab switches: two Arista vEOS switches cabled Ethernet1 <-> Ethernet1, on the management network
+# that the platform's runner, Oxidized and Netdisco also join (MGMT_NETWORK, default netops-mgmt).
+# Lab only: never point this at production addresses or reuse these accounts anywhere else.
+#
+#   docker network create --subnet 172.31.0.0/24 netops-mgmt        # once, if the platform has not
+#   VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/secrets \
+#     docker compose -f lab/devices/compose.yaml up -d --build
+#   docker attach lab-sw1                                             # console; detach with Ctrl-P Ctrl-Q
+#
+# LAB_SECRETS holds one value per file: lab_admin_password, lab_ro_password, lab_rw_password,
+# lab_snmp_community. Add a switch: copy a service block, give it a new address, serial, MAC and config.
+name: netops-lab
+x-veos: &veos
+  build: ./veos
+  image: netops/veos-lab:1
+  devices: [/dev/kvm]
+  stdin_open: true
+  restart: unless-stopped
+  mem_limit: 2560m
+  secrets: [lab_admin_password, lab_ro_password, lab_rw_password, lab_snmp_community]
+services:
+  lab-sw1:
+    <<: *veos
+    container_name: lab-sw1
+    hostname: lab-sw1
+    environment:
+      SERIAL: LABSW1000001
+      SYSTEM_MAC: '52:54:00:31:00:11'
+      LINKS: '10001:172.31.0.12:10001'   # Ethernet1 -> lab-sw2 Ethernet1
+    volumes:
+      - {type: bind, source: '${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}', target: /images, read_only: true}
+      - {type: bind, source: ./configs/lab-sw1.cfg, target: /etc/veos/startup-config, read_only: true}
+      - lab-sw1:/var/lib/veos
+    networks: {mgmt: {ipv4_address: 172.31.0.11}}
+  lab-sw2:
+    <<: *veos
+    container_name: lab-sw2
+    hostname: lab-sw2
+    environment:
+      SERIAL: LABSW1000002
+      SYSTEM_MAC: '52:54:00:31:00:12'
+      LINKS: '10001:172.31.0.11:10001'   # Ethernet1 -> lab-sw1 Ethernet1
+    volumes:
+      - {type: bind, source: '${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}', target: /images, read_only: true}
+      - {type: bind, source: ./configs/lab-sw2.cfg, target: /etc/veos/startup-config, read_only: true}
+      - lab-sw2:/var/lib/veos
+    networks: {mgmt: {ipv4_address: 172.31.0.12}}
+volumes:
+  lab-sw1: {}
+  lab-sw2: {}
+secrets:
+  lab_admin_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_admin_password'}
+  lab_ro_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_ro_password'}
+  lab_rw_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_rw_password'}
+  lab_snmp_community: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_snmp_community'}
+networks:
+  mgmt:
+    name: ${MGMT_NETWORK:-netops-mgmt}
+    external: true

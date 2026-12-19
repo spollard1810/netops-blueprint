@@ -1,11 +1,13 @@
 #!/bin/sh
-# Run from the trusted Ubuntu host. Restic checks pg_dump exit status, unlike a plain pipe.
+# Back up every service database (deploy/compose/postgres/databases) to an off-host Restic repository.
+# Restic checks pg_dump's exit status, unlike a plain pipe. Run from the platform host (netops-backup.timer).
 set -eu
 : "${RESTIC_REPOSITORY:?set an initialized off-host repository}"
 : "${RESTIC_PASSWORD_FILE:?set the protected password file path}"
-cd "$(dirname "$0")/../deploy/compose"
-env_file=${COMPOSE_ENV_FILE:-/etc/netops/compose.env}
-for db in netbox netdisco gitea keycloak; do
+cd "$(dirname "$0")/.."
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' state/foundation/compose.env)
+awk '$1 == "database" {print $2}' deploy/compose/postgres/databases | while read -r db; do
     restic backup --tag netops-pg --tag "$db" --stdin-filename "$db.dump" --stdin-from-command -- \
-        docker compose --env-file "$env_file" exec -T postgres pg_dump -U postgres -Fc -Z0 "$db"
+        docker compose -p "$project" --env-file state/foundation/compose.env -f deploy/compose/compose.yaml \
+        exec -T postgres pg_dump -U postgres -Fc -Z0 "$db"
 done

@@ -6,10 +6,17 @@ import os
 import secrets
 import subprocess
 from contextlib import ExitStack
+from pathlib import Path
 
 PG = "postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58"
 RESTIC = "restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76"
-DATABASES = ("netbox", "netdisco", "gitea", "keycloak")
+# Same list as production backups (deploy/compose/postgres/databases).
+LIST = Path(__file__).resolve().parents[1] / "deploy/compose/postgres/databases"
+DATABASES = tuple(
+    fields[1]
+    for fields in (line.split() for line in LIST.read_text().splitlines())
+    if fields[:1] == ["database"]
+)
 
 
 def docker(*args, data=None, env=None):

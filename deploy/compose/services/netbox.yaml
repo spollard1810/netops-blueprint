@@ -1,4 +1,5 @@
-# NetBox web and its RQ worker share one definition (anchors only work inside this file).
+# NetBox (source of truth for DCIM/IPAM). Web and its RQ worker share one definition (anchors only work inside
+# this file). Reached through Caddy at https://netbox.netops.internal or http://127.0.0.1:8081 on the host.
 x-nb: &nb
   extends: {file: services/base.yaml, service: runtime}
   image: netboxcommunity/netbox:v4.7-5.1.2@sha256:7d19f1abc91d3819b110b387a6610614274d90bfa106ef33c9f30ec46e52bb43
@@ -6,7 +7,9 @@ x-nb: &nb
   user: netbox:root
   mem_limit: 2048m
   cpus: 1.25
-  volumes: [media:/opt/netbox/netbox/media]
+  volumes:
+    - media:/opt/netbox/netbox/media
+    - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
   environment:
     DB_HOST: postgres
     DB_NAME: netbox
@@ -19,7 +22,8 @@ x-nb: &nb
     REDIS_CACHE_PASSWORD: ${CACHE_PASS:?}
     REDIS_DATABASE: '0'
     REDIS_CACHE_DATABASE: '1'
-    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox}
+    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox netbox.netops.internal}
+    CSRF_TRUSTED_ORIGINS: https://netbox.netops.internal https://netbox.netops.internal:8443
     SKIP_SUPERUSER: 'true'
     SECRET_KEY: ${NB_SECRET:?}
     API_TOKEN_PEPPER_1: ${NB_PEPPER:?}
@@ -28,7 +32,7 @@ services:
   netbox:
     <<: *nb
     depends_on:
-      postgres: {condition: service_healthy}
+      db-init: {condition: service_completed_successfully}
       cache: {condition: service_healthy}
     ports: ['127.0.0.1:8081:8080']
     healthcheck:
@@ -40,6 +44,11 @@ services:
     <<: *nb
     depends_on: {netbox: {condition: service_healthy}}
     command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
+    # Inventory feed snapshots published by `netopsctl sync` (tools/synchronize.py), read as a NetBox Data Source.
+    volumes:
+      - media:/opt/netbox/netbox/media
+      - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
+      - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
     mem_limit: 1024m
     cpus: 0.75
     healthcheck:

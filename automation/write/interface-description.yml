@@ -3,8 +3,8 @@
 # Without `approval` this only plans: a check-mode diff, nothing on the device changes.
 # With `approval` (the plan SHA256) netops re-plans and must reproduce that digest; it archives the
 # old configuration; the module writes once; the running configuration is read back and must match.
-# Device login comes from the AWX machine credential. Port eligibility (transit ports, platform port
-# syntax) is enforced by netops before any variable reaches a module.
+# The device login comes from OpenBao (automation/secrets.yml: devices/read on plan, devices/write on apply).
+# Port eligibility (transit ports, platform port syntax) is enforced by netops before any variable reaches a module.
 - name: Plan or apply one interface description
   hosts: localhost
   connection: local
@@ -14,19 +14,18 @@
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
     write_root: "{{ playbook_dir | dirname | dirname }}"
     write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
-    writer: "{{ job | default('description') }}"
-    jobs:
-      description: [netops, --inventory, inventory/devices.yml, change, "{{ asset | default('') }}", "changes/{{ ticket | default('') }}.yml"]
-      intent_change: [netops, --inventory, inventory/devices.yml, intent-change, "{{ asset | default('') }}", inventory/intent/policy.yml, "changes/{{ ticket | default('') }}.yml"]
-    write_argv: "{{ jobs[writer] }}"
+    automation_dir: "{{ playbook_dir | dirname }}"
+    secrets_job: "{{ job | default('description') }}"
+    # Without an approval digest the run only plans: read-only credentials (devices/read).
+    secrets_plan: "{{ approval | default('') == '' }}"
+    write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
   tasks:
-    - name: Reject unbounded targets and malformed approvals
-      ansible.builtin.assert:
-        that:
-          - writer in jobs
-          - asset | default('') is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - ticket | default('') is match('^CHG-[0-9]+$')
-          - approval | default('') == '' or approval is match('^[a-f0-9]{64}$')
+    - name: Validate the launch answers against the catalog
+      ansible.builtin.include_tasks: ../_survey.yml
+      vars:
+        survey_job: "{{ secrets_job }}"
+    - name: Fetch the device login and tool credentials from OpenBao
+      ansible.builtin.include_tasks: ../_secrets.yml
     - ansible.builtin.include_tasks: _target.yml
     - ansible.builtin.include_tasks: _observe.yml
     - ansible.builtin.include_tasks: _gate.yml
@@ -105,3 +104,10 @@
             gate_flags: [--verify]
         - ansible.builtin.debug:
             msg: "{{ write_result }}"
+
+- name: Remove credential files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_tasks: ../_secrets_clean.yml

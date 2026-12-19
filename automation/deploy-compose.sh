@@ -1,5 +1,6 @@
 #!/bin/sh
-# Called by netops-update.service after its fast-forward-only merge.
+# Called by netops-update.service after its fast-forward-only merge: verify the signed revision, then
+# start it with the same command an operator uses (automation/foundation.sh up).
 set -eu
 cd "$(dirname "$0")/.."
 : "${STATE_DIRECTORY:?run via netops-update.service}"
@@ -9,8 +10,6 @@ revision=$(git rev-parse HEAD)
 [ -z "$(git status --porcelain --untracked-files=normal)" ] || { echo 'Dirty deployment clone' >&2; exit 1; }
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$revision" ]; then exit 0; fi
 git verify-commit "$revision"
-set -- --env-file /etc/netops/compose.env
-# Preserve the site's selected subset. Never infer federation from an env file on disk.
-docker compose "$@" -f deploy/compose/compose.yaml up --build -d --wait --wait-timeout 600
+sh automation/foundation.sh up
 printf '%s\n' "$revision" > "$stamp.next"
 mv "$stamp.next" "$stamp"

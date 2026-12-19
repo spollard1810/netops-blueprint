@@ -25,7 +25,7 @@ def models(root):
 
 
 def definition(library: Path, device: Device, facts: Facts) -> dict:
-    manufacturer = PLATFORMS[device.platform]
+    manufacturer = PLATFORMS[device.platform].vendor
     if manufacturer == "Aruba":
         manufacturer = "HPE"
     root = library / "device-types" / manufacturer

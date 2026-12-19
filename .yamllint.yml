@@ -1,0 +1,28 @@
+# yamllint rules for every YAML file in the repo. Run: sh automation/validate.sh lint
+# Intent: catch syntax and structure mistakes (duplicate keys, bad indentation, trailing spaces),
+# not enforce taste. Style rules that fight the repo's compact flow style are relaxed.
+extends: default
+ignore: |
+  .venv/
+  .cache/
+  .ruff_cache/
+  lab/generated/
+  state/
+  dist/
+  build/
+rules:
+  document-start: disable      # most files here are single documents without "---"
+  line-length: disable         # long inline maps and URLs are normal
+  truthy:
+    check-keys: false          # workflow "on:" is a key, not a boolean
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  braces:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  indentation:
+    spaces: consistent
+    indent-sequences: consistent
+  empty-values: disable
+  new-lines: disable           # .gitattributes already forces LF in the repository

@@ -5,17 +5,36 @@ from pathlib import Path
 
 import yaml
 
+
+@dataclass(frozen=True)
+class Platform:
+    """Everything the code knows about one inventory `platform` value. The only platform table."""
+
+    vendor: str  # NetBox manufacturer of the device type (Aruba types live under HPE in the catalog)
+    network_os: str = (
+        ""  # ansible_network_os for the writer playbooks (automation/write/); "" = no writes
+    )
+    oxidized: str = ""  # Oxidized model for configuration archives; "" = no switch archive
+    hier_config: str = ""  # hier_config Platform member for intent comparison
+
+    @property
+    def switch(self) -> bool:
+        return bool(self.oxidized)
+
+
 PLATFORMS = {
-    "ios": "Cisco",
-    "nxos": "Cisco",
-    "aoscx": "Aruba",
-    "aos": "Aruba",
-    "aruba-wlc": "Aruba",
-    "aruba-ap": "Aruba",
-    "eos": "Arista",
-    "panos": "Palo Alto Networks",
-    "ion": "Palo Alto Networks",
+    "ios": Platform("Cisco", "cisco.ios.ios", "ios", "CISCO_IOS"),
+    "nxos": Platform("Cisco", "cisco.nxos.nxos", "nxos", "CISCO_NXOS"),
+    "aoscx": Platform("Aruba", "arubanetworks.aoscx.aoscx", "aoscx", "ARUBA_AOSCX"),
+    "aos": Platform("Aruba", "arubanetworks.aos_switch.arubaoss", "procurve", "HP_PROCURVE"),
+    "aruba-wlc": Platform("Aruba"),
+    "aruba-ap": Platform("Aruba"),
+    "eos": Platform("Arista", "arista.eos.eos", "eos", "ARISTA_EOS"),
+    "panos": Platform("Palo Alto Networks"),
+    "ion": Platform("Palo Alto Networks"),
 }
+# Device roles that may receive switch archives, writes and intent checks.
+SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})
 
 
 class UniqueLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):

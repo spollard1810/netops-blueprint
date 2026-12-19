@@ -1,0 +1,17 @@
+# ansible-lint configuration. Run: sh automation/validate.sh ansible
+# Profile `production` is the strictest one: names on every task, fully qualified module names, no changed-
+# when gaps, safe file modes. Playbooks under automation/ must pass it without exceptions except the ones
+# listed below, each with its reason. Fix the playbook instead of adding to skip_list.
+profile: production
+offline: true            # never download collections or roles; validate.sh installs the pinned list first
+skip_list:
+  # The point of this repo is vendor network modules (cisco.ios, arista.eos, arubanetworks.*, ...), which are
+  # pinned in automation/collections.yml. The rule would reject every one of them.
+  - only-builtins
+exclude_paths:
+  # YAML in automation/ that is data for netops or tooling, not a playbook or task file.
+  - automation/catalog.yml
+  - automation/collections.yml
+  - automation/secrets.yml
+  - .cache/
+  - .venv/
