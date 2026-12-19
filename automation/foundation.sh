@@ -76,7 +76,8 @@ case $1 in
       dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$state/caddy-root.crt"
       chmod 644 "$state/caddy-root.crt"
     fi
-    dc up -d --wait --wait-timeout 900 --remove-orphans
+    # --build: the runner and Oxidized images carry the netops code; rebuild them when the checkout changed.
+    dc up -d --build --wait --wait-timeout 900 --remove-orphans
     touch "$state/initialized"
     if enabled jobs && [ ! -s "$admin/semaphore-token" ]; then
       mkdir -p "$admin"
