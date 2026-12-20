@@ -5,6 +5,7 @@
 #           create the Semaphore API token used by automation/semaphore-objects.sh
 #   status  list services; fail if an enabled one is not running and healthy
 #   stop    stop containers (volumes stay)
+#   park    stop everything except Gitea and the PostgreSQL it uses (Git stays reachable on 127.0.0.1:3000)
 #   admin gitea|netbox|netdisco   create the first administrator interactively
 #   okta gitea                    add or update Gitea's Okta sign-in source from OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and
 #                                 GITEA_OKTA_CLIENT_SECRET in compose.env (docs/identity.md#okta)
@@ -16,10 +17,10 @@ state=state/foundation
 file=$state/compose.env
 admin=$state/admin
 case ${1:-} in
-  init|up|status|stop) [ "$#" = 1 ] || exit 2 ;;
+  init|up|status|stop|park) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
   okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|park|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -47,6 +48,12 @@ enabled() { echo ",$profiles," | grep -q ",$1,"; }
 
 case $1 in
   stop) dc stop; exit ;;
+  park)
+    others=$(dc ps --services --status running | grep -vx -e gitea -e postgres || true)
+    # shellcheck disable=SC2086 # one service name per word
+    [ -z "$others" ] || dc stop $others
+    dc ps --format 'table {{.Service}}\t{{.Status}}'
+    exit ;;
   admin)
     case $2 in
       gitea) dc exec --user git gitea gitea admin user create --username bootstrap --email admin@example.org --admin --random-password ;;

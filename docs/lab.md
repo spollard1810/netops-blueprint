@@ -13,6 +13,8 @@ docker network create --subnet 172.31.0.0/24 netops-mgmt         # once (foundat
 VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/lab-secrets \
   docker compose -f lab/devices/compose.yaml up -d --build          # first boot ~3 min
 docker attach lab-sw1                                               # console; detach Ctrl-P Ctrl-Q
+docker compose -p netops-lab stop                                   # power both switches off (flash keeps the saved config)
+docker compose -p netops-lab start                                  # boot them again (~3 min until SSH answers)
 ```
 
 `VEOS_IMAGE_DIR` holds `hda.qcow2` and `cdrom.iso` from the reviewed vEOS tgz (not in Git). `LAB_SECRETS` holds
