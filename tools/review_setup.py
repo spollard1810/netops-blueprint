@@ -3,8 +3,8 @@
 Gitea (NETOPS_GITEA, GITEA_TOKEN = site administrator):
   1. repository network/observed-state (private, initialized on main)
   2. Oxidized's write deploy key for it: state/oxidized/secrets/observed-key, and OBSERVED_REMOTE in compose.env
-  3. reader account `netops-observer` (read on that repository and on network/blueprint, nothing else) and its
-     token, state/foundation/admin/gitea-token-observed
+  3. read access for `netops-observer` (created with its token, state/foundation/admin/gitea-token-observed, by
+     automation/review-setup.sh through the Gitea CLI) on that repository and on network/blueprint, nothing else
   4. Actions secret OBSERVED_READ_TOKEN on network/blueprint (the change-review workflow clones with it)
 NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token and synced hourly:
   5. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
@@ -13,10 +13,8 @@ The standard's templates, contexts and plugin settings are applied by automation
 Nothing here writes a device, and no device credential is involved.
 """
 
-import base64
 import json
 import os
-import secrets
 import subprocess
 import sys
 import urllib.error
@@ -74,12 +72,6 @@ def netbox(method, path, body=None):
     return call(os.environ["NETBOX_INTERNAL"] + "/api", auth, method, path, body)
 
 
-def private_file(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch(mode=0o600, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
 def repository():
     if gitea("GET", f"/repos/{OBSERVED}") is None:
         owner, name = OBSERVED.split("/")
@@ -128,31 +120,11 @@ def deploy_key():
 
 def reader_token():
     file = STATE / "foundation" / "admin" / "gitea-token-observed"
-    if file.exists():
-        return file.read_text(encoding="utf-8").strip()
-    password = secrets.token_urlsafe(32)
-    if gitea("GET", f"/users/{READER}") is None:
-        gitea(
-            "POST",
-            "/admin/users",
-            {
-                "username": READER,
-                "email": f"{READER}@localhost",
-                "password": password,
-                "must_change_password": False,
-                "visibility": "private",
-            },
+    if not file.is_file() or not file.read_text(encoding="utf-8").strip():
+        raise SystemExit(
+            f"{file.relative_to(ROOT)} missing: run automation/review-setup.sh, which creates it"
         )
-    else:
-        gitea("PATCH", f"/admin/users/{READER}", {"password": password, "must_change_password": False})
-    basic = "Basic " + base64.b64encode(f"{READER}:{password}".encode()).decode()
-    name = "observed-read-" + secrets.token_hex(4)
-    token = gitea(
-        "POST", f"/users/{READER}/tokens", {"name": name, "scopes": ["read:repository"]}, basic
-    )
-    private_file(file, token["sha1"] + "\n")
-    print(f"created {READER} and saved its token to {file.relative_to(ROOT)}")
-    return token["sha1"]
+    return file.read_text(encoding="utf-8").strip()
 
 
 def reader_access():

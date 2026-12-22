@@ -69,9 +69,11 @@ A device's local context data would override all of them.
 | New platform | `standards/platforms/<p>.yml`, its configlets, a context line and a `platforms:` line in `netbox.yml` |
 
 After merging:
-- content-only changes (configlets, context values) reach NetBox at the next data source sync (hourly, or
-  Operations > Data Sources > Standards > Sync);
-- new or reassigned contexts and platforms: `sh automation/standards-objects.sh plan`, then `apply <sha256>`;
+- configlet changes reach NetBox at the next data source sync (hourly, or Operations > Data Sources > Standards >
+  Sync): the config template syncs itself;
+- value changes (`standards/contexts/`, `platforms/`, `models/`) and new or reassigned contexts or platforms:
+  `sh automation/standards-objects.sh plan`, then `apply <sha256>`. NetBox 4.7's API cannot switch on auto-sync for
+  config contexts, so the plan lists a re-sync for each context older than the last data source sync;
 - a new or changed `owns`: Oxidized reads it from the platform host's checkout, so update the checkout there; the
   next fetch writes the new `standard/<device>.cfg`.
 

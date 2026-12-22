@@ -14,5 +14,8 @@ RUN uv pip install --no-cache --python /opt/netbox/venv/bin/python --require-has
       -r /tmp/plugin-requirements.txt \
  && uv pip check --python /opt/netbox/venv/bin/python \
  && rm /usr/local/bin/uv /tmp/plugin-requirements.txt \
+ # The plugin's migration copies its ConfigDiffScript into SCRIPTS_ROOT of whichever container migrates first; bake it
+ # into the image so the web and worker containers both have it after every recreate.
+ && cp /opt/netbox/venv/lib/python3*/site-packages/netbox_config_diff/scripts/config_diff.py /opt/netbox/netbox/scripts/ \
  && SECRET_KEY=build-only-not-a-secret-0123456789012345678901234567890123456789 \
     /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py collectstatic --no-input >/dev/null

@@ -5,7 +5,8 @@ NETBOX_INTERNAL (base URL) and NETBOX_TOKEN (write token). Creates or updates, n
   * the config template (file from data source "Standards", auto-synced) and its assignment to each platform;
   * one netbox-config-diff platform setting per platform (driver; the observed side is already the standard's
     scope, standard/<device>.cfg, so nothing is excluded);
-  * the config contexts (file from the data source, weight, assignment).
+  * the config contexts (file from the data source, weight, assignment), and a re-sync of any context older than the
+    data source's last sync (NetBox 4.7's API cannot turn on auto-sync for contexts; the template auto-syncs).
 `plan` prints every API call and `Plan sha256: <digest>`; `apply` plans again and refuses unless the digest is the
 reviewed one. Objects a declaration refers to that NetBox does not have yet (a platform before the first device
 sync, a device type) are reported and skipped.
@@ -14,6 +15,7 @@ sync, a device type) are reported and skipped.
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from hashlib import sha256
@@ -60,9 +62,12 @@ def api(method, path, body=None):
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        raw = response.read()
-        return json.loads(raw) if raw else None
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{method} {path}: HTTP {error.code} {error.read()[:500]!r}") from None
 
 
 def results(get, path, **query):
@@ -80,7 +85,7 @@ def plan(doc, get=api):
     source = results(get, "core/data-sources", name=SOURCE)
     if not source:
         raise ValueError(f'data source "{SOURCE}" missing: run automation/review-setup.sh first')
-    sid = source[0]["id"]
+    sid, synced = source[0]["id"], source[0].get("last_synced") or ""
     files = {f["path"]: f["id"] for f in results(get, "core/data-files", source_id=sid)}
 
     def file_id(path):
@@ -90,9 +95,10 @@ def plan(doc, get=api):
             )
         return files[path]
 
-    def upsert(path, current, body):
+    def upsert(path, current, body, placeholder=None):
+        # NetBox's API requires content even when it comes from a data file; the file replaces it on save.
         if current is None:
-            calls.append(("POST", f"{path}/", body))
+            calls.append(("POST", f"{path}/", {**(placeholder or {}), **body}))
             return None
         changed = {k: v for k, v in body.items() if _value(current.get(k)) != v}
         if changed:
@@ -108,7 +114,12 @@ def plan(doc, get=api):
         "auto_sync_enabled": True,
         "description": "Configuration standard (standards/, merged to main). Compared by netbox-config-diff.",
     }
-    tid = upsert("extras/config-templates", existing[0] if existing else None, template)
+    tid = upsert(
+        "extras/config-templates",
+        existing[0] if existing else None,
+        template,
+        {"template_code": "{# synced from the data file #}"},
+    )
     settings = {
         ref(row["platform"]): row for row in results(get, "plugins/config-diff/platform-settings")
     }
@@ -131,12 +142,13 @@ def plan(doc, get=api):
         }
         upsert("plugins/config-diff/platform-settings", settings.get(pid), setting)
     for context in doc["contexts"]:
+        # NetBox 4.7's API cannot switch on auto-sync for config contexts (the config template auto-syncs), so a
+        # context whose content is older than the last data source sync is re-synced here.
         body = {
             "name": context["name"],
             "weight": context["weight"],
             "data_source": sid,
             "data_file": file_id(context["file"]),
-            "auto_sync_enabled": True,
         }
         skipped = False
         for key, path in ASSIGN.items():
@@ -153,7 +165,14 @@ def plan(doc, get=api):
         if skipped:
             continue
         existing = results(get, "extras/config-contexts", name=context["name"])
-        upsert("extras/config-contexts", existing[0] if existing else None, body)
+        cid = upsert(
+            "extras/config-contexts",
+            existing[0] if existing else None,
+            body,
+            {"data": {"pending": "synced from the data file"}},
+        )
+        if cid is not None and (existing[0].get("data_synced") or "") < synced:
+            calls.append(("POST", f"extras/config-contexts/{cid}/sync/", {}))
     return calls, notes
 
 

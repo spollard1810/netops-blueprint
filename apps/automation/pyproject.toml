@@ -16,6 +16,8 @@ runner = [
   "ansible-core==2.20.12; sys_platform != 'win32'",
   "ansible-pylibssh==1.4.0; sys_platform != 'win32'",
   "hvac==2.4.0; sys_platform != 'win32'",
+  # netbox.netbox collection (automation/netbox-objects.yml) needs it on the runner.
+  "pynetbox==7.9.0; sys_platform != 'win32'",
 ]
 
 [project.scripts]

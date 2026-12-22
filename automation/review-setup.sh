@@ -14,6 +14,18 @@ for file in "$env_file" state/foundation/admin/gitea-token-admin state/foundatio
 done
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$env_file")
 umask 077
+dc() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml "$@"; }
+# The read-only account and its token come from the Gitea CLI (an API token would need the admin scope).
+reader=netops-observer
+reader_token=state/foundation/admin/gitea-token-observed
+if [ ! -s "$reader_token" ]; then
+  dc exec -T --user git gitea gitea admin user list | awk 'NR > 1 {print $2}' | grep -qx "$reader" ||
+    dc exec -T --user git gitea gitea admin user create --username "$reader" --email "$reader@localhost" \
+      --random-password --must-change-password=false >/dev/null
+  dc exec -T --user git gitea gitea admin user generate-access-token --username "$reader" \
+    --token-name "observed-read-$(date +%s)" --scopes read:repository --raw > "$reader_token"
+  echo "created $reader and saved its token to $reader_token"
+fi
 secrets=$(mktemp)
 trap 'rm -f "$secrets"' EXIT
 printf 'GITEA_TOKEN=%s\nNETBOX_TOKEN=%s\n' "$(cat state/foundation/admin/gitea-token-admin)" \
