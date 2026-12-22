@@ -92,8 +92,10 @@ service account `netbox` (`services:` in access.yml); it never holds a device lo
 4. `sh automation/semaphore-objects.sh plan` / `apply <sha256>` (templates `intent plan`, `intent`; `netbox` in
    both projects).
 5. `sh automation/netbox-access.sh plan` / `apply <sha256>` (groups, permissions, members).
-6. Baseline: put what each switch has today into a branch (ports, modes, VLANs), review it with Branch preview
-   (nothing to send means NetBox matches the switch), merge. Until then a push would remove what NetBox lacks.
+6. Baseline: `sh automation/intent-baseline.sh baseline-<site> <switch> ...` writes what those switches have today
+   (ports, modes, VLANs, from Oxidized's last fetch) into a new branch. Review its changes and Branch preview
+   (nothing to send means NetBox matches the switch; a VLAN that only some switches of a site have is reported as
+   out of standard and would be removed), then merge. Until then a push would remove what NetBox lacks.
 
 ## Add a section later
 

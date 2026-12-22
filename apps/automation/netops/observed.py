@@ -7,7 +7,7 @@ archive keeps the exact configuration (restores); this repository gets copies pe
                           filters (deploy/compose/oxidized/sanitize.rb), then `leftover_secrets` refuses the publish
                           if anything still looks like a password hash, key or community. NetBox shows it (data
                           source "Observed state"); Gitea shows its history and the diff between any two versions.
-                          Pull-request change review (`python -m tools.review`) reads the current value from it.
+                          Branch preview and the intent baseline (automation/intent-baseline.sh) read it.
   standard/<device>.cfg   only the lines the configuration standard owns (standards/platforms/<platform>.yml,
                           netops.sections), in the standard's block order: netbox-config-diff compares it with the
                           rendered standard.

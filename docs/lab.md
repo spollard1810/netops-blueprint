@@ -61,9 +61,12 @@ delete the volume to factory-reset. Accounts: `netops-ro` (Oxidized, Netdisco ch
 applies, stored only at `devices/write` in OpenBao), `admin` (console).
 
 What the lab proves end to end: Oxidized archives every configuration (encrypted commits in `config-archive`);
-Netdisco discovers the switches, their LLDP links and the end hosts' MACs and ARP entries; `description plan` (NetOps) prints a SHA256;
-`description` (NetOps write) with that SHA256 backs up, writes `Ethernet2`, reads it back and saves it to startup (it survives `docker restart lab-sw1`); a wrong digest and an
-undeclared `approval` on the plan template are refused. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
+Netdisco discovers the switches, their LLDP links and the end hosts' MACs and ARP entries; NetBox intent changes ports
+and VLANs end to end (docs/intent-push.md): the baseline branch previews nothing to send, a branch adding VLAN 30 and
+turning `lab-sw1` Ethernet4 into a trunk previews exactly those lines per switch, Plan push prints them with a SHA256
+and Push writes, reads back and saves them; routed links and OSPF stay untouched. A stale digest, a hand edit between
+Plan and Push, unsaved changes, a port missing on either side and a `?` in a line are refused; edits outside a branch
+are refused for everyone. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
 Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS
 reports `EOS version ...`.
 

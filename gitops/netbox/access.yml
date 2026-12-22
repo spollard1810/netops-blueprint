@@ -39,6 +39,12 @@ render: &render
   description: Render Config on the device page
   actions: [render_config]
   object_types: [dcim.device]
+# The API's merge and revert actions are POSTs, which NetBox also checks against `add` on branches.
+branches: &branches
+  name: NetOps - branches
+  description: Create, edit and sync branches (merging is the approval, privileged accounts only)
+  actions: [add, change, sync]
+  object_types: [netbox_branching.branch]
 # A permission listed under both groups (by anchor) is one NetBox permission assigned to both.
 groups:
   netops-operators:
@@ -54,10 +60,7 @@ groups:
         description: Port description, state and VLANs; outside a branch the netops_netbox guard refuses them
         actions: [change]
         object_types: [dcim.interface]
-      - name: NetOps - branches
-        description: Create, edit and sync branches (merging is the approval, privileged accounts only)
-        actions: [add, change, sync]
-        object_types: [netbox_branching.branch]
+      - *branches
       - name: NetOps - preview and plan
         actions: [run]
         object_types: [extras.script]
@@ -67,6 +70,7 @@ groups:
     permissions:
       - *view
       - *render
+      - *branches
       - name: NetOps - approve
         description: Merging a branch is the approval of its intent; revert undoes a merge
         actions: [merge, revert]

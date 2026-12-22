@@ -1,5 +1,5 @@
-# Gitea Actions runner (profile `ci`): runs .gitea/workflows for pull requests and pushes (offline-acceptance,
-# change-review). Host mode, one job at a time, on the default network only: it reaches Gitea and the internet
+# Gitea Actions runner (profile `ci`): runs .gitea/workflows for pull requests and pushes (offline-acceptance).
+# Host mode, one job at a time, on the default network only: it reaches Gitea and the internet
 # (package indexes), never the device management network, OpenBao or the Semaphore runner.
 # Registers once with CI_RUNNER_TOKEN, which Gitea also reads at start as its instance runner token
 # (services/gitea.yaml), and keeps its identity in the `ci` volume. Settings: ci/config.yaml.

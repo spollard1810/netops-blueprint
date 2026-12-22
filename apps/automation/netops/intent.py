@@ -57,12 +57,13 @@ def _refuse_unsafe(changes):
                 raise Refused(f"refusing to send {line.strip()!r}: only printable ASCII without '?'")
 
 
-def push(device, raw, approval=None, *, verify=False, render=rendered):
-    """Gate one push; return Ansible vars. With an approval also archive the old configuration."""
+def push(device, raw, approval=None, *, verify=False, render=None):
+    """Gate one push; return Ansible vars. With an approval also archive the old configuration.
+    `render(device, facts)` returns NetBox's configuration (default: `rendered`, the NetBox API)."""
     if raw is None:
         return {"target": change.target(device)}
     facts, config = change.observed(device, raw)
-    intended = render(device, facts)
+    intended = (render or rendered)(device, facts)
     try:
         result = sections.plan(device.platform, standard(device.platform), config.decode(), intended)
     except ValueError as error:

@@ -1,7 +1,0 @@
-# Lab change: describe the access port on lab-sw1 (closed lab on wendigo).
-ticket: CHG-1
-device: lab-sw1
-interface: Ethernet2
-serial: LABSW1000001
-before: ""
-after: lab-users access port

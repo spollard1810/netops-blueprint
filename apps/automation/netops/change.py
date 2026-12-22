@@ -1,4 +1,5 @@
-"""Review gates for device writes. The device is only ever touched by automation/write/*.yml.
+"""Shared review gate for device writes (netops.intent, provision identity, bootstrap). The device is only ever touched
+by automation/write/*.yml.
 
 Every writer command runs twice per job, both read-only on the device:
 `--emit-vars` names the one eligible target, then `--emit-vars --observed FILE` validates the state the
@@ -8,13 +9,12 @@ playbook captured and prints the exact intent as Ansible vars. Nothing here open
 import json
 import re
 import sys
-from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from netops_inventory.model import PLATFORMS, SWITCH_ROLES, load
+from netops_inventory.model import PLATFORMS, SWITCH_ROLES
 
-from . import backup, collectors
+from . import collectors
 
 # ansible_network_os per platform (netops_inventory.model.PLATFORMS); collections pinned in automation/collections.yml.
 NETWORK_OS = {name: p.network_os for name, p in PLATFORMS.items() if p.network_os}
@@ -93,34 +93,6 @@ def observed(device, raw, *, config=True):
     return facts, text.encode()
 
 
-def plan(device, path):
-    change = load(path)
-    if (
-        set(change) != {"ticket", "device", "interface", "serial", "before", "after"}
-        or change["device"] != device.name
-    ):
-        raise ValueError("expected a single device change")
-    if not re.fullmatch("CHG-[0-9]+", change["ticket"]) or not re.fullmatch(
-        r"[a-zA-Z0-9-]{1,64}", change["serial"]
-    ):
-        raise ValueError("invalid change or serial")
-    if (
-        device.platform not in PORTS
-        or change["interface"] in device.transit_ports
-        or not re.fullmatch(PORTS[device.platform], change["interface"])
-    ):
-        raise ValueError("unsupported platform or interface")
-    for key in ["before", "after"]:
-        if (
-            not re.fullmatch(r"(?:[A-Za-z0-9][A-Za-z0-9 ._:/-]{0,62})?", change[key])
-            or change[key].strip() != change[key]
-        ):
-            raise ValueError("unsafe description")
-    if change["before"] == change["after"]:
-        raise ValueError("same before and after")
-    return {"target": asdict(device), "change": change}
-
-
 def digest(document):
     return sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -128,62 +100,3 @@ def digest(document):
 def authorize(document, approval):
     if approval != digest(document):
         raise ValueError("reviewed plan hash required")
-
-
-def current(config, interface):
-    """The single description of one interface block inside a full running configuration."""
-    text = config.decode() if isinstance(config, bytes) else config
-    blocks = re.findall(
-        r"(?im)^interface[ \t]+" + re.escape(interface) + r"[ \t]*\r?\n((?:[ \t]+[^\n]*(?:\n|$))*)",
-        text,
-    )
-    if len(blocks) != 1:
-        raise ValueError("interface not found")
-    lines = re.findall(r"(?im)^[ \t]+description[ \t]+(.+?)[ \t]*\r?$", blocks[0])
-    if len(lines) > 1:
-        raise ValueError("ambiguous interface state")
-    return lines[0] if lines else ""
-
-
-def description(device, document, raw, approval=None, *, verify=False, recheck=None):
-    """Gate one description change; return Ansible vars. With an approval also archive the old config."""
-    if approval:
-        authorize(document, approval)
-    if raw is None:
-        return {"target": target(device)}
-    change = document["change"]
-    port = change["interface"]
-    facts, config = observed(device, raw)
-    if facts.serial != change["serial"]:
-        raise ValueError("hardware identity changed")
-    actual = current(config, port)
-    if verify:
-        if actual != change["after"]:
-            raise RuntimeError("verification failed; reconcile state before rollback")
-        return {"status": "verified running config", "ticket": change["ticket"]}
-    if actual not in (change["before"], change["after"]):
-        raise ValueError("unexpected current description")
-    converged = actual == change["after"]
-    revision = None
-    if approval and not converged:
-        if recheck:
-            recheck(facts, config)
-
-        revision = backup.save(device, config, facts=facts)
-    return {
-        "sha256": digest(document),
-        "plan": document,
-        "converged": converged,
-        "config_sha256": sha256(config).hexdigest(),
-        "backup": revision,
-        "write": {
-            "asset": device.name,
-            "ticket": change["ticket"],
-            "platform": device.platform,
-            "interface": port,
-            "before": change["before"],
-            "description": change["after"],
-            "parents": ["interface " + port],
-            "lines": ["description " + change["after"] if change["after"] else "no description"],
-        },
-    }

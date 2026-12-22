@@ -1,8 +1,7 @@
 # Gitea Actions runner for this repository's workflows (.gitea/workflows), host mode: each job runs as a process
 # in this container. The image has git, uv and the gitea-runner binary, nothing else; a job installs the locked
 # environment itself (`uv sync --locked`, cached in the `ci` volume). No docker socket, no device network, no job
-# credentials, no JavaScript actions (nothing is fetched from public GitHub). The only secret a workflow sees is
-# the observed-state read token (Actions secret OBSERVED_READ_TOKEN).
+# credentials, no JavaScript actions (nothing is fetched from public GitHub), no secrets.
 # Build from the repository root: docker build -f deploy/ci/Dockerfile -t netops/ci:dev .
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 FROM docker.gitea.com/runner:6.2.1@sha256:cb9bf40fc1909f1443920a6970ebfa084a1285f2df0cbef884018a373ef0bbf0 AS runner

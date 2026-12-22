@@ -4,7 +4,7 @@ Oxidized only fetches and stores; the encrypted archive stays written by `backup
 Targets come exclusively from the reviewed inventory file. `store` fails closed: when the
 hardware identity cannot be parsed from Oxidized's model comment header, or does not match the
 inventory's approved catalog model, nothing is committed. With OBSERVED_REMOTE set it then publishes
-the managed lines in plain text (netops.observed) for change review and NetBox's config diff.
+the managed lines in plain text (netops.observed) for NetBox's config views, branch preview and config diff.
 """
 
 import os

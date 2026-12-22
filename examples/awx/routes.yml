@@ -2,4 +2,4 @@ complete: true
 count: 2
 routes:
   - {route: facts-ingest, template: 20, operation: sync, enabled: true, site: lab, resources: [netbox-device], approval_before_write: true}
-  - {route: change-workflow, template: 42, operation: description, enabled: true, site: lab, resources: [interface-description], approval_before_write: true}
+  - {route: change-workflow, template: 42, operation: intent, enabled: true, site: lab, resources: [netbox-intent], approval_before_write: true}

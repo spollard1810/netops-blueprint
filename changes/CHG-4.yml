@@ -1,7 +1,0 @@
-# Lab change: describe the access port on lab-sw2 (walkthrough rehearsal).
-ticket: CHG-4
-device: lab-sw2
-interface: Ethernet2
-serial: LABSW1000002
-before: lab-users access port
-after: lab-users access port CHG-4
