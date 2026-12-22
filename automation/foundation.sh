@@ -36,7 +36,7 @@ if [ "$1" = init ]; then
   mkdir -p "$state"
   (cd "$state" && sh ../../deploy/compose/generate-env.sh)
   printf '%s\n' "COMPOSE_PROJECT_NAME=netops-poc-$(openssl rand -hex 8)" \
-    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health' >> "$state/.env"
+    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' >> "$state/.env"
   mv "$state/.env" "$file"
   echo "Escrow $file privately: it is the only copy of the service passwords."
 fi

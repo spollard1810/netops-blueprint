@@ -46,17 +46,6 @@
     - name: Publish plan or observation to the task log
       ansible.builtin.debug:
         var: outcome.stdout
-    - name: Record who planned this digest (an apply needs another person)
-      ansible.builtin.include_tasks: _approval.yml
-      vars:
-        approval_mode: record
-        approval_digest: "{{ (outcome.stdout | from_json).sha256 }}"
-      when:
-        - catalog.jobs[operation].approval | default('') == 'plan-sha256'
-        - approval | default('') == ''
-        - semaphore_vars is defined
-        - outcome.rc == 0
-        - outcome.stdout is search('"sha256"')
     - name: Hold on incomplete evidence, drift or inventory conflicts
       ansible.builtin.fail:
         msg: Review job findings before promotion. No remediation is authorized.

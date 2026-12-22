@@ -22,7 +22,9 @@ Run the test commands below from an activated locked checkout with `python -m un
 | NetBox custom field, choice set, link or tag; `ni_*`, `cam_*`, `orion_*` names | `gitops/netbox/*.yml` applied by `automation/netbox-objects.yml` (names are read by `A/intent_netbox.py`, `A/camera_sync.py`, `automation/reconcile.py`) | `tests.test_gitops` |
 | Semaphore project, repository, variable group, job template or schedule | `automation/catalog.yml` (jobs) → `gitops/semaphore/*.tf` applied by `automation/semaphore-objects.sh` | `tests.test_gitops`; `tofu validate` in `automation/validate.sh` |
 | Which job reads which credential; OpenBao policies and AppRoles | `automation/secrets.yml`, `automation/_secrets.yml`, `tools/credentials.py`, `automation/openbao.sh` | `tests.test_gitops` |
-| Semaphore project members, approver accounts, "planner may not approve" | `automation/access.yml`, `tools/access.py`, `gitops/semaphore/access.tf`, `automation/_approval.yml` (plan records in OpenBao `netops/approvals`) | `tests.test_gitops` (`IndependentApproval`) |
+| Semaphore project members and privileged accounts | `automation/access.yml`, `tools/access.py`, `gitops/semaphore/access.tf` | `tests.test_gitops` (`AccessAsCode`) |
+| Pull-request change review, observed state, NetBox config diff | `tools/review.py` (`.gitea/workflows/change-review.yml`), `A/observed.py` (Oxidized hook), `deploy/compose/netbox/` (plugin), `tools/review_setup.py`, `gitops/config-diff/platforms.yml` | `tests.test_review` |
+| Gitea branch protection, CI runner | `gitops/gitea/branches.yml` via `tools/gitea.py` (`automation/gitea-objects.sh`); `deploy/ci/`, `deploy/compose/services/ci.yaml` | `tests.test_review` (`BranchProtection`) |
 | OpenBao custody, Gitea and NetBox first boot | `tools/identity.py` and `tools/provision_apps.py`; HTTPS routes in `deploy/compose/caddy/Caddyfile` | fresh Ubuntu VM with no external targets |
 | Shared transport policy, timer, NetBox Data Files | `A/feeds.py` dispatch and HTTPS restrictions; `tools/synchronize.py` atomic publication, `automation/enable-sync.sh` scheduling | `tests.test_feeds`; `lab/appliance.py` on a disposable guest |
 

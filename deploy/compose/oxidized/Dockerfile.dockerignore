@@ -9,4 +9,5 @@
 !deploy/compose/oxidized/config.yaml
 !deploy/compose/oxidized/entrypoint.sh
 !deploy/compose/oxidized/archive-hook.sh
+!intent/templates/switch.j2
 **/__pycache__

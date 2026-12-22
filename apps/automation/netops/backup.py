@@ -13,8 +13,9 @@ import pyrage
 from netops_inventory.model import Device
 
 
-def archive_remote():
-    remote = os.environ["BACKUP_REMOTE"]
+def archive_remote(variable="BACKUP_REMOTE"):
+    """The repository URL in `variable`: SSH only, authenticated by a repository-scoped deploy key."""
+    remote = os.environ[variable]
     url = urlsplit(remote)
     if url.scheme != "ssh" or not url.hostname or url.password or url.query or url.fragment:
         raise ValueError("use an SSH remote with a repository-scoped deploy key")
@@ -28,11 +29,12 @@ def recipients():
     return keys
 
 
-def archive_git(directory, *args):
+def archive_git(directory, *args, key_variable="GIT_KEY_FILE"):
+    """Run git in `directory` over SSH with the deploy key named by `key_variable` and GIT_KNOWN_HOSTS."""
     ssh = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
-    if os.environ.get("GIT_KEY_FILE") or os.environ.get("GIT_KNOWN_HOSTS"):
+    if os.environ.get(key_variable) or os.environ.get("GIT_KNOWN_HOSTS"):
         ssh += " -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -o GlobalKnownHostsFile=/dev/null"
-        ssh += " -i " + shlex.quote(os.environ["GIT_KEY_FILE"])
+        ssh += " -i " + shlex.quote(os.environ[key_variable])
         ssh += " -o UserKnownHostsFile=" + shlex.quote(os.environ["GIT_KNOWN_HOSTS"])
     return subprocess.run(
         [

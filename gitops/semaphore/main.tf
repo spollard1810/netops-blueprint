@@ -42,7 +42,7 @@ locals {
 
   projects = {
     read  = { name = "NetOps", description = "Read jobs and writer plans" }
-    write = { name = "NetOps write", description = "Approved writer applies (approvers only)" }
+    write = { name = "NetOps write", description = "Applies of merged changes (privileged accounts only)" }
   }
 }
 

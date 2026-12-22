@@ -16,7 +16,7 @@ inventory: inventory/devices.yml
 surveys:
   asset: {title: Device, description: "Device name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   ticket: {title: Change ticket, description: "Reviewed change ticket (^CHG-[0-9]+$)", pattern: '^CHG-[0-9]+$', required: true}
-  approval: {title: Approval, description: "Plan SHA256 reviewed by an approver (64 hex). Leave empty to plan only.", pattern: '^[a-f0-9]{64}$', required: false}
+  approval: {title: Approval, description: "SHA256 printed by the plan run (64 hex). Leave empty to plan only.", pattern: '^[a-f0-9]{64}$', required: false}
   site_id: {title: Site, description: "Site slug (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   after_rev: {title: After revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}
   before_rev: {title: Before revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}

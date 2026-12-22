@@ -11,4 +11,6 @@ set -C
   done
   # Semaphore encrypts its key store with this (32 random bytes, base64).
   printf 'SEMAPHORE_ACCESS_KEY=%s\n' "$(openssl rand -base64 32)"
+  # Gitea Actions instance runner token: Gitea reads it at start, the `ci` runner registers with it.
+  printf 'CI_RUNNER_TOKEN=%s\n' "$(openssl rand -hex 24)"
 } > .env

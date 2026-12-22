@@ -25,6 +25,11 @@ services:
       GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: 'false'
       GITEA__oauth2_client__ACCOUNT_LINKING: login
       GITEA__oauth2_client__OPENID_CONNECT_SCOPES: openid profile email groups
+      # Actions: the `ci` runner (services/ci.yaml) registers with this instance token. `uses:` resolves
+      # against this Gitea only, never public GitHub; the workflows use shell steps.
+      GITEA__actions__ENABLED: 'true'
+      GITEA__actions__DEFAULT_ACTIONS_URL: self
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${CI_RUNNER_TOKEN:?}
     healthcheck:
       test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:3000/api/healthz']
       interval: 15s

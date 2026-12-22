@@ -31,19 +31,13 @@
       ansible.builtin.include_tasks: _observe.yml
     - name: Let netops review the captured state
       ansible.builtin.include_tasks: _gate.yml
-    - name: Publish the plan and the digest an approver must supply
+    - name: Publish the plan and the digest the apply must supply
       ansible.builtin.debug:
         msg:
           sha256: "{{ write_result.sha256 }}"
           converged: "{{ write_result.converged }}"
           backup: "{{ write_result.backup }}"
           plan: "{{ write_result.plan }}"
-    - name: Record who planned this digest (an apply needs another person)
-      ansible.builtin.include_tasks: ../_approval.yml
-      vars:
-        approval_mode: record
-        approval_digest: "{{ write_result.sha256 }}"
-      when: approval | default('') == '' and semaphore_vars is defined
 
 - name: Write the hostname on the single reviewed switch
   hosts: write_target

@@ -3,15 +3,17 @@
 Oxidized only fetches and stores; the encrypted archive stays written by `backup.save`.
 Targets come exclusively from the reviewed inventory file. `store` fails closed: when the
 hardware identity cannot be parsed from Oxidized's model comment header, or does not match the
-inventory's approved catalog model, nothing is committed.
+inventory's approved catalog model, nothing is committed. With OBSERVED_REMOTE set it then publishes
+the managed lines in plain text (netops.observed) for change review and NetBox's config diff.
 """
 
+import os
 import re
 from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, Device, Facts
 
-from . import backup, collectors
+from . import backup, collectors, observed
 from .catalog import definition
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -116,4 +118,7 @@ def store(device: Device, path: Path, library: Path) -> str:
         r"(?im)^(?:%|invalid input|access denied)|--more--", body
     ):
         raise ValueError("running configuration missing, paged or rejected")
-    return backup.save(device, body.encode(), facts=facts)
+    revision = backup.save(device, body.encode(), facts=facts)
+    if os.environ.get("OBSERVED_REMOTE"):
+        observed.save(device, body, facts, revision)
+    return revision

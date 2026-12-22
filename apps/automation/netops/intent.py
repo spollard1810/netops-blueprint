@@ -37,6 +37,14 @@ LOCKED = {
     "management",
 }
 DOMAINS = {"hostname", "dns", "logging", "ntp", "vlans", "description", "access_vlan", "lldp"}
+# Endpoint interface names per switch platform: the only ports intent (and the observed state) covers.
+ENDPOINT_PORTS = {
+    "ios": r"(?:FastEthernet|GigabitEthernet|TenGigabitEthernet)\d+(?:/\d+){1,2}",
+    "nxos": r"Ethernet\d+/\d+",
+    "eos": r"Ethernet\d+(?:/\d+)?",
+    "aos": r"\d+(?:/\d+)?",
+    "aoscx": r"\d+/\d+/\d+",
+}
 
 
 def merge(base, overlay):
@@ -194,14 +202,7 @@ def resolve(device, file, root=Path("intent"), *, read=load):
     kind = device.platform if device.platform in {"panos", "ion"} else "switch"
     if device.platform in {"aruba-wlc", "aruba-ap"}:
         raise ValueError("controller owner required")
-    patterns = {
-        "ios": r"(?:FastEthernet|GigabitEthernet|TenGigabitEthernet)\d+(?:/\d+){1,2}",
-        "nxos": r"Ethernet\d+/\d+",
-        "eos": r"Ethernet\d+(?:/\d+)?",
-        "aos": r"\d+(?:/\d+)?",
-        "aoscx": r"\d+/\d+/\d+",
-    }
-    if any(not re.fullmatch(patterns.get(device.platform, "(?!)"), p) for p in ports):
+    if any(not re.fullmatch(ENDPOINT_PORTS.get(device.platform, "(?!)"), p) for p in ports):
         raise ValueError("unsupported platform interface name")
     ignored = []
     if kind != "switch":

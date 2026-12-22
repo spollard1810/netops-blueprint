@@ -9,9 +9,9 @@ locals {
     { for person, roles in local.access.people : "read/${lower(roles.operator)}" => {
       project = "read", username = roles.operator, role = "task_runner"
     } },
-    { for person, roles in local.access.people : "write/${lower(roles.approver)}" => {
-      project = "write", username = roles.approver, role = "task_runner"
-    } if can(roles.approver) },
+    { for person, roles in local.access.people : "write/${lower(roles.privileged)}" => {
+      project = "write", username = roles.privileged, role = "task_runner"
+    } if can(roles.privileged) },
     { for account in local.access.viewers : "read/${lower(account)}" => {
       project = "read", username = account, role = "guest"
     } },

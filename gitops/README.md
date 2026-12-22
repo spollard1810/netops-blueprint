@@ -10,6 +10,8 @@ No secret value belongs here (tests/test_gitops.py rejects credential material).
 | `netbox/tags.yml` | approval tags `netdisco-approved`, `mac-notify-approved`, `solarwinds-approved` | same | same |
 | `netbox/extras.yml` | optional config and export templates (empty) | same | same |
 | `semaphore/*.tf` | Semaphore projects, repository, inventory, OpenBao variable groups, one template per catalog job, schedules | `automation/semaphore-objects.sh` | OpenTofu + `CruGlobal/semaphoreui` provider |
+| `gitea/branches.yml` | branch protection: no direct push to `main`, required checks, `required_approvals` | `automation/gitea-objects.sh` (plan / apply sha256) | Gitea API (`tools/gitea.py`) |
+| `config-diff/platforms.yml` | netbox-config-diff platform settings (driver, ignored lines) | `automation/review-setup.sh` | NetBox plugin API (`tools/review_setup.py`) |
 
 Jobs are not listed here: `semaphore/main.tf` reads [automation/catalog.yml](../automation/catalog.yml) and creates
 the templates from it. Add a job there (argv, survey, optional schedule) and its credentials in
@@ -19,13 +21,14 @@ the templates from it. Add a job there (argv, survey, optional schedule) and its
 
 - **NetOps**: every read job, and `<job> plan` for each writer. Plans run with read-only credentials and have no
   approval question. Everyone who operates the network is a member (task runner).
-- **NetOps write**: `<job>` apply templates (approval question required) and `reconcile`. Only approvers are
-  task runners here. The apply recomputes the plan and refuses unless the approval equals that plan's SHA256.
+- **NetOps write**: `<job>` apply templates (approval question required) and `reconcile`. Only privileged accounts
+  are task runners here. The apply recomputes the plan and refuses unless the approval equals that plan's SHA256.
 - Each project has one variable group `openbao` (`BAO_ADDR`, `BAO_CACERT`, `BAO_ROLE_ID`; `BAO_SECRET_ID` is typed in
   the UI). The read project's AppRole can read only `*/read` paths; the write project's can read both.
 
-Semaphore Community has no workflows: a writer is two launches by two people (plan in NetOps, apply in NetOps
-write). `register` then `solarwinds_add` are likewise two launches; pass the NetBox ID from the register output.
+Semaphore Community has no workflows: a writer is two launches (plan in NetOps, apply in NetOps write with the plan's
+SHA256), both of a change already merged to `main`. `register` then `solarwinds_add` are likewise two launches; pass
+the NetBox ID from the register output.
 
 ## Change flow
 
@@ -59,4 +62,6 @@ Run `automation/netbox-objects.yml` before `netops diagnostics` and `netops inte
 
 NetBox: `ui_visible` (`if-set`), `is_cloneable` and choice colors of custom fields, saved filters, table configs and
 the dashboard (`netops intent-filters`, `netops diagnostics`), NetBox users, permissions, tokens and the Data Files
-source (`tools/provision_apps.py`). Semaphore: users and project membership (people, not code), secret values.
+source (`tools/provision_apps.py`). Semaphore: user accounts (membership is `automation/access.yml`), secret values.
+Gitea: repositories, users and tokens (`automation/review-setup.sh` creates the observed-state repository and its
+reader).

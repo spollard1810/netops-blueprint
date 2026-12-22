@@ -1,20 +1,27 @@
-# The only CI workflow. Every step calls automation/validate.sh, the same entry point as local runs and
-# pre-commit, so a failure reproduces with `sh automation/validate.sh <check>`.
-# uv version: read from pyproject.toml ([tool.uv] required-version); do not repeat it here.
-# Infra checks (OpenTofu, docker compose config) need docker on the runner; without it they are skipped with a
-# message. Add `env: {REQUIRE_DOCKER: '1'}` to the infra step to make that a failure.
+# Offline acceptance: every step calls automation/validate.sh, the same entry point as local runs and pre-commit,
+# so a failure reproduces with `sh automation/validate.sh <check>`. Required to merge into main
+# (gitops/gitea/branches.yml).
+# Runs on the platform's own runner (`netops-ci`, deploy/compose/services/ci.yaml): shell steps only, no
+# downloaded actions. That runner has no docker, so the infra checks (OpenTofu, docker compose config) report
+# SKIP here; run `REQUIRE_DOCKER=1 sh automation/validate.sh infra` on a docker host before changing deploy/.
 name: offline-acceptance
 on: [push, pull_request]
-permissions: {contents: read}
 jobs:
   acceptance:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: netops-ci
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: {persist-credentials: false}
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with: {version-file: pyproject.toml}
+      - name: Check out the commit under test
+        env:
+          TOKEN: ${{ gitea.token }}
+          REPO: ${{ gitea.repository }}
+          REF: ${{ gitea.ref }}
+          SHA: ${{ gitea.sha }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --no-tags "$NETOPS_GITEA/$REPO.git" "$REF"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
       - name: Lint (pins, ruff, shellcheck, yamllint, ansible-lint, syntax checks)
         run: sh automation/validate.sh lint
       - name: Infra (OpenTofu fmt and validate, docker compose config)

@@ -1,0 +1,35 @@
+# Gitea branch protection, as code. `sh automation/gitea-objects.sh plan` prints every difference to Gitea and a
+# plan sha256; `sh automation/gitea-objects.sh apply <sha256>` applies exactly that plan. Keys are Gitea's API
+# field names (BranchProtection); a field not listed here keeps whatever Gitea has.
+#
+# <owner>/<repository>:
+#   <branch>: {field: value, ...}
+network/blueprint:
+  main:
+    # Nobody pushes to main, administrators included: every change is a pull request.
+    enable_push: false
+    # Both checks must pass before the merge button works (names: "<workflow> / <job> (<event>)").
+    enable_status_check: true
+    status_check_contexts:
+      - offline-acceptance / acceptance (pull_request)
+      - change-review / review (pull_request)
+    # 0: the author merges once the checks pass. 1: another person must approve the pull request first.
+    required_approvals: 0
+    dismiss_stale_approvals: true
+    block_on_rejected_reviews: true
+    # The checks must have run against the current main.
+    block_on_outdated_branch: true
+network/observed-state:
+  main:
+    # Only the Oxidized deploy key writes here (netops.observed); people read it.
+    enable_push: true
+    enable_push_whitelist: true
+    push_whitelist_usernames: []
+    push_whitelist_deploy_keys: true
+network/config-archive:
+  main:
+    # Only the Oxidized and backup-job deploy key writes the encrypted archive.
+    enable_push: true
+    enable_push_whitelist: true
+    push_whitelist_usernames: []
+    push_whitelist_deploy_keys: true

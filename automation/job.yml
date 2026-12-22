@@ -1,23 +1,7 @@
 ---
 # Entry point of every Semaphore template (gitops/semaphore): runs the playbook that automation/catalog.yml names
 # for `operation` (default automation/run.yml, which refuses an unknown or missing operation). Semaphore passes
-# `operation=<job>` as a fixed template argument.
-# An apply (a launch with `approval`) first has to pass the independent-approval check (automation/_approval.yml).
-- name: Require an independent approver before any apply
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  vars:
-    ansible_python_interpreter: "{{ ansible_playbook_python }}"
-    automation_dir: "{{ playbook_dir }}"
-  tasks:
-    - name: Check who planned the approved digest
-      ansible.builtin.include_tasks: _approval.yml
-      vars:
-        approval_mode: check
-        approval_digest: "{{ approval }}"
-      when: approval | default('') != ''
-
+# `operation=<job>` as a fixed template argument. Semaphore checks out main, so a job only ever runs merged changes.
 - name: Run the catalog job's playbook
   ansible.builtin.import_playbook: >-
     {{ (lookup('ansible.builtin.file', 'catalog.yml') | from_yaml).jobs.get(operation | default(''), {}).playbook

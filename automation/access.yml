@@ -1,22 +1,23 @@
 # Who may use Semaphore, as code. The only place project membership is decided; nobody is added in the UI.
 #
-# Each person has a daily account and, if they approve changes, a separate privileged account:
-#   operator   Task Runner in project "NetOps": read jobs and every writer's `<job> plan`
-#   approver   Task Runner in project "NetOps write": the apply templates. Elevating = signing in with this account
-#              (with Okta: a second Okta identity, e.g. jdoe-adm, under a stricter sign-in policy)
-# viewers      Guest (read-only) in project "NetOps"
+# Each person has a daily account and, if they run changes, a separate privileged account:
+#   operator     Task Runner in project "NetOps": read jobs and every writer's `<job> plan`
+#   privileged   Task Runner in project "NetOps write": the apply templates. Elevating = signing in with this account
+#                (with Okta: a second Okta identity, e.g. jdoe-adm, under a stricter sign-in policy)
+# viewers        Guest (read-only) in project "NetOps"
+#
+# What a change does is approved in Git (the pull request that adds changes/<ticket>.yml, gitops/gitea/branches.yml);
+# this file only decides who may launch the apply once it is merged.
 #
 # Enforced by:
-#   tools/access.py                    every account belongs to one person and one role; operator != approver
+#   tools/access.py                    every account belongs to one person and one role; operator != privileged
 #   gitops/semaphore/access.tf         assigns exactly these roles (automation/semaphore-objects.sh plan/apply)
 #   automation/semaphore-objects.sh    `plan` refuses while a project has a member that is not listed here
-#   automation/_approval.yml           an apply runs only for an approver account of a person who did not plan
-#                                      that digest, and only after a plan of it was recorded
 # Accounts must exist in Semaphore before they are listed: they appear at first Okta (OIDC) sign-in, or the
 # Semaphore admin creates the local user. This file assigns roles; it never creates, renames or disables accounts.
 # Account names are matched case-insensitively.
 people:
   # Lab test identities on wendigo (closed lab). Replace with real people before production use.
-  lab-alice: {operator: lab-alice, approver: lab-alice-adm}
-  lab-bob: {operator: lab-bob, approver: lab-bob-adm}
+  lab-alice: {operator: lab-alice, privileged: lab-alice-adm}
+  lab-bob: {operator: lab-bob, privileged: lab-bob-adm}
 viewers: []

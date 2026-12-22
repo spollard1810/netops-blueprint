@@ -3,8 +3,6 @@
 `python -m tools.credentials mount | policy read|write|collector|editor | paths` is called by automation/openbao.sh.
 Policies: read = every path except */write (project NetOps), write = every path (project NetOps write),
 collector = feed-source credentials for `netopsctl sync`, editor = may store values but never read them back.
-Plan records (`approvals`, automation/_approval.yml): read (plans) may write them but not read them, write
-(applies) may read and list them but not write them, editor is denied them.
 """
 
 import re
@@ -21,12 +19,8 @@ FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@file)?")
 
 def load(path=FILE):
     doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if doc.keys() != {"mount", "collector", "approvals", "paths", "jobs"}:
-        raise ValueError("secrets.yml needs exactly mount, collector, approvals, paths and jobs")
-    if not re.fullmatch(r"[a-z0-9-]+", doc["approvals"]) or any(
-        p.split("/")[0] == doc["approvals"] for p in doc["paths"]
-    ):
-        raise ValueError("approvals: one path segment that no credential path uses")
+    if doc.keys() != {"mount", "collector", "paths", "jobs"}:
+        raise ValueError("secrets.yml needs exactly mount, collector, paths and jobs")
     for name, fields in doc["paths"].items():
         if not PATH.fullmatch(name) or not isinstance(fields, dict) or not fields:
             raise ValueError(f"{name}: expected <class>/<name> with ENV_VAR: field pairs")
@@ -63,7 +57,6 @@ def policy(doc, role):
     """OpenBao ACL policy text for one role."""
     mount = doc["mount"]
     rule = 'path "{}/data/{}" {{ capabilities = [{}] }}'
-    records = doc["approvals"] + "/*"
     if role in ("read", "write"):
         # Read jobs may also queue Netdisco refreshes and use recorder API logins; only */write is write-only.
         lines = [
@@ -71,19 +64,12 @@ def policy(doc, role):
             for p in doc["paths"]
             if role == "write" or not p.endswith("/write")
         ]
-        if role == "read":
-            lines.append(rule.format(mount, records, '"create", "update"'))
-        else:
-            lines.append(rule.format(mount, records, '"read"'))
-            lines.append(f'path "{mount}/metadata/{records}" {{ capabilities = ["list"] }}')
     elif role == "collector":
         lines = [rule.format(mount, doc["collector"] + "/*", '"read"')]
     elif role == "editor":
         lines = [
             rule.format(mount, "*", '"create", "update"'),
             f'path "{mount}/metadata/*" {{ capabilities = ["list"] }}',
-            rule.format(mount, records, '"deny"'),
-            f'path "{mount}/metadata/{records}" {{ capabilities = ["deny"] }}',
         ]
     else:
         raise ValueError("role is read, write, collector or editor")

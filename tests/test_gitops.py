@@ -217,13 +217,13 @@ class JobSecrets(unittest.TestCase):
         self.assertIn("/write", credentials.policy(SECRETS, "write"))
 
 
-class IndependentApproval(unittest.TestCase):
-    """automation/access.yml + the OpenBao plan records: nobody applies a change they planned."""
+class AccessAsCode(unittest.TestCase):
+    """automation/access.yml: one role per account; privileged accounts are the only members of NetOps write."""
 
     DOC = {
         "people": {
-            "alice": {"operator": "alice", "approver": "alice-adm"},
-            "bob": {"operator": "Bob@example.org", "approver": "bob-adm"},
+            "alice": {"operator": "alice", "privileged": "alice-adm"},
+            "bob": {"operator": "Bob@example.org", "privileged": "bob-adm"},
             "carol": {"operator": "carol"},
         },
         "viewers": ["dave"],
@@ -235,35 +235,20 @@ class IndependentApproval(unittest.TestCase):
             path.write_text(yaml.safe_dump(doc), encoding="utf-8")
             return access.load(path)
 
-    def test_another_persons_approver_account_may_apply(self):
-        self.assertEqual(access.approve(self.DOC, "bob-adm", ["alice"]), "bob")
-        self.assertEqual(access.approve(self.DOC, "BOB-ADM", ["alice", "carol"]), "bob")
-
-    def test_the_planners_own_privileged_account_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "alice planned"):
-            access.approve(self.DOC, "alice-adm", ["alice"])
-        with self.assertRaisesRegex(ValueError, "bob planned"):
-            access.approve(self.DOC, "bob-adm", ["alice", "bob@EXAMPLE.org"])
-
-    def test_only_listed_approver_accounts_with_a_recorded_plan_may_apply(self):
-        for applier in ("alice", "carol", "dave", "admin"):
-            with self.assertRaisesRegex(ValueError, "not an approver account"):
-                access.approve(self.DOC, applier, ["bob"])
-        with self.assertRaisesRegex(ValueError, "no recorded plan"):
-            access.approve(self.DOC, "bob-adm", [])
-
     def test_an_account_belongs_to_one_person_and_one_role(self):
         self.assertEqual(self.load(self.DOC), self.DOC)
         shared = {"people": {"a": {"operator": "x"}, "b": {"operator": "X"}}, "viewers": []}
-        same = {"people": {"a": {"operator": "a", "approver": "a"}}, "viewers": []}
+        same = {"people": {"a": {"operator": "a", "privileged": "a"}}, "viewers": []}
         viewer = {"people": {"a": {"operator": "a"}}, "viewers": ["a"]}
         for doc in (shared, same, viewer):
             with self.assertRaisesRegex(ValueError, "listed for"):
                 self.load(doc)
         with self.assertRaisesRegex(ValueError, "needs operator"):
-            self.load({"people": {"a": {"approver": "a-adm"}}, "viewers": []})
+            self.load({"people": {"a": {"privileged": "a-adm"}}, "viewers": []})
+        with self.assertRaisesRegex(ValueError, "needs operator"):
+            self.load({"people": {"a": {"operator": "a", "approver": "a-adm"}}, "viewers": []})
 
-    def test_members_put_approvers_only_in_the_write_project(self):
+    def test_members_put_privileged_accounts_only_in_the_write_project(self):
         self.assertEqual(
             access.members(self.DOC),
             {
@@ -276,19 +261,6 @@ class IndependentApproval(unittest.TestCase):
                 "NetOps write": {"alice-adm": "task_runner", "bob-adm": "task_runner"},
             },
         )
-
-    def test_plans_write_records_that_only_applies_can_read_and_people_cannot_touch(self):
-        records = f"{SECRETS['mount']}/data/{SECRETS['approvals']}/*"
-        read = credentials.policy(SECRETS, "read")
-        write = credentials.policy(SECRETS, "write")
-        editor = credentials.policy(SECRETS, "editor")
-        self.assertIn(f'path "{records}" {{ capabilities = ["create", "update"] }}', read)
-        self.assertNotIn(f'path "{records}" {{ capabilities = ["read"] }}', read)
-        self.assertIn(f'path "{records}" {{ capabilities = ["read"] }}', write)
-        self.assertNotRegex(
-            write, rf'"{re.escape(records)}" {{ capabilities = \[[^]]*"(create|update)"'
-        )
-        self.assertIn(f'path "{records}" {{ capabilities = ["deny"] }}', editor)
 
 
 class NoSecrets(unittest.TestCase):

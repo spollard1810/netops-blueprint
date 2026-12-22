@@ -1,6 +1,6 @@
 # The whole platform: one file per service group under services/. Which groups run is chosen by
 # COMPOSE_PROFILES in state/foundation/compose.env (git, netbox, netdisco, jobs, secrets, edge, health,
-# oxidized). Add a group: new services/<name>.yaml + one line here. See docs/platform.md for owners.
+# oxidized, ci). Add a group: new services/<name>.yaml + one line here. See docs/platform.md for owners.
 # project_directory keeps every relative path (./postgres, ./netdisco, ../../catalog) relative to this directory.
 name: netops
 include:
@@ -15,3 +15,4 @@ include:
   - {path: services/openbao.yaml, project_directory: .}
   - {path: services/caddy.yaml, project_directory: .}
   - {path: services/health.yaml, project_directory: .}
+  - {path: services/ci.yaml, project_directory: .}

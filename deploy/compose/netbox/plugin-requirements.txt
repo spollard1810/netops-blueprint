@@ -1,0 +1,29 @@
+# Packages netbox-config-diff adds to the NetBox image (deploy/compose/netbox/Dockerfile), exact versions and hashes.
+# Only packages NetBox does not already ship; installed with --no-deps --require-hashes, then `uv pip check`.
+# Regenerate after bumping NetBox or the plugin: resolve netbox-config-diff==<version> with
+#   uv pip compile --python /opt/netbox/venv/bin/python --constraint <(uv pip freeze --python /opt/netbox/venv/bin/python) --generate-hashes
+# inside the base image, then keep only the packages that freeze did not list.
+asyncssh==2.25.0 \
+    --hash=sha256:2626c70f7af6f1fece861d5cd00126cf438746f3df5260faf60c4a2dbc2b3cb4 \
+    --hash=sha256:361d3021960ad426a9fca3d2f07d3afbced6f4aa7d29f3c8148ac829a4fdb789
+hier-config==2.3.1 \
+    --hash=sha256:38f6826b35b81b5ef6b08672ad37ac1cd221630f54fba43d07d8b5b2ecc8c8be \
+    --hash=sha256:d0d2ef2bcf4a5908a7f90063eb1c13853f6cd5be42b38de5904cb2b56b85ffe1
+netbox-config-diff==2.17.1 \
+    --hash=sha256:6f38109f5dc2bd7d88a3996030b02d062560aedd60049a01e129aabbe1f27cd8 \
+    --hash=sha256:ae60c182441c9b42b9e7491d97bebbfa9a6491b8a57bdeeec5628a662e16ce46
+netutils==1.12.0 \
+    --hash=sha256:7cb37796ce86637814f8c899f64db2b054986b0eda719d3fcadc293d451a4db1 \
+    --hash=sha256:96a790d11921063a6a64ee79c6e8c5a5ffcd05cbee07dd2b614d98c4416cffdd
+scrapli==2026.2.20 \
+    --hash=sha256:abbe6f0d70e9b59166e590a74335781e4b5987a488403e08110ce75321a255af \
+    --hash=sha256:b6f8492110601c11ca8394d8540814464bb97681b87e92b30bb6853b5213558a
+scrapli-cfg==2025.1.30 \
+    --hash=sha256:7ed3b5743116d35d7d65f86d06dd7e74fcc509e1c8df6ddebffdeb7cebed13e8 \
+    --hash=sha256:aaf0c5f52ed06ba0ffefa860ab947c96b663c98a96f38b90eac567d46906fdf4
+scrapli-community==2025.1.30 \
+    --hash=sha256:5357d1e471879203f648948adf114d8155a69ca1242060504d9b92f54f79d119 \
+    --hash=sha256:dc4d02193ec3bb14cec9e04ab0d48fc59d575e1ccedac92fb4b8bbd6f3b6726f
+types-pyyaml==6.0.12.20261220 \
+    --hash=sha256:3b04312cb013424b07765f8ab386cd26b5e2b7f22026afe2ea74e3992726067e \
+    --hash=sha256:d64bf06d1c034cfbf3c9abebefdb3df3432511e21703a2225322b1d7f973feee

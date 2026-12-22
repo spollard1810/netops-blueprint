@@ -17,6 +17,13 @@ for name in $required; do
 done
 [ -s "$home/router.db" ] || echo "no reviewed targets in inventory/devices.yml; Oxidized idles" >&2
 install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_git_key" "$run/git_key"
+# Optional observed-state repository (plain-text managed lines): its own deploy key, empty file = off.
+observed=()
+if [ -n "${OBSERVED_REMOTE:-}" ]; then
+  [ -s "$secrets/oxidized_observed_key" ] || { echo "OBSERVED_REMOTE is set but secret oxidized_observed_key is empty" >&2; exit 1; }
+  install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_observed_key" "$run/observed_key"
+  observed=(OBSERVED_REMOTE "$OBSERVED_REMOTE" OBSERVED_KEY_FILE "$run/observed_key" NETOPS_INTENT_DIR /opt/netops/intent)
+fi
 install -o oxidized -g oxidized -m 0600 "$secrets/oxidized_known_hosts" "$home/.ssh/known_hosts"
 # JSON strings are valid YAML scalars, so secrets need no manual quoting.
 yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
@@ -28,7 +35,7 @@ yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
 {
   printf 'export %s=%q\n' BACKUP_REMOTE "$BACKUP_REMOTE" AGE_RECIPIENTS "$AGE_RECIPIENTS" \
     GIT_KEY_FILE "$run/git_key" GIT_KNOWN_HOSTS "$home/.ssh/known_hosts" HOME "$home" \
-    PATH /usr/local/bin:/usr/bin:/bin
+    PATH /usr/local/bin:/usr/bin:/bin "${observed[@]}"
 } > "$run/hook.env"
 chown oxidized:oxidized "$home/config" "$home/router.db" "$run/hook.env"
 exec gosu oxidized env HOME="$home" OXIDIZED_HOME="$home" oxidized

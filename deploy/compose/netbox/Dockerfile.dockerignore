@@ -1,0 +1,3 @@
+*
+!deploy/compose/netbox/plugin-requirements.txt
+!deploy/compose/netbox/plugins.py
