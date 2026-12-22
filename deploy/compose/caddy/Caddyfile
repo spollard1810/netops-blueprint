@@ -9,6 +9,8 @@
 	auto_https disable_redirects
 	skip_install_trust
 	local_certs
+	# Browsers send no server name for https://<IP>: answer with the LAN address's certificate.
+	default_sni {$EDGE_LAN_ADDRESS:127.0.0.1}
 }
 
 (app) {
@@ -42,6 +44,38 @@ openbao.netops.internal, openbao.netops.internal:8443 {
 }
 
 health.netops.internal, health.netops.internal:8443 {
+	import app
+	reverse_proxy health:8080
+}
+
+# Direct by address, no hosts file: https://<EDGE_LAN_ADDRESS or EDGE_TAILNET_ADDRESS>:<port>, one app per port.
+# Published only on those addresses (services/caddy.yaml). Unset addresses fall back to 127.0.0.1 / localhost.
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8001, https://{$EDGE_TAILNET_ADDRESS:localhost}:8001 {
+	import app
+	reverse_proxy netbox:8080
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8002, https://{$EDGE_TAILNET_ADDRESS:localhost}:8002 {
+	import app
+	reverse_proxy gitea:3000
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8003, https://{$EDGE_TAILNET_ADDRESS:localhost}:8003 {
+	import app
+	reverse_proxy semaphore:3000
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8004, https://{$EDGE_TAILNET_ADDRESS:localhost}:8004 {
+	import app
+	reverse_proxy nd-web:5000
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8005, https://{$EDGE_TAILNET_ADDRESS:localhost}:8005 {
+	import app
+	reverse_proxy openbao:8200
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8006, https://{$EDGE_TAILNET_ADDRESS:localhost}:8006 {
 	import app
 	reverse_proxy health:8080
 }

@@ -31,8 +31,11 @@ x-nb: &nb
     REDIS_CACHE_PASSWORD: ${CACHE_PASS:?}
     REDIS_DATABASE: '0'
     REDIS_CACHE_DATABASE: '1'
-    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox netbox.netops.internal}
-    CSRF_TRUSTED_ORIGINS: https://netbox.netops.internal https://netbox.netops.internal:8443
+    # EDGE_*_ADDRESS: NetBox is also opened directly as https://<address>:8001 (caddy/Caddyfile).
+    ALLOWED_HOSTS: ${NB_HOSTS:-localhost 127.0.0.1 netbox netbox.netops.internal} ${EDGE_LAN_ADDRESS:-} ${EDGE_TAILNET_ADDRESS:-}
+    CSRF_TRUSTED_ORIGINS: >-
+      https://netbox.netops.internal https://netbox.netops.internal:8443
+      https://${EDGE_LAN_ADDRESS:-127.0.0.1}:8001 https://${EDGE_TAILNET_ADDRESS:-127.0.0.1}:8001
     SKIP_SUPERUSER: 'true'
     SECRET_KEY: ${NB_SECRET:?}
     API_TOKEN_PEPPER_1: ${NB_PEPPER:?}

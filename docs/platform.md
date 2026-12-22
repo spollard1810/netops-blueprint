@@ -176,6 +176,13 @@ ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal s
 `ADDRESS` is `EDGE_LAN_ADDRESS` or `EDGE_TAILNET_ADDRESS`, or `127.0.0.1` with a tunnel:
 `ssh -N -L 8443:127.0.0.1:8443 wendigo`.
 
+No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TAILNET_ADDRESS`
+(the browser warns about the certificate until `caddy-root.crt` is trusted):
+
+| App | NetBox | Gitea | Semaphore | Netdisco | OpenBao | Health |
+|---|---|---|---|---|---|---|
+| URL | `https://ADDRESS:8001` | `:8002` | `:8003` | `:8004` | `:8005` | `:8006` |
+
 Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
 `state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
 Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `NETOPS_INVENTORY` points at the reviewed
