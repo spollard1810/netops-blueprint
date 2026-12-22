@@ -17,10 +17,16 @@ services:
     # Always 127.0.0.1. Also reachable from other machines only on the addresses set in compose.env:
     # EDGE_LAN_ADDRESS (e.g. the host's LAN address) and EDGE_TAILNET_ADDRESS (its Tailscale address).
     # Unset, each falls back to 127.0.0.1 and Compose merges the duplicate. Never 0.0.0.0 (every interface, IPv6 too).
+    # 8443: every app by name (hosts file). 8001-8006: one app per port, opened by address alone (Caddyfile).
     ports:
       - 127.0.0.1:8443:8443
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:8443:8443
       - ${EDGE_TAILNET_ADDRESS:-127.0.0.1}:8443:8443
+      - ${EDGE_LAN_ADDRESS:-127.0.0.1}:8001-8006:8001-8006
+      - ${EDGE_TAILNET_ADDRESS:-127.0.0.1}:8001-8006:8001-8006
+    environment:
+      EDGE_LAN_ADDRESS: ${EDGE_LAN_ADDRESS:-}
+      EDGE_TAILNET_ADDRESS: ${EDGE_TAILNET_ADDRESS:-}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
