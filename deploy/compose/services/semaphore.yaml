@@ -29,7 +29,9 @@ services:
       SEMAPHORE_ACCESS_KEY_ENCRYPTION: ${SEMAPHORE_ACCESS_KEY:?}
       SEMAPHORE_USE_REMOTE_RUNNER: 'True'
       SEMAPHORE_RUNNER_REGISTRATION_TOKEN: ${SEMAPHORE_RUNNER_TOKEN:?}
-      SEMAPHORE_WEB_ROOT: ${SEMAPHORE_URL:-https://semaphore.netops.internal:8443}
+      # Empty: the UI loads its scripts relative to whatever address opened it (https://semaphore.netops.internal:8443
+      # or https://<EDGE address>:8003). A full URL here would be written into every page as <base href>.
+      SEMAPHORE_WEB_ROOT: ''
       # Okta sign-in (OIDC). `{}` = local accounts only; the value to set in compose.env: docs/identity.md#okta.
       # Okta accounts are separate (external) users; a local account is never taken over by email.
       SEMAPHORE_OIDC_PROVIDERS: ${SEMAPHORE_OIDC_PROVIDERS:-{}}
