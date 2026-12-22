@@ -132,6 +132,12 @@ def _commit(remote, device, content):
         git("clone", "--depth=1", "--branch", "main", "--no-checkout", "--", remote, ".")
         git("read-tree", "HEAD")
         before = git("write-tree")
+        # This device's files that the current layout no longer produces (e.g. a retired directory) go away.
+        stale = [
+            p for p in git("ls-files", "--", f"*/{device.name}.*").splitlines() if p not in content
+        ]
+        if stale:
+            git("rm", "--cached", "-q", "--", *stale)
         scratch = Path(directory, ".netops-blob")
         for path, text in content.items():
             scratch.write_text(text, encoding="utf-8")
