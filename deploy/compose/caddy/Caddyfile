@@ -1,7 +1,8 @@
 # Caddy: the single HTTPS front door and the only certificate authority (its internal CA).
 # One site block per application; each name is also a network alias of the caddy service, so jobs in the
-# runner reach the same names. Browsers on the host use https://<name>:8443 (127.0.0.1 only; add the names to
-# your hosts file or tunnel). Trust the root once: state/foundation/caddy-root.crt (exported by foundation.sh).
+# runner reach the same names. Browsers use https://<name>:8443 on the addresses in services/caddy.yaml (127.0.0.1,
+# plus EDGE_LAN_ADDRESS / EDGE_TAILNET_ADDRESS if set); add the names to your hosts file. Trust the root once:
+# state/foundation/caddy-root.crt (exported by foundation.sh).
 # Add an app: one block below + one alias in services/caddy.yaml.
 {
 	admin off
