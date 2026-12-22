@@ -72,13 +72,16 @@ def git(cwd, *args):
 
 
 class ObservedState(unittest.TestCase):
-    def test_an_unchanged_state_adds_no_commit(self):
+    def test_an_unchanged_state_adds_no_commit_and_stale_device_files_go(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             remote, seed = Path(tmp, "remote.git"), Path(tmp, "seed")
             git(tmp, "init", "-q", "--bare", str(remote))
             git(tmp, "init", "-q", str(seed))
             (seed / "README.md").write_text("observed\n", encoding="utf-8")
-            git(seed, "add", "README.md")
+            (seed / "retired").mkdir()
+            for name in ("lab-sw1", "lab-sw10"):
+                (seed / f"retired/{name}.cfg").write_text("old layout\n", encoding="utf-8")
+            git(seed, "add", ".")
             git(seed, "commit", "-q", "-m", "init")
             git(seed, "push", "-q", str(remote), "HEAD:refs/heads/main")
             content = observed.files(LAB["lab-sw1"], SANITIZED, FACTS, "a" * 40, ROOT / "standards")
@@ -87,6 +90,10 @@ class ObservedState(unittest.TestCase):
             self.assertEqual(git(remote, "rev-list", "--count", "main"), "2")
             facts = yaml.safe_load(git(remote, "show", "main:facts/lab-sw1.yml"))
             self.assertEqual((facts["serial"], facts["archive"]), ("LABSW1000001", "a" * 40))
+            # Only lab-sw1's file from the old layout is removed; lab-sw10 is another device.
+            self.assertEqual(
+                git(remote, "ls-tree", "--name-only", "main", "retired/"), "retired/lab-sw10.cfg"
+            )
 
 
 def merge(base, overlay):
