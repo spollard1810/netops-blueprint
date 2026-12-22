@@ -55,7 +55,8 @@ case $1 in
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
     root_token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["root_token"])' \
       "$admin/openbao-init.json" 2>/dev/null || echo '(held by the key holders)')
-    echo 'Web UIs. From your PC: ssh -N -L 8443:127.0.0.1:8443 <this host>, plus the hosts-file line in docs/platform.md.'
+    addresses=$(printf '%s ' "$(setting EDGE_LAN_ADDRESS)" "$(setting EDGE_TAILNET_ADDRESS)" | xargs)
+    echo "Web UIs. Hosts-file line in docs/platform.md, pointing at: ${addresses:-127.0.0.1 (ssh -N -L 8443:127.0.0.1:8443 <this host>)}"
     printf '  %-10s %-42s %-10s %s\n' \
       NetBox "$(url netbox)" admin "$(secret "$admin/netbox-admin")" \
       Gitea "$(url gitea)" bootstrap "$(secret "$admin/gitea-bootstrap")" \

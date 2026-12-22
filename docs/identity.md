@@ -58,7 +58,7 @@ OPENBAO_OKTA_CLIENT_SECRET=…
 | Gitea | `https://gitea.netops.internal:8443/user/oauth2/okta/callback` | `GITEA_URL`, `GITEA_OKTA_*`, `up`, then `sh automation/foundation.sh okta gitea` | existing org teams; the first Okta sign-in links to an existing local account by its password, never registers one |
 | OpenBao (people only) | `https://openbao.netops.internal:8443/ui/vault/auth/oidc/oidc/callback`, `http://localhost:8250/oidc/callback` (CLI) | give the `openbao` service egress to Okta (its `secrets` network is internal: add the `default` network in `services/openbao.yaml`), `sh automation/openbao.sh okta`, then `sh automation/openbao.sh okta-group GROUP netops-editor` | one policy per mapped Okta group; job AppRoles are unchanged and refused here |
 | Netdisco | — (no OIDC) | Okta LDAP Interface (LDAPS) in Netdisco's `ldap` settings (`deploy/compose/netdisco/deployment.yml`); users must already exist in Netdisco with LDAP sign-in ticked | Netdisco roles; never guest mode, admin or port control for viewers |
-| Health page (Gatus) | — | not needed: 127.0.0.1 only, no asset data (Gatus has native OIDC if it is ever published) | — |
+| Health page (Gatus) | — | not needed: no asset data (Gatus has native OIDC if it is ever published) | — |
 
 Elevation needs no Semaphore Enterprise: Okta authenticates, `automation/access.yml` decides. Mapping Okta groups to
 Semaphore roles automatically is an Enterprise feature and is not used.

@@ -59,7 +59,7 @@ flowchart LR
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
 | **OpenBao** | `services/openbao.yaml` | Every job credential (device logins, API tokens, archive keys) | Starts unsealed after a restart | Paths and policies: `automation/secrets.yml` |
-| **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Exposes anything beyond 127.0.0.1:8443 | `caddy/Caddyfile` |
+| **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
 | **SolarWinds** (existing, external) | — | Monitoring; NodeID candidates | Grants admission | `automation/reconcile.yml`, `inventory/reconcile.yml` |
@@ -139,7 +139,10 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 
 ## Run it on a Docker host (e.g. wendigo)
 
-No root needed. Everything binds to 127.0.0.1; reach the UIs through an SSH tunnel.
+No root needed. Everything binds to 127.0.0.1. Only the web front end (Caddy, port 8443) can also listen on the
+addresses you set in `state/foundation/compose.env`: `EDGE_LAN_ADDRESS` (the host's LAN address) and
+`EDGE_TAILNET_ADDRESS` (its Tailscale address); run `foundation.sh up` after changing them. Without them, use an
+SSH tunnel.
 
 ```sh
 sh automation/foundation.sh init        # fresh host: random secrets in state/foundation/compose.env, then up
@@ -164,11 +167,14 @@ Put the two AppRole role IDs in `state/gitops/semaphore.tfvars` (`bao_role_ids =
 After the first apply, type the Gitea read token into each project's `gitea read token` key and each project's
 `BAO_SECRET_ID` into its `openbao` variable group (OpenTofu never overwrites them).
 
-```sh
-ssh -N -L 8443:127.0.0.1:8443 -L 3001:127.0.0.1:3001 wendigo
-# add "127.0.0.1 netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal
-#      openbao.netops.internal health.netops.internal" to your hosts file and trust state/foundation/caddy-root.crt
+From your PC, add one line to your hosts file and trust `state/foundation/caddy-root.crt` once:
+
+```text
+ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal openbao.netops.internal health.netops.internal
 ```
+
+`ADDRESS` is `EDGE_LAN_ADDRESS` or `EDGE_TAILNET_ADDRESS`, or `127.0.0.1` with a tunnel:
+`ssh -N -L 8443:127.0.0.1:8443 wendigo`.
 
 Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
 `state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
