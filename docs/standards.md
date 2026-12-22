@@ -37,11 +37,11 @@ flowchart LR
 - **`configs/<device>.cfg`**: the whole running config. Secrets are removed by Oxidized's own per-model filters
   (`deploy/compose/oxidized/sanitize.rb`), then a second check refuses to publish a device if anything still looks
   like a password hash, type-7 key, clear-text password or SNMP community. The exact config with secrets stays only
-  in the encrypted archive. Pull-request change review reads the current value from it.
+  in the encrypted archive. Branch preview compares NetBox's intent with it.
 - **`standard/<device>.cfg`**: only the lines the standard owns, in the standard's block order (a block's `children`
   limits which lines inside it count). This is what the plugin compares, so lines nobody standardized (ACLs,
   routing, SVIs, addresses on routed ports) never show as noise.
-- **`facts/<device>.yml`**: model, serial and firmware; used by pull-request change review and the device sync.
+- **`facts/<device>.yml`**: model, serial and firmware; used by the device sync.
 
 ## The standard: configlets in a hierarchy
 

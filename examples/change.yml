@@ -1,6 +1,0 @@
-ticket: CHG-1042
-device: leaf-01
-serial: LAB1004
-interface: Ethernet1
-before: Lab uplink
-after: Camera uplink

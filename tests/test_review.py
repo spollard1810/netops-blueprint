@@ -1,7 +1,7 @@
-"""Observed state (netops.observed), pull-request change review (tools.review) and branch protection (tools.gitea)."""
+"""Observed state (netops.observed), the configuration standard it is compared with, and branch protection
+(tools.gitea)."""
 
 import difflib
-import os
 import subprocess
 import tempfile
 import unittest
@@ -15,7 +15,7 @@ from test_intent import Rows, port
 
 from netops import observed, sections
 from netops_inventory.model import Facts, inventory
-from tools import gitea, review
+from tools import gitea
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = {d.name: d for d in inventory(ROOT / "inventory/devices.yml")}
@@ -220,108 +220,6 @@ class ConfigurationStandard(unittest.TestCase):
                     observed.files(LAB["lab-sw1"], text, FACTS, "a" * 40, ROOT / "standards")
 
 
-class ChangeReview(unittest.TestCase):
-    """A repository with inventory, a base commit and a pull-request commit, plus an observed-state clone."""
-
-    def setUp(self):
-        scratch = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(scratch.cleanup)
-        self.tmp = Path(scratch.name)
-        self.repo, self.obs = self.tmp / "repo", self.tmp / "observed"
-        for path in (self.repo, self.obs):
-            path.mkdir()
-            git(path, "init", "-q")
-        (self.repo / "inventory").mkdir()
-        (self.repo / "changes").mkdir()
-        (self.repo / "inventory/devices.yml").write_text(
-            (ROOT / "inventory/devices.yml").read_text(encoding="utf-8"), encoding="utf-8"
-        )
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-q", "-m", "base")
-        git(self.repo, "branch", "base")
-        cwd = Path.cwd()
-        os.chdir(self.repo)
-        self.addCleanup(os.chdir, cwd)
-
-    def observe(self, description, serial="LABSW1000001"):
-        (self.obs / "configs").mkdir(exist_ok=True)
-        (self.obs / "facts").mkdir(exist_ok=True)
-        line = f"   description {description}\n" if description else ""
-        config = SANITIZED.replace("   description lab-users access port\n", line)
-        (self.obs / "configs/lab-sw1.cfg").write_text(config, encoding="utf-8")
-        facts = {"device": "lab-sw1", "serial": serial, "checked": "2026-12-22"}
-        (self.obs / "facts/lab-sw1.yml").write_text(yaml.safe_dump(facts), encoding="utf-8")
-        git(self.obs, "add", ".")
-        git(self.obs, "commit", "-q", "-m", "observed", "--allow-empty")
-
-    def propose(self, before, after, name="CHG-9"):
-        change = {
-            "ticket": name,
-            "device": "lab-sw1",
-            "interface": "Ethernet2",
-            "serial": "LABSW1000001",
-            "before": before,
-            "after": after,
-        }
-        (self.repo / f"changes/{name}.yml").write_text(yaml.safe_dump(change), encoding="utf-8")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-q", "-m", name)
-
-    def report(self):
-        return review.report("base", self.obs, Path("inventory/devices.yml"))
-
-    def test_matching_change_shows_current_value_lines_and_rollback(self):
-        self.observe("lab-users access port")
-        self.propose("lab-users access port", "lab users CHG-9")
-        text, failed = self.report()
-        self.assertFalse(failed, text)
-        self.assertIn("| On the switch", text)
-        self.assertIn("`lab-users access port` |", text)
-        self.assertIn("interface Ethernet2\n description lab users CHG-9", text)
-        self.assertIn("Rollback:\n```\ninterface Ethernet2\n description lab-users access port", text)
-
-    def test_switch_that_no_longer_has_before_fails_the_review(self):
-        self.observe("changed by hand")
-        self.propose("lab-users access port", "lab users CHG-9")
-        text, failed = self.report()
-        self.assertTrue(failed)
-        self.assertIn("has `changed by hand` now, not `before` `lab-users access port`", text)
-
-    def test_other_hardware_or_missing_state_fails_the_review(self):
-        self.propose("", "lab users CHG-9")
-        text, failed = self.report()
-        self.assertTrue(failed)
-        self.assertIn("no observed state for lab-sw1", text)
-        self.observe("", serial="OTHER")
-        text, failed = self.report()
-        self.assertTrue(failed)
-        self.assertIn("reports serial `OTHER`", text)
-
-    def test_removing_a_description_and_an_already_applied_change(self):
-        self.observe("other")
-        self.propose("old", "")
-        text, failed = self.report()
-        self.assertTrue(failed)
-        self.observe("old")
-        text, failed = self.report()
-        self.assertFalse(failed, text)
-        self.assertIn("interface Ethernet2\n no description", text)
-        self.observe("")
-        text, failed = self.report()
-        self.assertFalse(failed, text)
-        self.assertIn("already in place", text)
-
-    def test_invalid_change_and_unrelated_pull_request(self):
-        text, failed = self.report()
-        self.assertFalse(failed)
-        self.assertIn("No file under `changes/`", text)
-        self.observe("x")
-        self.propose("x", "bad\nline")
-        text, failed = self.report()
-        self.assertTrue(failed)
-        self.assertIn("invalid change file", text)
-
-
 class BranchProtection(unittest.TestCase):
     def test_plan_creates_missing_rules_and_patches_only_changed_fields(self):
         existing = {
@@ -349,22 +247,24 @@ class BranchProtection(unittest.TestCase):
         )
         self.assertEqual(notes, ["network/blueprint: rule release is not in branches.yml (left as is)"])
 
-    def test_the_repository_file_requires_both_checks_to_merge_into_main(self):
+    def test_every_required_check_is_a_workflow_on_the_own_runner(self):
         rule = gitea.load()["network/blueprint"]["main"]
         self.assertFalse(rule["enable_push"])
         self.assertEqual(
-            set(rule["status_check_contexts"]),
-            {"offline-acceptance / acceptance (pull_request)", "change-review / review (pull_request)"},
+            rule["status_check_contexts"], ["offline-acceptance / acceptance (pull_request)"]
         )
-        for name, job in (("offline-acceptance", "acceptance"), ("change-review", "review")):
-            workflow = next(
+        workflows = {
+            doc["name"]: doc
+            for doc in (
                 yaml.safe_load(p.read_text(encoding="utf-8"))
                 for p in (ROOT / ".gitea/workflows").glob("*.yml")
-                if yaml.safe_load(p.read_text(encoding="utf-8"))["name"] == name
             )
-            self.assertIn(job, workflow["jobs"])
-            self.assertEqual(workflow["jobs"][job]["runs-on"], "netops-ci")
-            self.assertFalse(any("uses" in step for step in workflow["jobs"][job]["steps"]))
+        }
+        for context in rule["status_check_contexts"]:
+            name, job = context.split(" (")[0].split(" / ")
+            self.assertIn(job, workflows[name]["jobs"])
+            self.assertEqual(workflows[name]["jobs"][job]["runs-on"], "netops-ci")
+            self.assertFalse(any("uses" in step for step in workflows[name]["jobs"][job]["steps"]))
 
     def test_unknown_fields_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

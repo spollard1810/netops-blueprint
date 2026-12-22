@@ -168,8 +168,8 @@ def refuse_unmatched(platform, standard, running, intended):
     for name in standard.get("push", []):
         if name == "vlans":
             continue
-        have = {lines[0] for lines in _heads(running.get(name, []))}
-        want = {lines[0] for lines in _heads(intended.get(name, []))}
+        have = {lines[0] for lines in heads(running.get(name, []))}
+        want = {lines[0] for lines in heads(intended.get(name, []))}
         if have - want:
             problems.append(f"{name}: on the switch, not in NetBox: {', '.join(sorted(have - want))}")
         if want - have:
@@ -178,7 +178,7 @@ def refuse_unmatched(platform, standard, running, intended):
         raise ValueError("; ".join(problems))
 
 
-def _heads(lines):
+def heads(lines):
     """Group owned lines into [first line, children...] blocks."""
     out = []
     for line in lines:

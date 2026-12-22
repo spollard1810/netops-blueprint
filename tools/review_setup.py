@@ -1,16 +1,16 @@
-"""One-time plumbing for change review and NetBox config diff (automation/review-setup.sh). Safe to run again.
+"""One-time plumbing for the observed state and NetBox config views (automation/review-setup.sh). Safe to run again.
 
 Gitea (NETOPS_GITEA, GITEA_TOKEN = site administrator):
   1. repository network/observed-state (private, initialized on main)
   2. Oxidized's write deploy key for it: state/oxidized/secrets/observed-key, and OBSERVED_REMOTE in compose.env
   3. read access for `netops-observer` (created with its token, state/foundation/admin/gitea-token-observed, by
-     automation/review-setup.sh through the Gitea CLI) on that repository and on network/blueprint, nothing else
-  4. Actions secret OBSERVED_READ_TOKEN on network/blueprint (the change-review workflow clones with it)
+     automation/review-setup.sh through the Gitea CLI) on that repository and on network/blueprint, nothing else;
+     NetBox's data sources and automation/intent-baseline.sh read with it
 NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token:
-  5. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
-  6. data source "Standards" (network/blueprint, main: standards/ configlets and contexts)
-  7. NetBox user `gitea-sync`, allowed only to view and sync data sources, and one token for it
-  8. a push webhook (branch main) on each of the two repositories that makes NetBox sync its data source
+  4. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
+  5. data source "Standards" (network/blueprint, main: standards/ configlets and contexts)
+  6. NetBox user `gitea-sync`, allowed only to view and sync data sources, and one token for it
+  7. a push webhook (branch main) on each of the two repositories that makes NetBox sync its data source
 Sync on push, not on a NetBox timer: a recurring sync keeps the data source "queued" between runs, and the
 compliance script (netbox-config-diff) refuses a data source that is not "completed".
 The standard's templates, contexts and plugin settings are applied by automation/standards-objects.sh.
@@ -139,11 +139,6 @@ def reader_access():
     print(f"{READER} may read {OBSERVED} and {BLUEPRINT}")
 
 
-def actions_secret(token):
-    gitea("PUT", f"/repos/{BLUEPRINT}/actions/secrets/OBSERVED_READ_TOKEN", {"data": token})
-    print(f"set Actions secret OBSERVED_READ_TOKEN on {BLUEPRINT}")
-
-
 def data_sources(token):
     ids = {}
     for name, (repo, description) in SOURCES.items():
@@ -236,7 +231,6 @@ def main():
     deploy_key()
     token = reader_token()
     reader_access()
-    actions_secret(token)
     webhooks(data_sources(token), sync_login())
     return 0
 

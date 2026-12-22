@@ -1,7 +1,10 @@
 """NetBox intent push: owned sections and exact lines (netops.sections), the push gate (netops.intent), and the
 configlets that turn NetBox data into those sections."""
 
+import io
+import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,8 +14,9 @@ import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 
-from netops import Refused, change, intent, sections
+from netops import Refused, change, cli, intent, sections
 from netops_inventory.model import inventory
+from tools import intent_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAF = next(d for d in inventory(ROOT / "examples/inventory.yml") if d.name == "leaf-01")
@@ -180,6 +184,38 @@ class PushGate(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "printable ASCII"):
             self.gate(intended=RUNNING.replace("users access port", "users? port"))
 
+    def test_the_cli_plans_only_through_the_playbook_and_prints_refusals(self):
+        base = ["--inventory", str(ROOT / "examples/inventory.yml"), "intent", "leaf-01"]
+
+        def run(*extra):
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = cli.run(cli.parser().parse_args(base + list(extra)))
+            return code, json.loads(out.getvalue()) if out.getvalue() else None
+
+        with self.assertRaisesRegex(ValueError, "automation/write/intent.yml"):
+            run()
+        self.assertEqual(run("--emit-vars")[1]["target"]["name"], "leaf-01")
+        with tempfile.TemporaryDirectory() as tmp:
+            observed = Path(tmp) / "observed.json"
+            observed.write_text(json.dumps({"leaf-01": {"info": EOS_INFO, "config": RUNNING}}))
+            with patch("netops.intent.rendered", return_value=self.INTENDED):
+                code, plan = run("--emit-vars", "--observed", str(observed))
+                self.assertEqual(plan["send"], "interface Ethernet2\n   description users port\n")
+                err = io.StringIO()
+                stale = [
+                    "netops",
+                    *base,
+                    "--emit-vars",
+                    "--observed",
+                    str(observed),
+                    "--approve",
+                    "0" * 64,
+                ]
+                with patch("sys.argv", stale), patch("sys.stderr", err):
+                    self.assertEqual(cli.main(), 1)
+                self.assertIn("intent refused: the switch, NetBox or the changes moved", err.getvalue())
+
     def test_netbox_must_know_the_same_hardware(self):
         class FakeNetBox:
             def one(self, path, **query):
@@ -223,6 +259,37 @@ def render(platform, block, interfaces=(), vlans=()):
     return "".join(line + "\n" for line in text.splitlines() if line.strip())
 
 
+class Baseline(unittest.TestCase):
+    """tools/intent_baseline.py: what a switch has today, as NetBox values."""
+
+    def test_switch_lines_become_netbox_values_that_render_the_same_lines(self):
+        found = intent_baseline.parse(sections.owned(RUNNING, STANDARD, STANDARD["push"]))
+        self.assertEqual(found["vlans"], {10: "users", 20: "servers"})
+        self.assertEqual(
+            found["ports"]["Ethernet3"],
+            {
+                "description": "to leaf-02",
+                "enabled": True,
+                "mode": "tagged",
+                "untagged": None,
+                "tagged": [10, 20],
+            },
+        )
+        self.assertIsNone(found["ports"]["Ethernet1"]["mode"])
+        ports = [
+            port(name, v["description"], v["enabled"], v["mode"], v["untagged"], v["tagged"])
+            for name, v in found["ports"].items()
+        ]
+        rendered = render("eos", "vlans", vlans=found["vlans"].items()) + render(
+            "eos", "interfaces", ports
+        )
+        self.assertEqual(rendered, owned_text(RUNNING))
+
+    def test_allowed_lists_expand(self):
+        self.assertEqual(intent_baseline.vids("10-11,20,30-32"), [10, 11, 20, 30, 31, 32])
+        self.assertEqual(intent_baseline.vids("none"), [])
+
+
 class Configlets(unittest.TestCase):
     PORTS = (
         port("Ethernet1", "core-01 Ethernet3"),
@@ -237,6 +304,12 @@ class Configlets(unittest.TestCase):
             "eos", "vlans", vlans=((10, "users"), (20, "servers"), (1, "default"))
         ) + render("eos", "interfaces", self.PORTS)
         self.assertEqual(rendered, owned_text(RUNNING))
+
+    def test_a_vlan_with_the_default_name_has_no_name_line(self):
+        self.assertEqual(
+            render("eos", "vlans", vlans=((30, "VLAN0030"), (40, "cams"))),
+            "vlan 30\nvlan 40\n   name cams\n",
+        )
 
     def test_eos_trunk_native_vlan_and_a_disabled_port(self):
         rendered = render(

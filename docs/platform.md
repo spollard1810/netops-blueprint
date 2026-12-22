@@ -40,7 +40,7 @@ flowchart LR
   ox -->|configs, secrets stripped| obs[(Gitea: network/observed-state)]
   obs -->|data source| nb
   obs -->|current state in PRs| ci
-  ci -->|checks + review comment| Git
+  ci -->|offline acceptance| Git
   run -. approved writes only .-> sw[Switches]
   ox -. read-only SSH .-> sw
   nd -. SNMP read .-> sw
@@ -51,7 +51,7 @@ flowchart LR
 | Service | Compose file | Owns (single writer) | Never does | Edit here |
 |---|---|---|---|---|
 | **Gitea** | `services/gitea.yaml` | Reviewed intent: inventory, policies, tickets, jobs, the standard, service definitions; the encrypted config archive repo; the observed-state repo (configs with secrets stripped: private, read access only for the network team, NetBox and CI); who may merge (branch protection) | Stores secrets or unsanitized configs in plain text | Repo content via PR; protection `gitops/gitea/branches.yml` |
-| **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance and change review | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
+| **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
 | **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); **intent for pushed sections** (ports, VLANs), changed only in a branch, approved by merging it (NetBox Branching); running configs, the configuration standard and who is out of it (netbox-config-diff, read-only); Branch preview / Plan push / Push buttons ([docs/intent-push.md](intent-push.md)) | Infers devices or cables from observations; holds a device login or logs in to a device (Push starts a Semaphore job) | Objects: `gitops/netbox/*.yml`; who may do what `gitops/netbox/access.yml`; standard `standards/`; plugins `netbox/plugins.py`, `netbox/netops_netbox/` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; feeds NetBox automatically | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
 | **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only, daily | Keeps plaintext; picks its own targets | `oxidized/config.yaml`; targets = `inventory/devices.yml` |
@@ -72,11 +72,10 @@ merge the branch (the approval, privileged account), then on the device page Pla
 Semaphore runs `intent`: re-checks the plan's SHA256, sends only the hier_config lines for the owned sections, reads
 the switch back, saves to startup.
 
-**Change tickets (`changes/CHG-N.yml`, until retired)**:
+**Other writers (hostname, MAC notifications, NetBox registration; a reviewed file in Git)**:
 
-1. **Pull request** adding `changes/CHG-N.yml`. CI posts what the switch has now (observed state), `before`, `after`,
-   the exact lines and their rollback, and fails if the switch no longer matches `before`.
-2. **Merge = approval.** `main` takes no direct pushes; both checks must pass; `required_approvals` in
+1. **Pull request** with the reviewed input (e.g. `changes/CHG-N.yml` for a new device, `inventory/sites/*.yml`).
+2. **Merge = approval.** `main` takes no direct pushes; offline acceptance must pass; `required_approvals` in
    `gitops/gitea/branches.yml` (0 today: the author merges; 1: another person must approve).
 3. **Run**, signed in with your privileged account (`automation/access.yml`): `<job> plan` (project **NetOps**,
    read-only login, prints a SHA256), then `<job>` in project **NetOps write** with that SHA256. Semaphore only checks
@@ -108,14 +107,15 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
   - `job.yml`, `run.yml`, `write/` — playbooks; `_survey.yml`, `_secrets.yml` shared tasks
   - `collections.yml` — pinned Ansible collections (baked into the runner)
   - `foundation.sh` — start/stop/status of every service; `openbao.sh` — secrets store; `semaphore-objects.sh` — jobs
-  - `gitea-objects.sh` — branch protection; `review-setup.sh` — one-time plumbing for change review and config views
+  - `gitea-objects.sh` — branch protection; `review-setup.sh` — one-time plumbing for the observed state and config views
+  - `push-setup.sh`, `netbox-access.sh`, `intent-baseline.sh` — Plan/Push from NetBox ([docs/intent-push.md](intent-push.md))
   - `standards-objects.sh` — the standard's NetBox objects (template, contexts, plugin settings)
 - `standards/` — the configuration standard: configlets per platform and block, values per scope ([docs/standards.md](standards.md))
 - `gitops/`
   - `netbox/` — custom fields, links, tags → `automation/netbox-objects.yml`
   - `semaphore/` — projects, templates, schedules (OpenTofu) → `automation/semaphore-objects.sh`
   - `gitea/branches.yml` — who may merge into main → `automation/gitea-objects.sh`
-- `.gitea/workflows/` — CI: `validate.yml` (offline acceptance), `change-review.yml` (PR review against the switch)
+- `.gitea/workflows/` — CI: `validate.yml` (offline acceptance)
 - `deploy/`
   - `compose/compose.yaml` — list of service files; `compose/services/<service>.yaml` — one file per service
   - `compose/postgres/databases` — every database and role; `compose/caddy/Caddyfile` — every web name

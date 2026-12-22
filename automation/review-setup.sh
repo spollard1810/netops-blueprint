@@ -1,8 +1,8 @@
 #!/bin/sh
-# One-time plumbing for change review and NetBox config views; safe to run again (tools/review_setup.py):
+# One-time plumbing for the observed state and NetBox config views; safe to run again (tools/review_setup.py):
 # observed-state repository, Oxidized's deploy key and OBSERVED_REMOTE, the read-only reader account and its token,
-# the Actions secret for the change-review workflow, NetBox's "Observed state" and "Standards" data sources, and the
-# Gitea push webhooks that make NetBox sync them (no NetBox timer: see tools/review_setup.py).
+# NetBox's "Observed state" and "Standards" data sources, and the Gitea push webhooks that make NetBox sync them
+# (no NetBox timer: see tools/review_setup.py).
 #   sh automation/review-setup.sh
 # Then `sh automation/foundation.sh up` (Oxidized picks up OBSERVED_REMOTE and the key),
 # `sh automation/gitea-objects.sh plan` (branch protection) and `sh automation/standards-objects.sh plan`.
