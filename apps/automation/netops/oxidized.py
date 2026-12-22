@@ -5,11 +5,17 @@ Targets come exclusively from the reviewed inventory file. `store` fails closed:
 hardware identity cannot be parsed from Oxidized's model comment header, or does not match the
 inventory's approved catalog model, nothing is committed. With OBSERVED_REMOTE set it then publishes
 the managed lines in plain text (netops.observed) for NetBox's config views, branch preview and config diff.
+Oxidized fetches every switch hourly; with NETOPS_ARCHIVE_STATE set (the container's tmpfs) an unchanged fetch
+makes no archive commit, except once a day so the receipt that proves the switch's identity stays current
+(config_diff.latest_facts accepts one up to 48 hours old).
 """
 
+import json
 import os
 import re
 import subprocess
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, Device, Facts
@@ -19,6 +25,7 @@ from .catalog import definition
 
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
+REARCHIVE = timedelta(hours=23)
 
 
 def targets(devices: list[Device]) -> str:
@@ -119,9 +126,38 @@ def store(device: Device, path: Path, library: Path) -> str:
         r"(?im)^(?:%|invalid input|access denied)|--more--", body
     ):
         raise ValueError("running configuration missing, paged or rejected")
-    revision = backup.save(device, body.encode(), facts=facts)
+    revision = archive(device, body, facts, os.environ.get("NETOPS_ARCHIVE_STATE"))
     if os.environ.get("OBSERVED_REMOTE"):
         observed.save(device, sanitize(device, body), facts, revision)
+    return revision
+
+
+def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:
+    """One encrypted archive commit per change of the config, the switch's identity or its inventory entry (both
+    are in the receipt), and at least one a day. `state` remembers the last commit per switch; without it every
+    fetch is archived."""
+    receipt = [
+        device.name,
+        device.platform,
+        device.address,
+        device.model,
+        facts.model,
+        facts.serial,
+        facts.version,
+    ]
+    digest = sha256(json.dumps([body, *receipt]).encode()).hexdigest()
+    marker = Path(state, f"{device.name}.json") if state else None
+    now = datetime.now(UTC)
+    if marker and marker.is_file():
+        last = json.loads(marker.read_text(encoding="utf-8"))
+        if last["digest"] == digest and now - datetime.fromisoformat(last["archived"]) < REARCHIVE:
+            return last["revision"]
+    revision = backup.save(device, body.encode(), facts=facts)
+    if marker:
+        marker.write_text(
+            json.dumps({"digest": digest, "revision": revision, "archived": now.isoformat()}),
+            encoding="utf-8",
+        )
     return revision
 
 

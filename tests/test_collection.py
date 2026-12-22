@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -174,6 +175,33 @@ class IdentityTests(unittest.TestCase):
                 self.assertEqual(save.call_args.kwargs["facts"], Facts(**RAW[name]))
                 self.assertIn(b"hostname", config)
                 self.assertNotIn(b"LAB100", config.split(b"hostname")[0])
+
+    @patch("netops.backup.save", side_effect=["rev1", "rev2", "rev3", "rev4"])
+    def test_hourly_fetches_archive_only_changes_and_once_a_day(self, save):
+        device, text = DEV["leaf-01"], OUTPUT["leaf-01"]
+        with (
+            tempfile.TemporaryDirectory() as state,
+            patch.dict(os.environ, {"NETOPS_ARCHIVE_STATE": state}),
+        ):
+            self.assertEqual(oxidized.store(device, written(device.name, text, self), LIBRARY), "rev1")
+            # Same config, same switch: no commit; the observed state keeps pointing at the last one.
+            self.assertEqual(oxidized.store(device, written(device.name, text, self), LIBRARY), "rev1")
+            changed = text.replace("hostname leaf-01", "hostname leaf-01\nntp server 192.0.2.99")
+            self.assertEqual(
+                oxidized.store(device, written(device.name, changed, self), LIBRARY), "rev2"
+            )
+            moved = replace(device, address="192.0.2.250")
+            self.assertEqual(
+                oxidized.store(moved, written(device.name, changed, self), LIBRARY), "rev3"
+            )
+            marker = Path(state, f"{device.name}.json")
+            last = json.loads(marker.read_text(encoding="utf-8"))
+            last["archived"] = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
+            marker.write_text(json.dumps(last), encoding="utf-8")
+            self.assertEqual(
+                oxidized.store(moved, written(device.name, changed, self), LIBRARY), "rev4"
+            )
+        self.assertEqual(save.call_count, 4)
 
     @patch("netops.backup.save")
     def test_store_commits_nothing_when_identity_fails(self, save):

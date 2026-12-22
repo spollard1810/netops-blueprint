@@ -76,8 +76,9 @@ Databases: one PostgreSQL 18 cluster, one owner per database, listed once in `de
 exactly the columns in `deploy/compose/netdisco/grants.sql`. Two Valkey logical DBs, no eviction.
 
 Switch configuration archives (profile `oxidized`): Oxidized fetches read-only configurations for the switches in the
-reviewed `inventory/devices.yml` once a day and calls `netops archive-store`, the only writer of the encrypted
-`config-archive`. Plaintext stays on container tmpfs. Put `device-user`, `device-password`, `git-key` and
+reviewed `inventory/devices.yml` every hour (and one switch right after a push) and calls `netops archive-store`, the
+only writer of the encrypted `config-archive`, which commits when a config changes and at least once a day.
+Plaintext stays on container tmpfs. Put `device-user`, `device-password`, `git-key` and
 `known-hosts` in `state/oxidized/secrets/`, set `NETOPS_INVENTORY`, add `oxidized` to `COMPOSE_PROFILES`, then `up`.
 
 Device network: the runner, Oxidized and the Netdisco backend join the external Docker network `MGMT_NETWORK`

@@ -52,6 +52,11 @@ interface Ethernet2
    description lab-users access port
    switchport access vlan 10
 !
+ip access-list standard SNMP-ACL
+   10 permit host 192.0.2.50
+   20 permit host 192.0.2.51
+   30 deny any log
+!
 ntp server 192.0.2.10
 ntp server 192.0.2.11
 !
@@ -171,6 +176,26 @@ class ConfigurationStandard(unittest.TestCase):
                 "-snmp-server location lab rack 9",
             ],
         )
+
+    def test_a_missing_or_widened_snmp_acl_is_out_of_standard(self):
+        acl = "ip access-list standard SNMP-ACL\n   10 permit host 192.0.2.50\n   20 permit host 192.0.2.51\n"
+        cases = {
+            "missing": (SANITIZED.replace(acl + "   30 deny any log\n", ""), 4),
+            "extra host": (SANITIZED.replace(acl, acl + "   25 permit host 198.51.100.9\n"), 1),
+        }
+        for label, (running, changed) in cases.items():
+            with self.subTest(case=label):
+                diff = [
+                    line
+                    for line in difflib.unified_diff(
+                        scope(running, "eos").splitlines(), self.lab_sw1().splitlines(), lineterm=""
+                    )
+                    if line[:1] in "+-" and line[:3] not in ("+++", "---")
+                ]
+                self.assertEqual(len(diff), changed)
+                self.assertTrue(
+                    all("SNMP-ACL" in line or "permit" in line or "deny" in line for line in diff)
+                )
 
     def test_lines_outside_the_standard_and_redacted_keys_are_not_compared(self):
         text = scope(SANITIZED, "eos")

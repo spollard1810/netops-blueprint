@@ -3,6 +3,8 @@
 # Lab values (closed lab on wendigo). Replace with the real standard in the private repository.
 snmp:
   contact: network-lab
+  # SNMP-ACL: the only hosts that may poll SNMP (configlets */snmp_acl.j2). Host addresses, in this order.
+  allowed: [192.0.2.50, 192.0.2.51]
 dns:
   servers: [192.0.2.20, 192.0.2.21]
 ntp:
