@@ -3,8 +3,8 @@
 # The core.datasource "Network inventory · review only", the feed-publisher user, its permission and token stay in
 # tools/provision_apps.py (one writer; the permission is scoped to that source and the token is a credential value).
 
-# netbox.netbox.netbox_config_template. Reviewed intent templates are content-addressed per device by
-# `netops intent-publish` and are not defined here.
+# netbox.netbox.netbox_config_template. The configuration standard's template and its config contexts are
+# synced from standards/ by tools/standards.py (docs/standards.md) and are not defined here.
 config_templates: []
 
 # netbox.netbox.netbox_export_template, e.g.

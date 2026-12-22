@@ -1,5 +1,5 @@
-# NetBox with the netbox-config-diff plugin, used read-only: it compares each device's rendered intent with the
-# observed managed lines (data source "Observed state"). plugins.py explains why it can never log in to or push to a
+# NetBox with the netbox-config-diff plugin, used read-only: it compares each device's rendered standard with the
+# observed standard scope (data source "Observed state"). plugins.py explains why it can never log in to or push to a
 # device. Packages come only from plugin-requirements.txt (exact versions and hashes of what the plugin adds;
 # NetBox's own packages are never changed: `uv pip check` must pass).
 # Build from the repository root (Dockerfile.dockerignore limits the context). Upgrading NetBox: bump the base,

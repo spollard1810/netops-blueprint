@@ -382,19 +382,6 @@ class WriteTests(unittest.TestCase):
                 same = backup.save(self.device, b"private configuration")
                 after = backup.save(self.device, b"changed configuration")
                 self.assertFalse(config_diff.compare(self.device, rev, same)["changed"])
-                policy = {"device": self.device.name, "baseline": rev, "approved": {}}
-                self.assertEqual(
-                    config_diff.compliance(self.device, policy, same)["status"], "baseline"
-                )
-                self.assertEqual(config_diff.compliance(self.device, policy, after)["status"], "drift")
-                policy["approved"][after] = "CHG-1077"
-                observed = backup.save(self.device, b"changed configuration")
-                report = config_diff.compliance(self.device, policy, observed)
-                self.assertEqual(report["matching_tickets"], ["CHG-1077"])
-                self.assertNotIn("configuration", json.dumps(report))
-                wrong = policy | {"device": "leaf-02"}
-                with self.assertRaises(ValueError):
-                    config_diff.compliance(self.device, wrong, observed)
                 artifact = Path(tmp) / "patch.age"
                 report = config_diff.compare(self.device, rev, after, artifact)
                 self.assertEqual((report["added"], report["removed"], report["hunks"]), (1, 1, 1))
@@ -413,19 +400,6 @@ class WriteTests(unittest.TestCase):
                 meta, body = config_diff._snapshots(self.device, receipt, evidence=True)[receipt]
                 self.assertEqual(body, config)
                 self.assertEqual(meta["serial"], "LAB1004")
-                from netops import assessment, intent
-
-                report = assessment.evaluate(
-                    self.device, intent.resolve(self.device, EX / "intent/policy.yml"), receipt
-                )
-                self.assertEqual(report["status"], "baseline_review")
-                self.assertNotIn("192.0.2.50", json.dumps(report))
-                self.assertEqual(
-                    assessment.evaluate(
-                        self.device, intent.resolve(self.device, EX / "intent/policy.yml"), rev
-                    )["status"],
-                    "unknown",
-                )
             blob = git("-C", str(repo), "show", rev + ":leaf-01.age")
             self.assertNotIn(b"private configuration", blob)
             self.assertEqual(pyrage.decrypt(blob, [key]), b"private configuration")

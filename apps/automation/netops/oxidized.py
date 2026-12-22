@@ -121,7 +121,7 @@ def store(device: Device, path: Path, library: Path) -> str:
         raise ValueError("running configuration missing, paged or rejected")
     revision = backup.save(device, body.encode(), facts=facts)
     if os.environ.get("OBSERVED_REMOTE"):
-        observed.save(device, body, sanitize(device, body), facts, revision)
+        observed.save(device, sanitize(device, body), facts, revision)
     return revision
 
 

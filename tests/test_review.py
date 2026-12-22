@@ -12,16 +12,13 @@ import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 
-from netops import intent, observed
+from netops import observed
 from netops_inventory.model import Facts, inventory
 from tools import gitea, review
 
 ROOT = Path(__file__).resolve().parents[1]
-INTENT = ROOT / "intent"
 LAB = {d.name: d for d in inventory(ROOT / "inventory/devices.yml")}
-EXAMPLES = {d.name: d for d in inventory(ROOT / "examples/inventory.yml")}
 FACTS = Facts("vEOS", "LABSW1000001", "4.23.2.1F")
-SECRETS = ("secret 0", "snmp-server community", "ip route", "Management1", "Loopback0")
 # A vEOS running configuration as Oxidized hands it over after its EOS secret filters (oxidized-sanitize eos).
 SANITIZED = """! Command: show running-config
 ! device: lab-sw1 (vEOS, EOS-4.23.2.1F)
@@ -75,64 +72,6 @@ def git(cwd, *args):
 
 
 class ObservedState(unittest.TestCase):
-    def test_lab_switch_publishes_only_managed_endpoint_lines(self):
-        text = (ROOT / "lab/devices/configs/lab-sw1.cfg").read_text(encoding="utf-8")
-        cfg = observed.render(LAB["lab-sw1"], observed.managed(LAB["lab-sw1"], text), INTENT)
-        self.assertEqual(
-            cfg,
-            "hostname lab-sw1\nvlan 10\ninterface Ethernet2\n switchport access vlan 10\n",
-        )
-        for word in SECRETS + ("lab-sw2 Ethernet1", "@"):
-            self.assertNotIn(word, cfg)
-
-    def test_a_switch_in_its_intended_state_renders_the_same_lines_as_netbox(self):
-        device = EXAMPLES["access-01"]
-        spec = intent.resolve(device, ROOT / "examples/intent/policy.yml", INTENT)
-        running = "\n".join(
-            [
-                "enable secret 9 $9$abc",
-                "username admin privilege 15 secret 9 $9$def",
-                "snmp-server community private RW",
-                "ip name-server 192.0.2.20 192.0.2.21",
-                *[
-                    line
-                    for line in spec["rendered"].splitlines()
-                    if not line.startswith("ip name-server")
-                ],
-                "interface GigabitEthernet1/0/24",
-                " description uplink",
-                " switchport mode trunk",
-                "interface Vlan1",
-                " ip address 10.0.0.1 255.255.255.0",
-                "tacacs server main",
-                " key 7 0822455D0A16",
-                "",
-            ]
-        )
-        cfg = observed.render(device, observed.managed(device, running), INTENT)
-        self.assertEqual(cfg, spec["rendered"] + "\n")
-        for word in ("secret", "community", "key 7", "Vlan1", "uplink"):
-            self.assertNotIn(word, cfg)
-
-    def test_unparsed_or_qualified_lines_are_left_out_not_guessed(self):
-        device = EXAMPLES["access-01"]
-        running = "\n".join(
-            [
-                "hostname access-01",
-                "ntp server vrf MGMT 192.0.2.9",
-                "ntp server 192.0.2.10 prefer",
-                "ip name-server vrf MGMT 192.0.2.20",
-                "logging host 192.0.2.30 vrf MGMT",
-                "interface GigabitEthernet1/0/3",
-                "",
-            ]
-        )
-        values = observed.managed(device, running)
-        self.assertEqual(values["ntp"], ["192.0.2.10"])
-        self.assertNotIn("dns", values)
-        self.assertNotIn("logging", values)
-        self.assertEqual(values["interfaces"], {"GigabitEthernet1/0/3": {}})
-
     def test_an_unchanged_state_adds_no_commit(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             remote, seed = Path(tmp, "remote.git"), Path(tmp, "seed")
@@ -142,14 +81,20 @@ class ObservedState(unittest.TestCase):
             git(seed, "add", "README.md")
             git(seed, "commit", "-q", "-m", "init")
             git(seed, "push", "-q", str(remote), "HEAD:refs/heads/main")
-            content = observed.files(
-                LAB["lab-sw1"], SANITIZED, SANITIZED, FACTS, "a" * 40, INTENT, ROOT / "standards"
-            )
+            content = observed.files(LAB["lab-sw1"], SANITIZED, FACTS, "a" * 40, ROOT / "standards")
             first = observed._commit(str(remote), LAB["lab-sw1"], content)
             self.assertEqual(observed._commit(str(remote), LAB["lab-sw1"], content), first)
             self.assertEqual(git(remote, "rev-list", "--count", "main"), "2")
             facts = yaml.safe_load(git(remote, "show", "main:facts/lab-sw1.yml"))
             self.assertEqual((facts["serial"], facts["archive"]), ("LABSW1000001", "a" * 40))
+
+
+def merge(base, overlay):
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merge(base[key], value)
+        else:
+            base[key] = value
 
 
 def rendered_standard(name, platform, site, device_type=None):
@@ -160,8 +105,7 @@ def rendered_standard(name, platform, site, device_type=None):
     context = {}
     for entry in sorted(doc["contexts"], key=lambda c: c["weight"]):
         if all(facts.get(key) in entry[key] for key in facts if key in entry):
-            data = yaml.safe_load((ROOT / entry["file"]).read_text(encoding="utf-8"))
-            intent.merge(context, data)
+            merge(context, yaml.safe_load((ROOT / entry["file"]).read_text(encoding="utf-8")))
     env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
     device = SimpleNamespace(name=name)
     return env.get_template("standards/root.j2").render(device=device, **context)
@@ -242,9 +186,7 @@ class ConfigurationStandard(unittest.TestCase):
                 text = SANITIZED.replace("spanning-tree mode mstp", leak)
                 self.assertEqual(observed.leftover_secrets(text), [12])
                 with self.assertRaisesRegex(ValueError, "still look like secrets"):
-                    observed.files(
-                        LAB["lab-sw1"], text, text, FACTS, "a" * 40, INTENT, ROOT / "standards"
-                    )
+                    observed.files(LAB["lab-sw1"], text, FACTS, "a" * 40, ROOT / "standards")
 
 
 class ChangeReview(unittest.TestCase):
@@ -271,11 +213,11 @@ class ChangeReview(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
 
     def observe(self, description, serial="LABSW1000001"):
-        (self.obs / "managed").mkdir(exist_ok=True)
+        (self.obs / "configs").mkdir(exist_ok=True)
         (self.obs / "facts").mkdir(exist_ok=True)
-        lines = ["hostname lab-sw1", "interface Ethernet2"]
-        lines += [f" description {description}"] if description else []
-        (self.obs / "managed/lab-sw1.cfg").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        line = f"   description {description}\n" if description else ""
+        config = SANITIZED.replace("   description lab-users access port\n", line)
+        (self.obs / "configs/lab-sw1.cfg").write_text(config, encoding="utf-8")
         facts = {"device": "lab-sw1", "serial": serial, "checked": "2026-12-22"}
         (self.obs / "facts/lab-sw1.yml").write_text(yaml.safe_dump(facts), encoding="utf-8")
         git(self.obs, "add", ".")

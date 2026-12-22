@@ -1,7 +1,7 @@
 ---
 # Hand the captured state to the Python review gate. netops validates identity, firmware, current
 # state, ticket and approval, archives the old configuration when approved, and prints the exact
-# device intent as JSON (write_result.write). gate_flags: [--verify] re-checks after the change.
+# device change as JSON (write_result.write). gate_flags: [--verify] re-checks after the change.
 - name: Let netops review the captured state
   ansible.builtin.command:
     chdir: "{{ write_root }}"

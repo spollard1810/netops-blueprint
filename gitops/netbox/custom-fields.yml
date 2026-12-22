@@ -4,7 +4,7 @@
 # Edit a definition here, run automation/netbox-objects.yml in check mode and review the diff (see gitops/README.md).
 # Not settable through the collection (set once in the NetBox UI if wanted): `ui_visible` (NetBox default
 # `always`; the former Python used `if-set`), `is_cloneable` and choice-set `choice_colors`.
-# Field names are read and written by netops code (intent_netbox.publish, camera_sync, tools.poller,
+# Field names are read and written by netops code (camera_sync, tools.poller,
 # automation/reconcile.py): rename only together with that code; tests/test_gitops.py checks the names.
 
 custom_field_choice_sets:
@@ -17,14 +17,6 @@ custom_field_choice_sets:
       - [review, Review]
 
 custom_fields:
-  # Configuration compliance (netops intent-publish / intent-report)
-  - {name: ni_state, label: Configuration assessment, type: text, filter_logic: exact, object_types: [dcim.device], group_name: Configuration compliance}
-  - {name: ni_observed, label: Collected (UTC), type: datetime, object_types: [dcim.device], group_name: Configuration compliance}
-  - {name: ni_revision, label: Resolved intent SHA256, type: text, object_types: [dcim.device], group_name: Configuration compliance}
-  - {name: ni_archive, label: Running archive revision, type: text, object_types: [dcim.device], group_name: Configuration compliance}
-  - {name: ni_findings, label: Resource findings, type: longtext, object_types: [dcim.device], group_name: Configuration compliance}
-  - {name: ni_valid_until, label: Reassess by (UTC), type: datetime, object_types: [dcim.device], group_name: Configuration compliance}
-
   # SolarWinds identity binding (automation/reconcile.py, tools/poller.py)
   - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}

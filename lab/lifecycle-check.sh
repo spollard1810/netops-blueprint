@@ -9,7 +9,7 @@ TRACKER_DB=$(sed -n 's/^TRACKER_DB=//p' "$work/.env")
 dc() { docker compose -p "$project" --env-file "$work/.env" -f deploy/compose/compose.yaml -f lab/isolated.yaml --profile '*' "$@"; }
 root=/tmp/netops-acceptance
 dc exec -T netbox mkdir -p "$root/lab"
-for path in apps/automation/netops packages/inventory/netops_inventory examples intent catalog tests/netbox_acceptance.py tests/lifecycle_acceptance.py; do
+for path in apps/automation/netops packages/inventory/netops_inventory examples catalog tests/netbox_acceptance.py tests/lifecycle_acceptance.py; do
     dc cp "$path" "netbox:$root/"
 done
 dc cp lab/swis.py "netbox:$root/lab/"

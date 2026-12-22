@@ -68,7 +68,7 @@ def description(path, doc, devices, observed):
         change.plan(device, path)
     except ValueError as error:
         return title, "", [f"invalid change file: {error}"]
-    config = observed / "managed" / f"{device.name}.cfg"
+    config = observed / "configs" / f"{device.name}.cfg"
     facts_file = observed / "facts" / f"{device.name}.yml"
     if not config.is_file() or not facts_file.is_file():
         return title, "", [f"no observed state for {device.name} yet (Oxidized has not published it)"]
@@ -78,15 +78,13 @@ def description(path, doc, devices, observed):
         problems.append(
             f"{device.name} reports serial `{facts.get('serial')}`, the file says `{doc['serial']}`"
         )
-    commit, day = last_commit(observed, f"managed/{device.name}.cfg")
+    commit, day = last_commit(observed, f"configs/{device.name}.cfg")
     checked = facts.get("checked", "unknown")
     try:
         current = change.current(config.read_text(encoding="utf-8"), doc["interface"])
     except ValueError:
         current = None
-        problems.append(
-            f"{doc['interface']} is not an endpoint port in the observed state of {device.name}"
-        )
+        problems.append(f"{doc['interface']} is not in the observed configuration of {device.name}")
     if current is not None and current not in (doc["before"], doc["after"]):
         problems.append(
             f"{device.name} {doc['interface']} has {shown(current)} now, not `before` {shown(doc['before'])}: "

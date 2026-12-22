@@ -17,8 +17,6 @@ RUN cd /tmp/src \
     && chmod -R a+rX /opt/netops \
     && printf '%s\n' '#!/bin/sh' 'export PYTHONDONTWRITEBYTECODE=1' 'exec /opt/netops/venv/bin/netops "$@"' > /usr/local/bin/netops \
     && chmod 755 /usr/local/bin/netops
-# The template NetBox renders intent with; the observed state (netops.observed) is rendered with the same one.
-COPY intent/templates/switch.j2 /opt/netops/intent/templates/switch.j2
 COPY deploy/compose/oxidized/config.yaml /etc/oxidized/config.yaml
 COPY deploy/compose/oxidized/entrypoint.sh /usr/local/bin/oxidized-entrypoint
 COPY deploy/compose/oxidized/archive-hook.sh /usr/local/bin/archive-hook

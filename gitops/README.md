@@ -5,8 +5,8 @@ No secret value belongs here (tests/test_gitops.py rejects credential material).
 
 | Directory | Defines | Applied by | Tool |
 |---|---|---|---|
-| `netbox/custom-fields.yml` | custom fields (`ni_*` compliance, `orion_*` SolarWinds, `cam_*` cameras), `cam_state` choices | `automation/netbox-objects.yml` | `netbox.netbox` collection |
-| `netbox/custom-links.yml` | compliance links; "Review policy" / "Job history" only when `GIT_REVIEW_URL` / `SEMAPHORE_URL` are set | same | same |
+| `netbox/custom-fields.yml` | custom fields (`orion_*` SolarWinds, `cam_*` cameras), `cam_state` choices | `automation/netbox-objects.yml` | `netbox.netbox` collection |
+| `netbox/custom-links.yml` | device buttons "Running config", "Standard compliance"; "Config history" / "Job history" only when `OBSERVED_URL` / `SEMAPHORE_URL` are set | same | same |
 | `netbox/tags.yml` | approval tags `netdisco-approved`, `mac-notify-approved`, `solarwinds-approved` | same | same |
 | `netbox/extras.yml` | optional config and export templates (empty) | same | same |
 | `semaphore/*.tf` | Semaphore projects, repository, inventory, OpenBao variable groups, one template per catalog job, schedules | `automation/semaphore-objects.sh` | OpenTofu + `CruGlobal/semaphoreui` provider |
@@ -56,12 +56,12 @@ ansible-playbook -i localhost, automation/netbox-objects.yml -e approval=<plan s
 2. The digest covers the target and every definition, so any later edit needs a new review.
 3. Repeat the plan: it must show no changes.
 
-Run `automation/netbox-objects.yml` before `netops diagnostics` and `netops intent-filters`, which need the fields.
+Run `automation/netbox-objects.yml` before `netops diagnostics`, which needs the fields.
 
 ## Not covered by the tools
 
 NetBox: `ui_visible` (`if-set`), `is_cloneable` and choice colors of custom fields, saved filters, table configs and
-the dashboard (`netops intent-filters`, `netops diagnostics`), NetBox users, permissions, tokens and the Data Files
+the dashboard (`netops diagnostics`), NetBox users, permissions, tokens and the Data Files
 source (`tools/provision_apps.py`). Semaphore: user accounts (membership is `automation/access.yml`), secret values.
 Gitea: repositories, users and tokens (`automation/review-setup.sh` creates the observed-state repository and its
 reader).

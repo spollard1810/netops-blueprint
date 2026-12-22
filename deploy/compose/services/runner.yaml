@@ -25,7 +25,6 @@ services:
       SEMAPHORE_RUNNER_REGISTRATION_TOKEN: ${SEMAPHORE_RUNNER_TOKEN:?}
     volumes:
       - runner:/var/lib/semaphore
-      - proposals:/srv/proposals
       - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
       - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
     healthcheck:
@@ -34,7 +33,7 @@ services:
       interval: 15s
       start_period: 30s
       retries: 4
-volumes: {runner: {}, proposals: {}}
+volumes: {runner: {}}
 networks:
   mgmt:
     name: ${MGMT_NETWORK:-netops-mgmt}

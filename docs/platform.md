@@ -9,7 +9,7 @@ flowchart LR
   subgraph Git[Gitea: network/blueprint]
     cat[automation/catalog.yml: every job]
     sec[automation/secrets.yml: which job reads which secret]
-    inv[inventory/: devices, sites, intent]
+    inv[inventory/: devices, sites]
     ops[gitops/: NetBox + Semaphore objects]
     svc[deploy/compose/: one file per service]
   end
@@ -37,7 +37,7 @@ flowchart LR
   nd -->|facts, MAC, LLDP| run
   inv -->|reviewed targets| ox
   ox -->|age-encrypted configs| arch[(Gitea: network/config-archive)]
-  ox -->|managed lines, plain text| obs[(Gitea: network/observed-state)]
+  ox -->|configs, secrets stripped| obs[(Gitea: network/observed-state)]
   obs -->|data source| nb
   obs -->|current state in PRs| ci
   ci -->|checks + review comment| Git
@@ -52,10 +52,10 @@ flowchart LR
 |---|---|---|---|---|
 | **Gitea** | `services/gitea.yaml` | Reviewed intent: inventory, policies, tickets, jobs, the standard, service definitions; the encrypted config archive repo; the observed-state repo (configs with secrets stripped: private, read access only for the network team, NetBox and CI); who may merge (branch protection) | Stores secrets or unsanitized configs in plain text | Repo content via PR; protection `gitops/gitea/branches.yml` |
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance and change review | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
-| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, compliance fields (`ni_*`), camera fields (`cam_*`); running configs, the configuration standard and who is out of it (plugin netbox-config-diff, read-only) | Infers devices or cables from observations; logs in to or pushes to devices | Objects: `gitops/netbox/*.yml`; standard `standards/` ([docs/standards.md](standards.md)); plugin `netbox/plugins.py` |
+| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); running configs, the configuration standard and who is out of it (plugin netbox-config-diff, read-only) | Infers devices or cables from observations; logs in to or pushes to devices | Objects: `gitops/netbox/*.yml`; standard `standards/` ([docs/standards.md](standards.md)); plugin `netbox/plugins.py` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; feeds NetBox automatically | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
 | **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only, daily | Keeps plaintext; picks its own targets | `oxidized/config.yaml`; targets = `inventory/devices.yml` |
-| **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, managed lines, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
+| **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
 | **OpenBao** | `services/openbao.yaml` | Every job credential (device logins, API tokens, archive keys) | Starts unsealed after a restart | Paths and policies: `automation/secrets.yml` |
@@ -77,7 +77,7 @@ device write:
    result is read back, running is saved to startup (`write memory`) and startup must match. A switch that already
    has unsaved changes is refused at plan and apply (`automation/write/_persist.yml`).
 4. **Closes the loop**: Oxidized's next fetch commits the new state to `network/observed-state`; NetBox's config diff
-   shows it against intent.
+   shows it against the standard.
 
 ## How a job runs
 
@@ -113,7 +113,7 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
   - `compose/compose.yaml` — list of service files; `compose/services/<service>.yaml` — one file per service
   - `compose/postgres/databases` — every database and role; `compose/caddy/Caddyfile` — every web name
   - `runner/Dockerfile` — the job image; `ci/Dockerfile` — the CI runner; `compose/netbox/Dockerfile` — NetBox + plugin
-- `inventory/` — reviewed devices, sites, intent, cameras; `changes/` — change tickets
+- `inventory/` — reviewed devices, sites, cameras; `changes/` — change tickets
 - `apps/automation/netops/` — Python gates; `commands/` holds one module per CLI area; `packages/inventory/` — models and connectors
 - `lab/devices/` — vEOS lab switches; `docs/` — this map and runbooks
 :::

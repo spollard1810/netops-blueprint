@@ -15,7 +15,6 @@ class Platform:
         ""  # ansible_network_os for the writer playbooks (automation/write/); "" = no writes
     )
     oxidized: str = ""  # Oxidized model for configuration archives; "" = no switch archive
-    hier_config: str = ""  # hier_config Platform member for intent comparison
 
     @property
     def switch(self) -> bool:
@@ -23,17 +22,17 @@ class Platform:
 
 
 PLATFORMS = {
-    "ios": Platform("Cisco", "cisco.ios.ios", "ios", "CISCO_IOS"),
-    "nxos": Platform("Cisco", "cisco.nxos.nxos", "nxos", "CISCO_NXOS"),
-    "aoscx": Platform("Aruba", "arubanetworks.aoscx.aoscx", "aoscx", "ARUBA_AOSCX"),
-    "aos": Platform("Aruba", "arubanetworks.aos_switch.arubaoss", "procurve", "HP_PROCURVE"),
+    "ios": Platform("Cisco", "cisco.ios.ios", "ios"),
+    "nxos": Platform("Cisco", "cisco.nxos.nxos", "nxos"),
+    "aoscx": Platform("Aruba", "arubanetworks.aoscx.aoscx", "aoscx"),
+    "aos": Platform("Aruba", "arubanetworks.aos_switch.arubaoss", "procurve"),
     "aruba-wlc": Platform("Aruba"),
     "aruba-ap": Platform("Aruba"),
-    "eos": Platform("Arista", "arista.eos.eos", "eos", "ARISTA_EOS"),
+    "eos": Platform("Arista", "arista.eos.eos", "eos"),
     "panos": Platform("Palo Alto Networks"),
     "ion": Platform("Palo Alto Networks"),
 }
-# Device roles that may receive switch archives, writes and intent checks.
+# Device roles that may receive switch archives and writes.
 SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})
 
 

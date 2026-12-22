@@ -1,5 +1,5 @@
 ---
-# One interface description on one switch (jobs: description, intent_change).
+# One interface description on one switch (job: description).
 # Without `approval` this only plans: a check-mode diff, nothing on the device changes.
 # With `approval` (the plan SHA256) netops re-plans and must reproduce that digest; it archives the
 # old configuration; the module writes once; the running configuration is read back and must match;

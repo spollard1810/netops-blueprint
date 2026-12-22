@@ -21,7 +21,7 @@
 #   tofu     tofu fmt -check + tofu validate for gitops/semaphore in the pinned OpenTofu container
 #   compose  docker compose config -q for deploy/compose (dummy generated env) and lab/generated/compose.json
 #   unit     python -m unittest discover -s tests
-#   domain   netops intent-preview/validate/oxidized-targets/site-check/neighbors/diagram, provision of every
+#   domain   netops validate/oxidized-targets/site-check/neighbors/diagram, provision of every
 #            change, NVR registry checks, topology diff, bootstrap rehearsal, inventory intake
 #
 # REQUIRE_DOCKER=1 turns a skipped docker check into a failure.
@@ -139,7 +139,6 @@ check_unit() {
 
 check_domain() {
     setup
-    netops --inventory examples/inventory.yml intent-preview access-01 examples/intent/policy.yml > /dev/null
     python -m tools.environment examples/appliance/environment.yml > /dev/null
     python -m tools.access check
     python -m netops.provision examples/CHG-4100.yml --inventory examples/inventory.yml

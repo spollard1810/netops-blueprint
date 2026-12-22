@@ -30,23 +30,14 @@ surveys:
 #                                approval question) and `<job>` in project NetOps write (approval question required)
 #   survey                       names from `surveys:`, in launch-form order
 #   argv                         netops arguments, run as `netops --inventory <inventory> <argv>` plus
-#                                `--approve <sha256>` when given. Jinja sees the survey variables, `observations_dir` and
-#                                `proposals_dir` (run.yml). Absent for jobs whose playbook runs something else
-#                                (intake, refresh, reconcile).
+#                                `--approve <sha256>` when given. Jinja sees the survey variables and `observations_dir`
+#                                (run.yml). Absent for jobs whose playbook runs something else (intake, refresh,
+#                                reconcile).
 #   playbook                     jobs that have their own playbook (default automation/run.yml). Every Semaphore template
 #                                runs automation/job.yml with `operation=<job>`, which imports this playbook
 #   schedule                     optional cron (UTC); only for jobs without a required survey answer. Shipped disabled,
 #                                see `schedules_enabled` in gitops/semaphore/variables.tf
 jobs:
-  intent_filters: {access: write, scope: device-compliance-saved-filters, target: netbox, approval: plan-sha256, survey: [approval], argv: [intent-filters]}
-  intent_preview: {access: read, scope: one-device, output: partial-intent, survey: [asset], argv: [intent-preview, "{{ asset }}", inventory/intent/policy.yml]}
-  intent_publish: {access: write, scope: one-device, target: netbox-intent, approval: plan-sha256, survey: [asset, approval], argv: [intent-publish, "{{ asset }}", inventory/intent/policy.yml]}
-  intent_audit: {access: read, scope: archive-only, output: three-way-findings, survey: [asset, after_rev], argv: [intent-audit, "{{ asset }}", inventory/intent/policy.yml, "{{ after_rev }}"]}
-  intent_fleet: {access: read, scope: archive-only, output: site-rollup, survey: [], argv: [intent-fleet, inventory/intent/policy.yml, "{{ observations_dir }}/revisions.json"]}
-  intent_adopt: {access: read, scope: archive-only, output: encrypted-proposal, survey: [asset, after_rev], argv: [intent-adopt, "{{ asset }}", inventory/intent/policy.yml, "{{ after_rev }}", --candidate, "{{ proposals_dir }}/{{ asset }}-{{ after_rev }}.yml.age"]}
-  intent_report: {access: write, scope: device-observation-only, target: netbox-compliance, approval: reviewed-publisher-scope, survey: [asset, after_rev], argv: [intent-report, "{{ asset }}", inventory/intent/policy.yml, "{{ after_rev }}"]}
-  intent_change: {access: write, scope: one-approved-endpoint-description, target: running-and-startup-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [intent-change, "{{ asset }}", inventory/intent/policy.yml, "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml}
-  compliance: {access: read, scope: one-device, output: baseline-or-approved-or-drift, survey: [asset, after_rev], argv: [compliance, "{{ asset }}", "inventory/compliance/{{ asset }}.yml", "{{ after_rev }}"]}
   impact: {access: read, scope: one-site, output: dependency-impact-and-coverage, survey: [asset, site_id], argv: [impact, "{{ asset }}", "inventory/paths/{{ site_id }}.yml", "{{ observations_dir }}/{{ site_id }}.json"]}
   profile_preview: {access: read, scope: one-switch, output: location-delta-only, survey: [asset, ticket], argv: [profile-preview, "{{ asset }}", "{{ observations_dir }}/facts.json", "changes/profiles/{{ ticket }}.yml"]}
   hardware_matrix: {access: read, scope: approved-inventory, output: evidence-gaps, survey: [], argv: [hardware-matrix, "{{ observations_dir }}/facts.json", inventory/firmware.yml]}

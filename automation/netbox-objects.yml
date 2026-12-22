@@ -5,7 +5,7 @@
 # Without `approval` (or with --check) every task runs in check mode. An existing object with another definition
 # appears as a diff that a human must review; apply is refused unless the reviewed data digest matches.
 # Environment: NETBOX_URL, NETBOX_TOKEN (write token: the operator, or the job from OpenBao), optional
-# NETBOX_VALIDATE_CERTS (default true), GIT_REVIEW_URL, SEMAPHORE_URL and OBSERVED_URL (https links for
+# NETBOX_VALIDATE_CERTS (default true), SEMAPHORE_URL and OBSERVED_URL (https links for
 # custom-links.yml; OBSERVED_URL = the observed-state repository in Gitea, e.g. https://gitea.example/network/observed-state).
 - name: Apply NetBox custom fields, links, tags and templates from Git
   hosts: localhost
@@ -17,7 +17,6 @@
     netbox_url: "{{ lookup('env', 'NETBOX_URL') }}"
     netbox_token: "{{ lookup('env', 'NETBOX_TOKEN') }}"
     netbox_validate_certs: "{{ (lookup('env', 'NETBOX_VALIDATE_CERTS') | default('true', true)) | bool }}"
-    git_review_url: "{{ lookup('env', 'GIT_REVIEW_URL') }}"
     semaphore_url: "{{ lookup('env', 'SEMAPHORE_URL') }}"
     observed_url: "{{ lookup('env', 'OBSERVED_URL') }}"
     plan_only: "{{ ansible_check_mode or (approval | default('')) == '' }}"
@@ -42,7 +41,6 @@
         that:
           - netbox_url is match('^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$')
           - netbox_token | length > 0
-          - git_review_url == '' or git_review_url is match('^https://[a-zA-Z0-9.:/_-]+$')
           - semaphore_url == '' or semaphore_url is match('^https://[a-zA-Z0-9.:/_-]+$')
           - observed_url == '' or observed_url is match('^https://[a-zA-Z0-9.:/_-]+$')
           - approval | default('') in ['', plan_sha256]

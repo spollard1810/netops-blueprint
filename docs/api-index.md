@@ -6,10 +6,8 @@ Run the test commands below from an activated locked checkout with `python -m un
 
 | Symptom | Edit here | Targeted tests |
 |---|---|---|
-| Configuration policies, normalized comparisons, review exceptions, cache | `A/intent.py`, `A/intent_parse.py`, `A/assessment.py`, `intent/` | `tests.test_intent tests.test_workflows` |
-| Device writes: interface description, hostname, MAC notifications (Python gate emits Ansible vars; Ansible resource modules write) | `A/change.py` (shared gate, `NETWORK_OS`), `A/provision.py` (`identity`), `A/bootstrap.py` (`execute`), `A/intent_change.py`; playbooks `automation/write/{interface-description,hostname,mac-notification}.yml` and shared `_target/_observe/_gate.yml`; collections in `automation/collections.yml` | `tests.test_workflows tests.test_lifecycle tests.test_bootstrap tests.test_intent` |
-| Native intent, compliance fields and isolated canary | `A/intent_netbox.py`, `A/intent_change.py`, `A/intent_jobs.py` | `tests.test_intent` and disposable `tests/netbox_acceptance.py` |
-| Single-file operator settings and feed sources | `tools/environment.py`, `tools/synchronize.py`, `examples/appliance/environment.yml` | `tests.test_intent tests.test_feeds` |
+| Device writes: interface description, hostname, MAC notifications (Python gate emits Ansible vars; Ansible resource modules write) | `A/change.py` (shared gate, `NETWORK_OS`), `A/provision.py` (`identity`), `A/bootstrap.py` (`execute`); playbooks `automation/write/{interface-description,hostname,mac-notification}.yml` and shared `_target/_observe/_gate.yml`; collections in `automation/collections.yml` | `tests.test_workflows tests.test_lifecycle tests.test_bootstrap` |
+| Single-file operator settings and feed sources | `tools/environment.py`, `tools/synchronize.py`, `examples/appliance/environment.yml` | `tests.test_environment tests.test_feeds` |
 | Offline approval-scoped import waves (`netopsctl site-plan SCOPE INVENTORY RAW_EXPORT OUTPUT_DIR`) | `tools/site_policy.py` | `tests.test_reconciliation` |
 | SWIS login, URL, SWQL paging, node reads | `I/swis.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`); `I/intake.py` validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
 | ClearPass OAuth2, endpoints, count or MAC format | `I/clearpass.py` | `tests.test_feeds` |
@@ -19,7 +17,7 @@ Run the test commands below from an activated locked checkout with `python -m un
 | Netdisco SQL and queue API | `I/netdisco.py`, `A/refresh.py` | `tests.test_observations tests.test_bootstrap` |
 | NetBox standard REST or Diode sink | `A/netbox.py`, `A/diode.py`; custom views and camera field ownership in `A/diagnostics.py`, `A/camera_sync.py` | `tests.test_workflows tests.test_diagnostics tests.test_recorder_targets` |
 | Poller approval policy, identity reconciliation and ICMP poller readback | `automation/reconcile.py` (Semaphore job `reconcile`); `A/solarwinds.py` for separate, ticketed ICMP/SNMP enrollment | `tests.test_reconciliation tests.test_lifecycle` |
-| NetBox custom field, choice set, link or tag; `ni_*`, `cam_*`, `orion_*` names | `gitops/netbox/*.yml` applied by `automation/netbox-objects.yml` (names are read by `A/intent_netbox.py`, `A/camera_sync.py`, `automation/reconcile.py`) | `tests.test_gitops` |
+| NetBox custom field, choice set, link or tag; `cam_*`, `orion_*` names | `gitops/netbox/*.yml` applied by `automation/netbox-objects.yml` (names are read by `A/camera_sync.py`, `automation/reconcile.py`) | `tests.test_gitops` |
 | Semaphore project, repository, variable group, job template or schedule | `automation/catalog.yml` (jobs) → `gitops/semaphore/*.tf` applied by `automation/semaphore-objects.sh` | `tests.test_gitops`; `tofu validate` in `automation/validate.sh` |
 | Which job reads which credential; OpenBao policies and AppRoles | `automation/secrets.yml`, `automation/_secrets.yml`, `tools/credentials.py`, `automation/openbao.sh` | `tests.test_gitops` |
 | Semaphore project members and privileged accounts | `automation/access.yml`, `tools/access.py`, `gitops/semaphore/access.tf` | `tests.test_gitops` (`AccessAsCode`) |
