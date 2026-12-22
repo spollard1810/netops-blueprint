@@ -12,7 +12,7 @@ flowchart LR
   D --> E[Plan push: reads the switch, prints lines + SHA256]
   E --> F[Push, privileged account]
   F --> G[Semaphore job: re-check, send, read back, write memory]
-  G --> H[Oxidized's next fetch updates NetBox's config views]
+  G --> H[Oxidized fetches the switch now; NetBox's config views and compliance follow within a minute]
 ```
 
 ## What NetBox owns (phase 1)
@@ -47,7 +47,8 @@ Which running-config lines a block owns: `owns` (block header) and `children` (l
 2. **Edit.** Device > Interfaces > edit the port; IPAM > VLANs for VLANs (Site = the switch's site).
 3. **Preview.** On the device page (branch still active) **Branch preview**, or Customization > Scripts >
    Branch preview with no device: every switch the branch changes, the lines a push would send and their rollback.
-   It compares with the config Oxidized last fetched, so it can lag the switch; the push itself reads the switch.
+   It compares with the config Oxidized last fetched (within the hour, or right after a push); the push itself
+   reads the switch.
 4. **Approve.** Branches > your branch > Merge (privileged account). Merging is the approval; reverting a merged
    branch undoes it in NetBox (push again to undo it on the switch).
 5. **Plan.** Deactivate the branch (main). Device page > **Plan push**. Semaphore runs `intent plan` with the
@@ -58,12 +59,16 @@ Which running-config lines a block owns: `owns` (block header) and `children` (l
    - refuses a switch with unsaved changes, archives the old config (encrypted), sends only the planned lines;
    - reads the switch back and refuses unless nothing is left to change;
    - saves running to startup (`write memory`) and requires startup to match.
-7. **Done.** The switch is changed and saved; the job output shows the verified result. Running config, Config
-   history, Standard compliance and Branch preview read what Oxidized last fetched, so they show the change after
-   Oxidized's next fetch (daily, `interval` in `deploy/compose/oxidized/config.yaml`; restarting Oxidized fetches
-   every switch now). Plan push always reads the live switch. Job history is in Semaphore (the task message names
-   who pressed the button in NetBox).
-   Oxidized's REST API stays off: it has no login and would serve unredacted configs to every container.
+7. **Done.** The switch is changed and saved; the job output shows the verified result. The job then asks Oxidized
+   to fetch that switch now, so Running config, Config history, Standard compliance and Branch preview show the
+   change within about a minute:
+   Oxidized fetch → `network/observed-state` commit → Gitea webhook → NetBox syncs "Observed state" → compliance
+   re-runs. Plan push always reads the live switch. Job history is in Semaphore (the task message names who pressed
+   the button in NetBox).
+   The request goes to `oxidized-trigger` (`deploy/compose/oxidized/trigger.Caddyfile`), which forwards only
+   "fetch switch X now" to Oxidized's web API; that API listens on the Oxidized container's loopback, and every
+   other path (switch lists, configs) gets 404. If the request fails, the job says so and the views follow at
+   Oxidized's next hourly fetch.
 
 A push refuses, with the reason in its output, when:
 - a port exists on the switch but not in NetBox, or the reverse (fix NetBox; it never adds or removes a port);

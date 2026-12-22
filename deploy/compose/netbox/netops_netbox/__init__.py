@@ -5,12 +5,14 @@
   sections.py   copied at build from apps/automation/netops/sections.py: owned lines and the exact changes, shared
                 with the push job; its `vlan_list` is the Jinja filter the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
+  compliance.py re-runs netbox-config-diff's compliance when the observed configs, the standard or a branch merge
+                change what it compares (no schedule)
   semaphore.py  starts the push job in Semaphore for the Plan and Push scripts
   template_content.py  Branch preview / Plan push / Push buttons on a switch's device page
   migrations/   registers the scripts in deploy/compose/netbox/scripts/netops.py
 
 Settings (deploy/compose/netbox/plugins.py): semaphore_internal, semaphore_url, semaphore_token_file,
-observed_source.
+observed_source, standards_source, compliance_name_template.
 """
 
 from netbox.plugins import PluginConfig
@@ -30,14 +32,19 @@ class NetOpsConfig(PluginConfig):
     min_version = "4.7.0"
     max_version = "4.7.99"
     required_settings = ["semaphore_internal", "semaphore_url", "semaphore_token_file"]
-    default_settings = {"observed_source": "Observed state"}
+    default_settings = {
+        "observed_source": "Observed state",
+        "standards_source": "Standards",
+        "compliance_name_template": "standard/{{ object.name }}.cfg",
+    }
     jinja_filters = "JINJA_FILTERS"
 
     def ready(self):
         super().ready()
-        from . import guard
+        from . import compliance, guard
 
         guard.connect()
+        compliance.connect()
 
 
 config = NetOpsConfig

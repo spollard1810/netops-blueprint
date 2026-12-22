@@ -1,0 +1,9 @@
+{#- Who may poll SNMP: snmp.allowed (host addresses). EOS numbers the entries 10, 20, ... and prints them so
+    (checked on vEOS 4.23 with a config session that was aborted). -#}
+{% if snmp is defined and snmp.allowed is defined %}
+ip access-list standard SNMP-ACL
+{% for host in snmp.allowed %}
+   {{ loop.index * 10 }} permit host {{ host }}
+{% endfor %}
+   {{ (snmp.allowed | length + 1) * 10 }} deny any log
+{% endif %}

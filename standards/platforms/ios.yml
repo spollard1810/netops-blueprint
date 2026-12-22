@@ -1,7 +1,7 @@
 # Cisco IOS / IOS-XE: NetBox config context "Standard - platform ios" (assigned to NetBox platform ios).
 # Same keys as standards/platforms/eos.yml. Model-specific configlets: standards/models/*.yml.
 standard:
-  order: [hostname, dns, vlans, interfaces, aaa, logging, snmp, ntp, banner]
+  order: [hostname, dns, vlans, interfaces, aaa, logging, snmp, snmp_acl, ntp, banner]
   push: [vlans, interfaces]
   blocks:
     hostname: {configlet: standards/configlets/ios/hostname.j2, owns: '^hostname '}
@@ -15,6 +15,7 @@ standard:
     aaa: {configlet: standards/configlets/ios/aaa.j2, owns: '^tacacs server '}
     logging: {configlet: standards/configlets/ios/logging.j2, owns: '^logging host '}
     snmp: {configlet: standards/configlets/ios/snmp.j2, owns: '^snmp-server (?:contact|location|chassis-id) '}
+    snmp_acl: {configlet: standards/configlets/ios/snmp_acl.j2, owns: '^ip access-list standard SNMP-ACL$'}
     ntp: {configlet: standards/configlets/ios/ntp.j2, owns: '^ntp server '}
     banner: {configlet: standards/configlets/ios/banner.j2, owns: '^banner (?:login|motd) '}
   ignore:

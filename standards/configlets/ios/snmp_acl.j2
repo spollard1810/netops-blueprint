@@ -1,0 +1,11 @@
+{#- Who may poll SNMP: snmp.allowed (host addresses). IOS-XE stores `permit host X` as `permit X`, numbers the
+    entries 10, 20, ... and pads `deny   any`. Not yet checked on a real switch: compare with a C9300's
+    configs/<device>.cfg in the observed state at the PoC and fix this file if IOS prints it differently (IOS may
+    also list standard-ACL host entries in its own order; then list snmp.allowed in that order). -#}
+{% if snmp is defined and snmp.allowed is defined %}
+ip access-list standard SNMP-ACL
+{% for host in snmp.allowed %}
+ {{ loop.index * 10 }} permit {{ host }}
+{% endfor %}
+ {{ (snmp.allowed | length + 1) * 10 }} deny   any log
+{% endif %}

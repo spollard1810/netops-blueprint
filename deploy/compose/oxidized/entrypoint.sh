@@ -6,7 +6,10 @@ umask 077
 : "${BACKUP_REMOTE:?set BACKUP_REMOTE}" "${AGE_RECIPIENTS:?set AGE_RECIPIENTS}"
 secrets=/run/secrets run=/run/oxidized home=/run/oxidized/home
 # Oxidized writes one directory per group (site) next to `configs`, so it must own the whole tmpfs.
-install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized /var/lib/oxidized/configs
+# archive-state: what each switch's last archive commit held (netops.oxidized.store), so an unchanged hourly fetch
+# commits nothing. tmpfs: after a restart every switch is archived once more.
+install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized /var/lib/oxidized/configs \
+  /var/lib/oxidized/archive-state
 netops --inventory /run/inventory/devices.yml --library /run/catalog oxidized-targets > "$home/router.db"
 # Device logins are needed only once the reviewed inventory has targets; an empty secret file means
 # "not configured yet". The archive key and host keys are always required.
@@ -36,6 +39,7 @@ yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
 {
   printf 'export %s=%q\n' BACKUP_REMOTE "$BACKUP_REMOTE" AGE_RECIPIENTS "$AGE_RECIPIENTS" \
     GIT_KEY_FILE "$run/git_key" GIT_KNOWN_HOSTS "$home/.ssh/known_hosts" HOME "$home" \
+    NETOPS_ARCHIVE_STATE /var/lib/oxidized/archive-state \
     PATH /usr/local/bin:/usr/bin:/bin "${observed[@]}"
 } > "$run/hook.env"
 chown oxidized:oxidized "$home/config" "$home/router.db" "$run/hook.env"

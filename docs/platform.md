@@ -54,7 +54,7 @@ flowchart LR
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
 | **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); **intent for pushed sections** (ports, VLANs), changed only in a branch, approved by merging it (NetBox Branching); running configs, the configuration standard and who is out of it (netbox-config-diff, read-only); Branch preview / Plan push / Push buttons ([docs/intent-push.md](intent-push.md)) | Infers devices or cables from observations; holds a device login or logs in to a device (Push starts a Semaphore job) | Objects: `gitops/netbox/*.yml`; who may do what `gitops/netbox/access.yml`; standard `standards/`; plugins `netbox/plugins.py`, `netbox/netops_netbox/` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; feeds NetBox automatically | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
-| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only, daily | Keeps plaintext; picks its own targets | `oxidized/config.yaml`; targets = `inventory/devices.yml` |
+| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only: hourly, and right after a push (`oxidized-trigger` accepts only "fetch switch X now") | Keeps plaintext; picks its own targets | `oxidized/config.yaml` (`interval`); targets = `inventory/devices.yml` |
 | **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
@@ -82,8 +82,8 @@ the switch back, saves to startup.
    out `main`. netops re-reads the live switch, refuses on drift or other hardware, the vendor module writes once, the
    result is read back, running is saved to startup (`write memory`) and startup must match. A switch that already
    has unsaved changes is refused at plan and apply (`automation/write/_persist.yml`).
-4. **Closes the loop**: Oxidized's next fetch commits the new state to `network/observed-state`; NetBox's config diff
-   shows it against the standard.
+4. **Closes the loop**: the job asks Oxidized to fetch the switch now; the new state lands in
+   `network/observed-state`, NetBox syncs it and re-runs the standard compliance, within about a minute.
 
 ## How a job runs
 

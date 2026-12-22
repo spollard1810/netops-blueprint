@@ -3,7 +3,8 @@
 # persist_save false: refuse when running and startup already differ (unreviewed unsaved changes, or an earlier
 #   save that failed). Saving now would persist lines nobody reviewed.
 # persist_save true: after the verified read-back, save running to startup with the vendor module
-#   (`write memory` / `copy running-config startup-config`), then require running and startup to match.
+#   (`write memory` / `copy running-config startup-config`), then require running and startup to match, then ask
+#   Oxidized to fetch the switch now so NetBox's config views show the change within a minute.
 # The comparison is the vendor module's own (diff_against: startup) in check mode: read-only, two show commands.
 # Its diff holds configuration, so nothing here is logged.
 - name: Save the running configuration to startup
@@ -80,3 +81,26 @@
       - persist_compared[0].diff | default({}) | length == 0
     fail_msg: "{{ persist_saved_msg if persist_save | default(false) else persist_unsaved_msg }}"
     success_msg: "{{ 'saved to startup' if persist_save | default(false) else 'no unsaved changes' }}"
+
+# oxidized-trigger (deploy/compose/oxidized/trigger.Caddyfile) only accepts "fetch switch X now". The change is
+# already verified and saved, so a failed request only delays the views until Oxidized's next hourly fetch.
+- name: Ask Oxidized to fetch the switch now
+  when: persist_save | default(false)
+  block:
+    - name: Ask Oxidized to fetch the switch now
+      delegate_to: localhost
+      vars:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      ansible.builtin.uri:
+        url: "{{ oxidized_trigger | default('http://oxidized:8889') }}/node/next/{{ inventory_hostname }}.json"
+        timeout: 10
+      register: persist_fetch
+      failed_when: false
+    - name: Report when the views wait for the hourly fetch
+      when: persist_fetch.status | default(0) != 200
+      ansible.builtin.debug:
+        msg: >-
+          The switch is changed and saved, but Oxidized did not take the fetch request
+          ({{ persist_fetch.msg | default(persist_fetch.status) }}). NetBox's Running config, Config history and
+          Standard compliance show the change after Oxidized's next hourly fetch.

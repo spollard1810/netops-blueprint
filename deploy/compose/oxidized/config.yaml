@@ -1,7 +1,11 @@
 # Static Oxidized settings; edit here (reviewed in Git). The entrypoint appends the device
 # username/password from Docker secrets at start and writes the result to tmpfs.
 # Targets: `netops oxidized-targets` renders /run/oxidized/home/router.db from the reviewed inventory.
-interval: 86400   # one archive commit per device per day; every fetch writes a receipt
+# Every switch is read once an hour, so a change made by hand shows in NetBox within the hour. A change pushed
+# from NetBox shows within a minute: the push job asks for an immediate fetch (oxidized-trigger). The encrypted
+# archive gets a commit only when the config or the switch's identity changed, and at least once a day (the
+# receipt that proves the switch's identity, netops.oxidized.store).
+interval: 3600
 threads: 4
 timeout: 30
 retries: 2
@@ -25,6 +29,13 @@ source:
     file: /run/oxidized/home/router.db
     delimiter: ","
     map: {name: 0, ip: 1, model: 2, group: 3}
+# Oxidized's web API, on the container's loopback only: nothing outside the Oxidized container reaches it. The
+# oxidized-trigger sidecar (deploy/compose/oxidized/trigger.Caddyfile) forwards one call to it: fetch switch X now.
+extensions:
+  oxidized-web:
+    load: true
+    listen: 127.0.0.1
+    port: 8888
 hooks:
   archive:
     type: exec

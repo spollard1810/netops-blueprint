@@ -41,6 +41,28 @@ services:
       interval: 30s
       start_period: 30s
       retries: 3
+  # "Fetch switch X now" and nothing else (oxidized/trigger.Caddyfile). It shares Oxidized's network namespace,
+  # the only way to reach Oxidized's loopback-only web API, and listens on oxidized:8889 for the push job.
+  oxidized-trigger:
+    extends: {file: services/base.yaml, service: runtime}
+    profiles: [oxidized]
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    network_mode: service:oxidized
+    depends_on: {oxidized: {condition: service_started, restart: true}}
+    mem_limit: 64m
+    cpus: 0.25
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: [/tmp]
+    environment: {XDG_DATA_HOME: /tmp/data, XDG_CONFIG_HOME: /tmp/config}
+    volumes:
+      - ./oxidized/trigger.Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1:8889/health']
+      interval: 30s
+      start_period: 10s
+      retries: 3
 secrets:
   oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}
   oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}

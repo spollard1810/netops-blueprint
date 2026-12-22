@@ -14,18 +14,21 @@ plugin. The only netops code involved is the Oxidized hook that publishes what e
 | How one switch differs from the standard | Device page > **Standard compliance**: the diff, missing lines, extra lines, and a fix-up preview |
 | What the standard renders for a switch | Device page > Render Config |
 
-The compliance list updates when its script runs: Customization > Scripts > **ConfigDiffScript**, with
-*Site* = one site, *Data source* = `Observed state` and *Name template* = `standard/{{ object.name }}.cfg`. Use
-**Schedule at** with an interval (e.g. 60 minutes): one schedule per site, so a new switch is checked without
-editing the schedule; a new site needs its own. The data sources sync on every push to their repository (Gitea
-webhooks from `automation/review-setup.sh`), never on a NetBox timer: a timer keeps the data source "queued" and
-the script then refuses to run.
+The compliance list keeps itself current; there is no schedule to create. Its script (Customization > Scripts >
+**ConfigDiffScript**, data source `Observed state`, name template `standard/{{ object.name }}.cfg`) runs for every
+switch whenever what it compares changes (`deploy/compose/netbox/netops_netbox/compliance.py`):
+- NetBox synced `Observed state` (Oxidized published a switch: hourly, or right after a push) or `Standards`
+  (a merge to `standards/`);
+- a NetBox branch was merged or reverted (the ports and VLANs the standard renders).
+At most one run waits, so a burst of fetches makes one run, not one per switch. The data sources sync on every push
+to their repository (Gitea webhooks from `automation/review-setup.sh`), never on a NetBox timer: a timer keeps the
+data source "queued" and the script then refuses to run. Running the script by hand still works.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-  sw[Switch] -->|daily, read-only| ox[Oxidized]
+  sw[Switch] -->|hourly + after a push, read-only| ox[Oxidized]
   ox -->|full config, encrypted| arch[(config-archive)]
   ox -->|secrets stripped| obs[(observed-state: configs/, standard/, facts/)]
   git[(blueprint: standards/)] -->|data source Standards| tpl[NetBox config template + contexts]
@@ -66,6 +69,7 @@ A device's local context data would override all of them.
 | Change | Edit |
 |---|---|
 | New NTP / syslog / DNS / TACACS server, banner text | `standards/contexts/global.yml` (or a site file) |
+| Who may poll SNMP (`ip access-list standard SNMP-ACL`) | `snmp.allowed` in `standards/contexts/global.yml` (host addresses, in order; a site file replaces the whole list) |
 | A VLAN, a port's description, state or VLANs | NetBox data, not this repository: [docs/intent-push.md](intent-push.md) (blocks in `push`) |
 | Different value at one site | New `standards/contexts/site-<site>.yml` + a line in `standards/netbox.yml` (`sites: [<site>]`) |
 | Change how a block is written on one platform | Its configlet, e.g. `standards/configlets/eos/ntp.j2` |
@@ -84,6 +88,18 @@ After merging:
 
 Keys are never part of the standard (they live in OpenBao and are redacted in the observed state). A platform's
 `ignore` list removes the redacted remainder (e.g. ` key 7 <secret hidden>`) before comparing.
+
+## Where new configlets come from
+
+There is no maintained, licence-clean library of Cisco IOS-XE Jinja templates to import (checked 2026-12):
+public repositories are personal projects last changed years ago, some GPL-2.0, and Cisco's Catalyst Center
+examples (`kebaldwi/NET-AUTOMATE`, Cisco Code License 1.1) are written for Catalyst Center's variables. Use them as
+reading material, not as files to copy. For EOS, Arista AVD (`pyavd`, Apache-2.0, maintained by Arista) generates
+whole EOS configs from its own data model; adopting it would replace this layout, not add to it.
+
+The quickest source is your own switches: once a switch is in the observed state, `configs/<device>.cfg` shows each
+block exactly as the switch prints it. Copy a block, put its varying values in a context, add `owns`, and the
+compliance view confirms it at once (a configlet that prints a line differently shows as a diff).
 
 ## Limits
 
