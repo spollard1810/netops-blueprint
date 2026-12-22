@@ -6,15 +6,20 @@ Gitea (NETOPS_GITEA, GITEA_TOKEN = site administrator):
   3. read access for `netops-observer` (created with its token, state/foundation/admin/gitea-token-observed, by
      automation/review-setup.sh through the Gitea CLI) on that repository and on network/blueprint, nothing else
   4. Actions secret OBSERVED_READ_TOKEN on network/blueprint (the change-review workflow clones with it)
-NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token and synced hourly:
+NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token:
   5. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
   6. data source "Standards" (network/blueprint, main: standards/ configlets and contexts)
+  7. NetBox user `gitea-sync`, allowed only to view and sync data sources, and one token for it
+  8. a push webhook (branch main) on each of the two repositories that makes NetBox sync its data source
+Sync on push, not on a NetBox timer: a recurring sync keeps the data source "queued" between runs, and the
+compliance script (netbox-config-diff) refuses a data source that is not "completed".
 The standard's templates, contexts and plugin settings are applied by automation/standards-objects.sh.
 Nothing here writes a device, and no device credential is involved.
 """
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import urllib.error
@@ -26,6 +31,7 @@ STATE = ROOT / "state"
 OBSERVED = "network/observed-state"
 BLUEPRINT = "network/blueprint"
 READER = "netops-observer"
+SYNC_USER = "gitea-sync"
 SOURCES = {
     "Observed state": (
         OBSERVED,
@@ -139,13 +145,14 @@ def actions_secret(token):
 
 
 def data_sources(token):
+    ids = {}
     for name, (repo, description) in SOURCES.items():
         body = {
             "name": name,
             "type": "git",
             "source_url": f"{os.environ['NETOPS_GITEA']}/{repo}.git",
             "enabled": True,
-            "sync_interval": 60,
+            "sync_interval": None,
             "parameters": {"username": READER, "password": token, "branch": "main"},
             "description": description,
         }
@@ -156,7 +163,72 @@ def data_sources(token):
             else netbox("POST", "/core/data-sources/", body)
         )
         netbox("POST", f"/core/data-sources/{source['id']}/sync/")
+        ids[name] = source["id"]
         print(f"data source {name!r} ready (id {source['id']}), sync queued")
+    return ids
+
+
+def sync_login():
+    """The NetBox login the Gitea webhooks use: view and sync data sources, nothing else. A new token each run."""
+    found = netbox("GET", f"/users/users/?username={SYNC_USER}")["results"]
+    user = (
+        found[0]
+        if found
+        else netbox(
+            "POST", "/users/users/", {"username": SYNC_USER, "password": secrets.token_urlsafe(32)}
+        )
+    )
+    grant = {
+        "name": SYNC_USER,
+        "object_types": ["core.datasource"],
+        "actions": ["view", "sync"],
+        "users": [user["id"]],
+        "enabled": True,
+    }
+    found = netbox("GET", f"/users/permissions/?name={SYNC_USER}")["results"]
+    if found:
+        netbox("PATCH", f"/users/permissions/{found[0]['id']}/", grant)
+    else:
+        netbox("POST", "/users/permissions/", grant)
+    for old in netbox("GET", f"/users/tokens/?user_id={user['id']}")["results"]:
+        netbox("DELETE", f"/users/tokens/{old['id']}/")
+    new = netbox(
+        "POST",
+        "/users/tokens/",
+        {
+            "user": user["id"],
+            "write_enabled": True,
+            "description": "Gitea push webhooks: sync data sources",
+        },
+    )
+    print(f"NetBox user {SYNC_USER} may view and sync data sources; new token issued")
+    return f"Bearer nbt_{new['key']}.{new['token']}"
+
+
+def webhooks(ids, auth):
+    """One push webhook per repository: a merge to main makes NetBox sync that repository's data source."""
+    prefix = os.environ["NETBOX_INTERNAL"].rstrip("/") + "/api/core/data-sources/"
+    for name, (repo, _) in SOURCES.items():
+        for hook in gitea("GET", f"/repos/{repo}/hooks") or []:
+            if hook["config"].get("url", "").startswith(prefix):
+                gitea("DELETE", f"/repos/{repo}/hooks/{hook['id']}")
+        gitea(
+            "POST",
+            f"/repos/{repo}/hooks",
+            {
+                "type": "gitea",
+                "active": True,
+                "events": ["push"],
+                "branch_filter": "main",
+                "authorization_header": auth,
+                "config": {
+                    "url": f"{prefix}{ids[name]}/sync/",
+                    "content_type": "json",
+                    "http_method": "post",
+                },
+            },
+        )
+        print(f"{repo}: a push to main syncs NetBox data source {name!r}")
 
 
 def main():
@@ -165,7 +237,7 @@ def main():
     token = reader_token()
     reader_access()
     actions_secret(token)
-    data_sources(token)
+    webhooks(data_sources(token), sync_login())
     return 0
 
 

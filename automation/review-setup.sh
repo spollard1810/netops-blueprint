@@ -1,7 +1,8 @@
 #!/bin/sh
 # One-time plumbing for change review and NetBox config views; safe to run again (tools/review_setup.py):
 # observed-state repository, Oxidized's deploy key and OBSERVED_REMOTE, the read-only reader account and its token,
-# the Actions secret for the change-review workflow, NetBox's "Observed state" and "Standards" data sources.
+# the Actions secret for the change-review workflow, NetBox's "Observed state" and "Standards" data sources, and the
+# Gitea push webhooks that make NetBox sync them (no NetBox timer: see tools/review_setup.py).
 #   sh automation/review-setup.sh
 # Then `sh automation/foundation.sh up` (Oxidized picks up OBSERVED_REMOTE and the key),
 # `sh automation/gitea-objects.sh plan` (branch protection) and `sh automation/standards-objects.sh plan`.
@@ -34,3 +35,10 @@ docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.ya
   --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo -e HOME=/tmp \
   -e NETOPS_GITEA=http://gitea:3000 -e NETBOX_INTERNAL=http://netbox:8080 --env-from-file "$secrets" \
   --entrypoint python runner -m tools.review_setup
+# NetBox keeps an already scheduled recurring sync even after sync_interval is cleared, and its jobs API is read-only.
+dc exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell -c '
+from core.models import DataSource, Job
+stale = Job.objects.filter(name="Synchronization", status="scheduled", object_id__in=DataSource.objects.filter(
+    sync_interval__isnull=True).values_list("pk", flat=True))
+print(f"removed {stale.count()} timer-based data source sync(s)")
+for job in stale: job.delete()' 2>/dev/null | tail -1
