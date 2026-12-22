@@ -54,7 +54,7 @@ interface Ethernet2
 ntp server 192.0.2.10
 ntp server 192.0.2.11
 !
-logging host 192.0.2.30
+logging host 192.0.2.30 514
 !
 banner login
 Authorized access only. Activity is logged.
