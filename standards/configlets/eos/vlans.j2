@@ -1,0 +1,4 @@
+{% for vlan in vlans | default([]) %}
+vlan {{ vlan.id }}
+   name {{ vlan.name }}
+{% endfor %}

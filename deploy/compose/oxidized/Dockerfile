@@ -22,6 +22,7 @@ COPY intent/templates/switch.j2 /opt/netops/intent/templates/switch.j2
 COPY deploy/compose/oxidized/config.yaml /etc/oxidized/config.yaml
 COPY deploy/compose/oxidized/entrypoint.sh /usr/local/bin/oxidized-entrypoint
 COPY deploy/compose/oxidized/archive-hook.sh /usr/local/bin/archive-hook
-RUN chmod 755 /usr/local/bin/oxidized-entrypoint /usr/local/bin/archive-hook
+COPY deploy/compose/oxidized/sanitize.rb /usr/local/bin/oxidized-sanitize
+RUN chmod 755 /usr/local/bin/oxidized-entrypoint /usr/local/bin/archive-hook /usr/local/bin/oxidized-sanitize
 ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/oxidized-entrypoint"]
 CMD []

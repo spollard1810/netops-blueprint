@@ -64,6 +64,7 @@ def save(device: Device, config: bytes, *, facts=None) -> str:
             "platform": device.platform,
             "address": device.address,
             "model": device.model,
+            "hardware": facts.model,
             "serial": facts.serial,
             "firmware": facts.version,
             "captured": datetime.now(UTC).isoformat(),

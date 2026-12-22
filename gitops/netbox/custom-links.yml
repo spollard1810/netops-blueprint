@@ -5,6 +5,32 @@
 # Links created by `netops diagnostics` (site views) stay in apps/automation/netops/diagnostics.py.
 
 custom_links:
+  # Running configuration and configuration standard (observed-state repository, netbox-config-diff)
+  - data:
+      name: Running config
+      object_types: [dcim.device]
+      group_name: Configuration
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if perms.core.view_datafile %}Running config{% endif %}"
+      link_url: !unsafe "/core/data-files/?q=configs/{{ object.name }}.cfg"
+  - data:
+      name: Standard compliance
+      object_types: [dcim.device]
+      group_name: Configuration
+      button_class: default
+      enabled: true
+      link_text: !unsafe "{% if perms.netbox_config_diff.view_configcompliance %}Standard compliance{% endif %}"
+      link_url: !unsafe "/plugins/config-diff/config-compliances/?device_id={{ object.pk }}"
+  - requires: observed_url
+    data:
+      name: Config history
+      object_types: [dcim.device]
+      group_name: Configuration
+      button_class: default
+      enabled: true
+      link_text: Config history
+      link_url: "{{ observed_url | regex_replace('/+$', '') }}/commits/branch/main/configs/{% raw %}{{ object.name }}{% endraw %}.cfg"
   - data:
       name: Site compliance
       object_types: [dcim.site]

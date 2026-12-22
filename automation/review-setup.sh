@@ -1,11 +1,10 @@
 #!/bin/sh
-# One-time plumbing for change review and NetBox config diff; safe to run again (tools/review_setup.py):
+# One-time plumbing for change review and NetBox config views; safe to run again (tools/review_setup.py):
 # observed-state repository, Oxidized's deploy key and OBSERVED_REMOTE, the read-only reader account and its token,
-# the Actions secret for the change-review workflow, NetBox's "Observed state" data source and the
-# netbox-config-diff platform settings (gitops/config-diff/platforms.yml).
+# the Actions secret for the change-review workflow, NetBox's "Observed state" and "Standards" data sources.
 #   sh automation/review-setup.sh
-# Then `sh automation/foundation.sh up` (Oxidized picks up OBSERVED_REMOTE and the key) and
-# `sh automation/gitea-objects.sh plan` (branch protection).
+# Then `sh automation/foundation.sh up` (Oxidized picks up OBSERVED_REMOTE and the key),
+# `sh automation/gitea-objects.sh plan` (branch protection) and `sh automation/standards-objects.sh plan`.
 # Reads: state/foundation/compose.env, state/foundation/admin/gitea-token-admin, state/foundation/admin/netbox-token.
 set -eu
 cd "$(dirname "$0")/.."

@@ -9,6 +9,7 @@ the managed lines in plain text (netops.observed) for change review and NetBox's
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, Device, Facts
@@ -120,5 +121,16 @@ def store(device: Device, path: Path, library: Path) -> str:
         raise ValueError("running configuration missing, paged or rejected")
     revision = backup.save(device, body.encode(), facts=facts)
     if os.environ.get("OBSERVED_REMOTE"):
-        observed.save(device, body, facts, revision)
+        observed.save(device, body, sanitize(device, body), facts, revision)
     return revision
+
+
+def sanitize(device: Device, config: str) -> str:
+    """The configuration with secrets stripped by Oxidized's own model filters (oxidized-sanitize, in the image)."""
+    return subprocess.run(
+        ["oxidized-sanitize", PLATFORMS[device.platform].oxidized],
+        input=config.encode(),
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout.decode("utf-8")

@@ -34,6 +34,8 @@ services:
     volumes:
       - {type: bind, source: '${NETOPS_INVENTORY:-../../inventory/devices.yml}', target: /run/inventory/devices.yml, read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: ../../catalog, target: /run/catalog, read_only: true, bind: {create_host_path: false}}
+      # Which lines the configuration standard owns per platform (standard/<device>.cfg in the observed state).
+      - {type: bind, source: ../../standards, target: /run/standards, read_only: true, bind: {create_host_path: false}}
     healthcheck:
       test: [CMD-SHELL, 'test -s /run/oxidized/home/pid']
       interval: 30s

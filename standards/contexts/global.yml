@@ -1,0 +1,18 @@
+# Company-wide standard values: NetBox config context "Standard - global" (every device, lowest weight).
+# Narrower contexts (site, model) override single keys; lists are replaced, not merged.
+# Lab values (closed lab on wendigo). Replace with the real standard in the private repository.
+snmp:
+  contact: network-lab
+dns:
+  servers: [192.0.2.20, 192.0.2.21]
+ntp:
+  servers: [192.0.2.10, 192.0.2.11]
+logging:
+  hosts: [192.0.2.30]
+aaa:
+  tacacs: [{name: TAC1, address: 192.0.2.40}]
+banner:
+  login: |-
+    Authorized access only. Activity is logged.
+vlans:
+  - {id: 10, name: lab-users}

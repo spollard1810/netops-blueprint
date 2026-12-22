@@ -3,12 +3,13 @@
 Gitea (NETOPS_GITEA, GITEA_TOKEN = site administrator):
   1. repository network/observed-state (private, initialized on main)
   2. Oxidized's write deploy key for it: state/oxidized/secrets/observed-key, and OBSERVED_REMOTE in compose.env
-  3. reader account `netops-observer` (read on that repository only) and its token,
-     state/foundation/admin/gitea-token-observed
+  3. reader account `netops-observer` (read on that repository and on network/blueprint, nothing else) and its
+     token, state/foundation/admin/gitea-token-observed
   4. Actions secret OBSERVED_READ_TOKEN on network/blueprint (the change-review workflow clones with it)
-NetBox (NETBOX_INTERNAL, NETBOX_TOKEN):
-  5. data source "Observed state" (git, the repository above, read with that token, synced hourly)
-  6. netbox-config-diff platform settings from gitops/config-diff/platforms.yml (one per NetBox platform slug)
+NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token and synced hourly:
+  5. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
+  6. data source "Standards" (network/blueprint, main: standards/ configlets and contexts)
+The standard's templates, contexts and plugin settings are applied by automation/standards-objects.sh.
 Nothing here writes a device, and no device credential is involved.
 """
 
@@ -22,15 +23,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "state"
 OBSERVED = "network/observed-state"
 BLUEPRINT = "network/blueprint"
 READER = "netops-observer"
-SOURCE = "Observed state"
-SETTINGS = ROOT / "gitops" / "config-diff" / "platforms.yml"
+SOURCES = {
+    "Observed state": (
+        OBSERVED,
+        "Running configs (secrets stripped), standard scope and facts per switch",
+    ),
+    "Standards": (BLUEPRINT, "Configuration standard: standards/ configlets and contexts (main)"),
+}
 
 
 def call(base, auth, method, path, body=None):
@@ -95,8 +99,11 @@ def repository():
 
 def deploy_key():
     key = STATE / "oxidized" / "secrets" / "observed-key"
-    if not key.exists():
+    # An empty file is the "not published" placeholder Compose needs before this runs.
+    if not key.exists() or not key.stat().st_size:
         key.parent.mkdir(parents=True, exist_ok=True)
+        key.unlink(missing_ok=True)
+        key.with_suffix(".pub").unlink(missing_ok=True)
         subprocess.run(
             ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "oxidized-observed", "-f", str(key)],
             check=True,
@@ -138,15 +145,20 @@ def reader_token():
         )
     else:
         gitea("PATCH", f"/admin/users/{READER}", {"password": password, "must_change_password": False})
-    gitea("PUT", f"/repos/{OBSERVED}/collaborators/{READER}", {"permission": "read"})
     basic = "Basic " + base64.b64encode(f"{READER}:{password}".encode()).decode()
     name = "observed-read-" + secrets.token_hex(4)
     token = gitea(
         "POST", f"/users/{READER}/tokens", {"name": name, "scopes": ["read:repository"]}, basic
     )
     private_file(file, token["sha1"] + "\n")
-    print(f"created {READER} (read on {OBSERVED}) and saved its token to {file.relative_to(ROOT)}")
+    print(f"created {READER} and saved its token to {file.relative_to(ROOT)}")
     return token["sha1"]
+
+
+def reader_access():
+    for repo in (OBSERVED, BLUEPRINT):
+        gitea("PUT", f"/repos/{repo}/collaborators/{READER}", {"permission": "read"})
+    print(f"{READER} may read {OBSERVED} and {BLUEPRINT}")
 
 
 def actions_secret(token):
@@ -154,54 +166,34 @@ def actions_secret(token):
     print(f"set Actions secret OBSERVED_READ_TOKEN on {BLUEPRINT}")
 
 
-def data_source(token):
-    body = {
-        "name": SOURCE,
-        "type": "git",
-        "source_url": f"{os.environ['NETOPS_GITEA']}/{OBSERVED}.git",
-        "enabled": True,
-        "sync_interval": 60,
-        "parameters": {"username": READER, "password": token, "branch": "main"},
-        "description": "Managed lines per switch (netops.observed). Actual side of netbox-config-diff.",
-    }
-    found = netbox("GET", "/core/data-sources/?name=" + urllib.request.quote(SOURCE))["results"]
-    source = (
-        netbox("PATCH", f"/core/data-sources/{found[0]['id']}/", body)
-        if found
-        else netbox("POST", "/core/data-sources/", body)
-    )
-    netbox("POST", f"/core/data-sources/{source['id']}/sync/")
-    print(f"data source {SOURCE!r} ready (id {source['id']}), sync queued")
-
-
-def platform_settings():
-    wanted = yaml.safe_load(SETTINGS.read_text(encoding="utf-8"))
-    existing = {
-        row["platform"]["id"]: row
-        for row in netbox("GET", "/plugins/config-diff/platform-settings/?limit=1000")["results"]
-    }
-    for slug, setting in wanted.items():
-        platform = netbox("GET", f"/dcim/platforms/?slug={slug}")["results"]
-        if not platform:
-            print(f"platform {slug} not in NetBox yet; skipped")
-            continue
-        body = {"platform": platform[0]["id"], **setting}
-        row = existing.get(platform[0]["id"])
-        if row is None:
-            netbox("POST", "/plugins/config-diff/platform-settings/", body)
-            print(f"platform setting for {slug} created")
-        elif any(row.get(k) != v for k, v in setting.items()):
-            netbox("PATCH", f"/plugins/config-diff/platform-settings/{row['id']}/", body)
-            print(f"platform setting for {slug} updated")
+def data_sources(token):
+    for name, (repo, description) in SOURCES.items():
+        body = {
+            "name": name,
+            "type": "git",
+            "source_url": f"{os.environ['NETOPS_GITEA']}/{repo}.git",
+            "enabled": True,
+            "sync_interval": 60,
+            "parameters": {"username": READER, "password": token, "branch": "main"},
+            "description": description,
+        }
+        found = netbox("GET", "/core/data-sources/?name=" + urllib.request.quote(name))["results"]
+        source = (
+            netbox("PATCH", f"/core/data-sources/{found[0]['id']}/", body)
+            if found
+            else netbox("POST", "/core/data-sources/", body)
+        )
+        netbox("POST", f"/core/data-sources/{source['id']}/sync/")
+        print(f"data source {name!r} ready (id {source['id']}), sync queued")
 
 
 def main():
     repository()
     deploy_key()
     token = reader_token()
+    reader_access()
     actions_secret(token)
-    data_source(token)
-    platform_settings()
+    data_sources(token)
     return 0
 
 

@@ -1,0 +1,20 @@
+# Arista EOS: NetBox config context "Standard - platform eos" (assigned to NetBox platform eos).
+# order          the blocks of the standard, in the order they are compared
+# blocks.<name>  configlet: the Jinja file that renders the block (a model context may point one block elsewhere)
+#                owns: regex for the first line of every running-config block this block is responsible for
+# ignore         removed from each owned line before comparing (redacted secrets that the standard cannot know)
+# Add a block: write its configlet, add it here (order + blocks), PR. Oxidized reads `owns` from this file
+# on the platform host; NetBox reads the whole file as context data.
+standard:
+  order: [hostname, snmp, dns, aaa, vlans, ntp, logging, banner]
+  blocks:
+    hostname: {configlet: standards/configlets/eos/hostname.j2, owns: '^hostname '}
+    snmp: {configlet: standards/configlets/eos/snmp.j2, owns: '^snmp-server (?:contact|location) '}
+    dns: {configlet: standards/configlets/eos/dns.j2, owns: '^ip name-server '}
+    aaa: {configlet: standards/configlets/eos/aaa.j2, owns: '^(?:tacacs|radius)-server host '}
+    vlans: {configlet: standards/configlets/eos/vlans.j2, owns: '^vlan \d'}
+    ntp: {configlet: standards/configlets/eos/ntp.j2, owns: '^ntp server '}
+    logging: {configlet: standards/configlets/eos/logging.j2, owns: '^logging host '}
+    banner: {configlet: standards/configlets/eos/banner.j2, owns: '^banner (?:login|motd)$'}
+  ignore:
+    - ' key \d+ <secret hidden>$'

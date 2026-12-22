@@ -25,9 +25,11 @@ def register(job):
     job("backup", target=True)
     job("oxidized-targets")
     job("archive-store", target=True).add_argument("file", type=Path)
-    job("sync", target=True, write=True).add_argument(
-        "--sink", choices=["netbox", "diode"], default="netbox"
-    )
+    cmd = job("sync", target=True, write=True)
+    cmd.add_argument("--sink", choices=["netbox", "diode"], default="netbox")
+    # netdisco: SNMP facts. archive: the identity Oxidized proved at its last fetch (switches whose SNMP does not
+    # report a software version, such as vEOS).
+    cmd.add_argument("--facts", choices=["netdisco", "archive"], default="netdisco")
 
 
 def run(args, devices, device):
@@ -44,7 +46,12 @@ def run(args, devices, device):
         case "archive-store":
             emit({"snapshot": oxidized.store(device, args.file, args.library)})
         case "collect" | "backup" | "sync":
-            facts, config = collectors.collect(device, backup=args.cmd == "backup")
+            if args.cmd == "sync" and args.facts == "archive":
+                if not collectors.switch(device):
+                    raise ValueError("archive facts exist for switches only")
+                facts, config = config_diff.latest_facts(device), None
+            else:
+                facts, config = collectors.collect(device, backup=args.cmd == "backup")
             if args.cmd == "collect":
                 emit(asdict(facts))
                 return 0

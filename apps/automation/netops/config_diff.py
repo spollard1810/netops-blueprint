@@ -4,6 +4,7 @@ import difflib
 import json
 import os
 import re
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
@@ -12,6 +13,8 @@ from xml.etree import ElementTree
 
 import pyrage
 from defusedxml import ElementTree as safe_xml
+
+from netops_inventory.model import Facts
 
 from .backup import archive_git, archive_remote, recipients
 
@@ -60,6 +63,22 @@ def _snapshots(device, *revisions, evidence=False):
             return receipt, raw
 
         return {rev: snapshot(rev) for rev in dict.fromkeys(revisions)}
+
+
+def latest_facts(device, max_age=timedelta(hours=48)):
+    """Model, serial and firmware from the newest archive receipt of `device` (written by the Oxidized hook after
+    it proved the switch's identity). Refuses a receipt older than `max_age` or from before receipts named the
+    hardware model."""
+    with TemporaryDirectory() as directory:
+        git = partial(archive_git, directory)
+        git("init", "--bare")
+        git("fetch", "--no-tags", "--depth=1", "--", archive_remote(), "main")
+        head = git("rev-parse", "FETCH_HEAD").decode().strip()
+    receipt, _ = _snapshots(device, head, evidence=True)[head]
+    captured = datetime.fromisoformat(receipt["captured"])
+    if "hardware" not in receipt or datetime.now(UTC) - captured > max_age:
+        raise ValueError(f"{device.name}: no current archive receipt; wait for Oxidized's next fetch")
+    return Facts(receipt["hardware"], receipt["serial"], receipt["firmware"])
 
 
 def compliance(device, policy, observed):

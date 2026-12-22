@@ -1,0 +1,11 @@
+{#- The configuration standard: one NetBox config template ("Configuration standard") for every platform.
+    The device's platform context (standards/platforms/<platform>.yml) lists the blocks in order and the configlet
+    that renders each one; the values come from the config contexts in standards/contexts/ (and standards/models/).
+    netbox-config-diff compares the result with standard/<device>.cfg from the "Observed state" data source. -#}
+{%- set out -%}
+{%- for name in standard.order %}
+{% include standard.blocks[name].configlet %}
+{%- endfor %}
+{%- endset -%}
+{%- for line in out.splitlines() if line.strip() %}{{ line }}
+{% endfor %}

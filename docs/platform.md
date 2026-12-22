@@ -50,12 +50,12 @@ flowchart LR
 
 | Service | Compose file | Owns (single writer) | Never does | Edit here |
 |---|---|---|---|---|
-| **Gitea** | `services/gitea.yaml` | Reviewed intent: inventory, policies, tickets, jobs, service definitions; the encrypted config archive repo; the observed-state repo; who may merge (branch protection) | Stores full plaintext configs or secrets | Repo content via PR; protection `gitops/gitea/branches.yml` |
+| **Gitea** | `services/gitea.yaml` | Reviewed intent: inventory, policies, tickets, jobs, the standard, service definitions; the encrypted config archive repo; the observed-state repo (configs with secrets stripped: private, read access only for the network team, NetBox and CI); who may merge (branch protection) | Stores secrets or unsanitized configs in plain text | Repo content via PR; protection `gitops/gitea/branches.yml` |
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance and change review | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
-| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, compliance fields (`ni_*`), camera fields (`cam_*`); config diff view (rendered intent vs. observed state, plugin netbox-config-diff, read-only) | Infers devices or cables from observations; logs in to or pushes to devices | Objects: `gitops/netbox/*.yml`; plugin `netbox/plugins.py`, `gitops/config-diff/platforms.yml` |
+| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, compliance fields (`ni_*`), camera fields (`cam_*`); running configs, the configuration standard and who is out of it (plugin netbox-config-diff, read-only) | Infers devices or cables from observations; logs in to or pushes to devices | Objects: `gitops/netbox/*.yml`; standard `standards/` ([docs/standards.md](standards.md)); plugin `netbox/plugins.py` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; feeds NetBox automatically | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
 | **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only, daily | Keeps plaintext; picks its own targets | `oxidized/config.yaml`; targets = `inventory/devices.yml` |
-| **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state (`configs/<device>.cfg`: managed lines only, `facts/<device>.yml`) | Commits when identity can't be proven; publishes any line it does not manage | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py` |
+| **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, managed lines, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
 | **OpenBao** | `services/openbao.yaml` | Every job credential (device logins, API tokens, archive keys) | Starts unsealed after a restart | Paths and policies: `automation/secrets.yml` |
@@ -101,12 +101,13 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
   - `job.yml`, `run.yml`, `write/` — playbooks; `_survey.yml`, `_secrets.yml` shared tasks
   - `collections.yml` — pinned Ansible collections (baked into the runner)
   - `foundation.sh` — start/stop/status of every service; `openbao.sh` — secrets store; `semaphore-objects.sh` — jobs
-  - `gitea-objects.sh` — branch protection; `review-setup.sh` — one-time plumbing for change review and config diff
+  - `gitea-objects.sh` — branch protection; `review-setup.sh` — one-time plumbing for change review and config views
+  - `standards-objects.sh` — the standard's NetBox objects (template, contexts, plugin settings)
+- `standards/` — the configuration standard: configlets per platform and block, values per scope ([docs/standards.md](standards.md))
 - `gitops/`
   - `netbox/` — custom fields, links, tags → `automation/netbox-objects.yml`
   - `semaphore/` — projects, templates, schedules (OpenTofu) → `automation/semaphore-objects.sh`
   - `gitea/branches.yml` — who may merge into main → `automation/gitea-objects.sh`
-  - `config-diff/platforms.yml` — NetBox config diff settings per platform → `automation/review-setup.sh`
 - `.gitea/workflows/` — CI: `validate.yml` (offline acceptance), `change-review.yml` (PR review against the switch)
 - `deploy/`
   - `compose/compose.yaml` — list of service files; `compose/services/<service>.yaml` — one file per service
@@ -127,7 +128,9 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 | Change a service version or limit | Edit its file in `deploy/compose/services/`, keep the `@sha256` pin, PR, then `sh automation/foundation.sh up`. |
 | Add or remove a service | Add/remove its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`. |
 | Change a port description | PR adding `changes/CHG-N.yml` (copy one; set `before` to what the review comment shows) → checks green → merge → with your privileged account: `description plan` (NetOps), then `description` (NetOps write) with the SHA256. |
-| See drift between intent and a switch | NetBox: Customization > Scripts > ConfigDiffScript (data source "Observed state", name template `configs/{{ object.name }}.cfg`), then Config Diff Plugin > Config Compliances. Raw state: `network/observed-state` in Gitea. |
+| See a switch's config, its history, or how it differs from the standard | Device page buttons **Running config**, **Config history**, **Standard compliance**; the list of out-of-standard switches is Config Diff > Config Compliances. [docs/standards.md](standards.md) |
+| Change the standard (a server, a banner, a configlet) | PR under `standards/`, merge; NetBox re-syncs hourly. New contexts or platforms: `sh automation/standards-objects.sh plan` and `apply <sha256>`. |
+| Put a switch into NetBox | `sync plan` / `sync` (facts from Netdisco), or `sync_archive plan` / `sync_archive` (facts Oxidized proved; for switches whose SNMP reports no version, e.g. vEOS). |
 | Require a second person on every PR | `required_approvals: 1` in `gitops/gitea/branches.yml`, PR, `sh automation/gitea-objects.sh plan` and `apply <sha256>`. |
 | Give someone access, or let them run changes | Their account must exist in Semaphore (first Okta sign-in, or the admin creates it). PR to `automation/access.yml` (operator account; `privileged` = their separate privileged account), then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. Never add members in the UI: `plan` refuses while one is unlisted. |
 | Turn on Okta for an application | `docs/identity.md#okta` (prepared, off by default). |
@@ -148,8 +151,9 @@ sh automation/openbao.sh unseal         # after every restart (3 shares)
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
 sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (approle write for NetOps write)
 sh automation/semaphore-objects.sh plan && sh automation/semaphore-objects.sh apply <sha256>
-sh automation/review-setup.sh           # once (safe to repeat): observed-state repo, keys, CI secret, NetBox data source
+sh automation/review-setup.sh           # once (safe to repeat): observed-state repo, keys, CI secret, NetBox data sources
 sh automation/gitea-objects.sh plan && sh automation/gitea-objects.sh apply <sha256>   # branch protection
+sh automation/standards-objects.sh plan && sh automation/standards-objects.sh apply <sha256>   # the standard in NetBox
 ```
 
 Change review needs the `ci` and `oxidized` profiles in `COMPOSE_PROFILES`. `review-setup.sh` adds `OBSERVED_REMOTE`
@@ -168,4 +172,5 @@ ssh -N -L 8443:127.0.0.1:8443 -L 3001:127.0.0.1:3001 wendigo
 Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
 `state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
 Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `NETOPS_INVENTORY` points at the reviewed
-inventory and `state/oxidized/secrets/` holds the read-only device login and known hosts.
+inventory and `state/oxidized/secrets/` holds the read-only device login, known hosts and an `observed-key` file
+(empty until `review-setup.sh` writes the observed-state deploy key).

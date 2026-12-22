@@ -1,15 +1,21 @@
-"""Plain-text current state of the lines NetOps manages on one switch: the observed-state repository.
+"""Plain-text current state of each switch: the observed-state repository (restricted read access).
 
-`oxidized.store` calls `save` after every encrypted archive commit when OBSERVED_REMOTE is set. Only managed lines
-leave the archive: hostname, NTP, DNS and syslog servers, LLDP, VLAN IDs, and the description and access VLAN of
-every endpoint interface (transit, trunk and aggregate ports excluded). They are rendered with
-intent/templates/switch.j2, the template NetBox renders the intended state with, so both compare line by line
-(netbox-config-diff in NetBox, `python -m tools.review` in pull requests). Passwords, keys, communities, ACLs and
-every other line stay encrypted in the archive. A line this parser does not recognize is left out, never guessed.
+`oxidized.store` calls `save` after every encrypted archive commit when OBSERVED_REMOTE is set. The encrypted
+archive keeps the exact configuration (restores); this repository gets copies people and NetBox can read:
 
-Repository layout (one writer: the Oxidized hook, with its own deploy key):
-  configs/<device>.cfg   managed lines
-  facts/<device>.yml     the switch that produced them, the day it was read and the archive commit it came from
+  configs/<device>.cfg    the whole running configuration with secrets stripped: Oxidized's own per-model secret
+                          filters (deploy/compose/oxidized/sanitize.rb), then `leftover_secrets` refuses the publish
+                          if anything still looks like a password hash, key or community. NetBox shows it (data
+                          source "Observed state"); Gitea shows its history and the diff between any two versions.
+  standard/<device>.cfg   only the lines the configuration standard owns (standards/platforms/<platform>.yml), in
+                          the standard's block order: netbox-config-diff compares it with the rendered standard.
+  managed/<device>.cfg    the lines change files manage (hostname, NTP, DNS, syslog, LLDP, VLAN IDs, endpoint port
+                          description and access VLAN), rendered with intent/templates/switch.j2: change review in
+                          pull requests (`python -m tools.review`). A line this parser does not recognize is left out.
+  facts/<device>.yml      the switch that produced them (model, serial, firmware), the day it was read and the
+                          archive commit it came from
+
+One writer: the Oxidized hook, with its own deploy key.
 """
 
 import os
@@ -39,6 +45,69 @@ SERVERS = {
     "logging": r"logging (?:(?:server|host) )?([0-9.]+)",
 }
 ATTEMPTS = 3
+# Safety net after sanitizing: a value that still looks like a secret stops the publish for that device.
+LEFTOVER = re.compile(
+    r"\$(?:1|2[aby]?|5|6|8|9|y|sha512)\$[^\s<]+"  # crypt hashes
+    r"|\b(?:key|password|secret|key-string|server-key|pre-shared-key)\s+[07]\s+(?!<)\S+"  # clear text, type 7
+    r"|^\s*snmp-server community\s+(?!<)\S+"
+    r"|\b(?:key|password|secret|ciphertext|auth-pass|priv-pass)\s+(?!<)[A-Za-z0-9+/=]{24,}",  # long blobs
+    re.I | re.M,
+)
+
+
+def leftover_secrets(text):
+    """Line numbers (1-based) that still hold something that looks like a secret."""
+    return sorted({text.count("\n", 0, m.start()) + 1 for m in LEFTOVER.finditer(text)})
+
+
+def blocks(text):
+    """Top-level blocks of an IOS-style configuration: [first line, indented children...]. Comment lines (`!`)
+    and `end` are dropped; a banner keeps its body up to its terminator (EOF, or the delimiter character)."""
+    lines, out, index = text.splitlines(), [], 0
+    while index < len(lines):
+        line = lines[index].rstrip()
+        index += 1
+        if not line.strip() or line.startswith("!") or line == "end":
+            continue
+        if line[0].isspace() and out:
+            out[-1].append(line)
+            continue
+        block = [line]
+        end = _banner_end(line) if line.startswith("banner ") else None
+        while end is not None and index < len(lines):
+            body = lines[index].rstrip()
+            index += 1
+            block.append(body)
+            if (body.strip() == "EOF") if end == "EOF" else (end in body):
+                break
+        out.append(block)
+    return out
+
+
+def _banner_end(line):
+    """What ends a banner that starts on `line`: EOF (EOS), its delimiter (IOS, e.g. ^C), or None if it is
+    complete on this line."""
+    parts = line.split(maxsplit=2)
+    if len(parts) == 2:
+        return "EOF"
+    rest = parts[2]
+    delimiter = "^C" if rest.startswith("^C") else rest[0]
+    return None if delimiter in rest[len(delimiter) :] else delimiter
+
+
+def standard_scope(text, standard):
+    """The lines the standard owns, grouped in the standard's block order (`order`, `blocks.<name>.owns`), with
+    the `ignore` patterns removed from each line."""
+    owned = {name: [] for name in standard["order"]}
+    for block in blocks(text):
+        for name in standard["order"]:
+            if re.match(standard["blocks"][name]["owns"], block[0]):
+                owned[name].extend(block)
+                break
+    lines = [line for name in standard["order"] for line in owned[name]]
+    for pattern in standard.get("ignore", []):
+        lines = [re.sub(pattern, "", line).rstrip() for line in lines]
+    return "".join(line + "\n" for line in lines if line.strip())
 
 
 def _addresses(rows, pattern):
@@ -105,22 +174,33 @@ def render(device, values, root):
     return intent.template(source).render(device=obj, netops_intent=values).strip() + "\n"
 
 
-def files(device, config, facts, archive, root):
-    """{repository path: content} for one device."""
+def files(device, config, sanitized, facts, archive, root, standards):
+    """{repository path: content} for one device. `sanitized` is the whole configuration with secrets stripped."""
     text = config.decode("utf-8") if isinstance(config, bytes) else config
+    leftovers = leftover_secrets(sanitized)
+    if leftovers:
+        raise ValueError(
+            f"{device.name}: lines {leftovers} still look like secrets after sanitizing; nothing published"
+        )
     about = {
         "device": device.name,
         "platform": device.platform,
-        "model": device.model,
+        "model": facts.model,
         "serial": facts.serial,
         "firmware": facts.version,
         "checked": datetime.now(UTC).date().isoformat(),
         "archive": archive,
     }
-    return {
-        f"configs/{device.name}.cfg": render(device, managed(device, text), root),
+    content = {
+        f"configs/{device.name}.cfg": sanitized.rstrip("\n") + "\n",
+        f"managed/{device.name}.cfg": render(device, managed(device, text), root),
         f"facts/{device.name}.yml": yaml.safe_dump(about, sort_keys=False),
     }
+    standard = Path(standards) / "platforms" / f"{device.platform}.yml"
+    if standard.is_file():
+        scope = yaml.safe_load(standard.read_text(encoding="utf-8"))["standard"]
+        content[f"standard/{device.name}.cfg"] = standard_scope(sanitized, scope)
+    return content
 
 
 def _commit(remote, device, content):
@@ -154,10 +234,11 @@ def _commit(remote, device, content):
         return git("rev-parse", "HEAD")
 
 
-def save(device, config, facts, archive, root=None):
-    """Commit the managed lines of one fetched configuration; returns the observed-state commit."""
+def save(device, config, sanitized, facts, archive, root=None, standards=None):
+    """Commit one fetched configuration's readable copies; returns the observed-state commit."""
     root = Path(root or os.environ.get("NETOPS_INTENT_DIR", "intent"))
-    content = files(device, config, facts, archive, root)
+    standards = Path(standards or os.environ.get("NETOPS_STANDARDS_DIR", "standards"))
+    content = files(device, config, sanitized, facts, archive, root, standards)
     remote = backup.archive_remote("OBSERVED_REMOTE")
     # Oxidized fetches several switches at once; a push that lost the race to another device retries on top of it.
     for _ in range(ATTEMPTS - 1):

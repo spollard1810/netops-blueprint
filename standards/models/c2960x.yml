@@ -1,0 +1,6 @@
+# Catalyst 2960-X: NetBox config context "Standard - model C2960X" (assigned to the device type). Points one block
+# of the ios standard at a model-specific configlet; everything else is inherited. A model may change configlets,
+# never `owns` (that stays in standards/platforms/ios.yml, which Oxidized reads).
+standard:
+  blocks:
+    snmp: {configlet: standards/configlets/ios/c2960x_snmp.j2}

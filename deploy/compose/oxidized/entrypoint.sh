@@ -22,7 +22,8 @@ observed=()
 if [ -n "${OBSERVED_REMOTE:-}" ]; then
   [ -s "$secrets/oxidized_observed_key" ] || { echo "OBSERVED_REMOTE is set but secret oxidized_observed_key is empty" >&2; exit 1; }
   install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_observed_key" "$run/observed_key"
-  observed=(OBSERVED_REMOTE "$OBSERVED_REMOTE" OBSERVED_KEY_FILE "$run/observed_key" NETOPS_INTENT_DIR /opt/netops/intent)
+  observed=(OBSERVED_REMOTE "$OBSERVED_REMOTE" OBSERVED_KEY_FILE "$run/observed_key" NETOPS_INTENT_DIR /opt/netops/intent
+    NETOPS_STANDARDS_DIR /run/standards)
 fi
 install -o oxidized -g oxidized -m 0600 "$secrets/oxidized_known_hosts" "$home/.ssh/known_hosts"
 # JSON strings are valid YAML scalars, so secrets need no manual quoting.
