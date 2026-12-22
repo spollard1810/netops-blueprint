@@ -40,6 +40,9 @@ username admin privilege 15 role network-admin secret sha512 <secret hidden>
 vlan 10
    name lab-users
 !
+vlan 20
+   name lab-servers
+!
 interface Ethernet1
    description lab-sw2 Ethernet1
    switchport mode trunk

@@ -6,5 +6,5 @@ FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils e2fsprogs \
  && rm -rf /var/lib/apt/lists/*
-COPY entrypoint.sh /usr/local/bin/veos
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/veos
 ENTRYPOINT ["/usr/local/bin/veos"]

@@ -2,3 +2,6 @@
 snmp:
   contact: network-lab
   location: lab rack 1
+vlans:
+  - {id: 10, name: lab-users}
+  - {id: 20, name: lab-servers}

@@ -16,4 +16,5 @@ contexts:
   - {name: Standard - platform eos, file: standards/platforms/eos.yml, weight: 2000, platforms: [eos]}
   - {name: Standard - platform ios, file: standards/platforms/ios.yml, weight: 2000, platforms: [ios]}
   - {name: Standard - site lab, file: standards/contexts/site-lab.yml, weight: 3000, sites: [lab]}
+  - {name: Standard - site lab-branch, file: standards/contexts/site-lab-branch.yml, weight: 3000, sites: [lab-branch]}
   - {name: Standard - model C2960X, file: standards/models/c2960x.yml, weight: 4000, device_types: [ws-c2960x-48fpd-l]}

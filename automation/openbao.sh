@@ -10,6 +10,7 @@
 #   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
 #                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
 #   approle collector         save a NEW login for `netopsctl sync` to state/identity/sync/login.json
+#   known-hosts FILE          replace known_hosts in devices/read and devices/write (after adding or rebuilding switches)
 #   okta                      enable Okta (OIDC) sign-in for people from OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and
 #                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
 #   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
@@ -97,5 +98,13 @@ JSON
     group=$(authed write -field=id "identity/group/name/okta-$2" type=external policies="$3")
     authed write identity/group-alias name="$2" mount_accessor="$accessor" canonical_id="$group" >/dev/null
     echo "Okta group $2 -> OpenBao policy $3" ;;
-  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
+  known-hosts)
+    [ "$#" = 2 ] && [ -s "$2" ] || { echo 'known-hosts FILE' >&2; exit 2; }
+    ask_token
+    mount=$(py mount)
+    for path in devices/read devices/write; do
+      dc exec -T -e BAO_TOKEN openbao bao kv patch -mount="$mount" "$path" known_hosts=- < "$2" >/dev/null
+    done
+    echo "known_hosts in $mount/devices/read and $mount/devices/write replaced from $2" ;;
+  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
 esac

@@ -146,6 +146,7 @@ sh automation/foundation.sh init        # fresh host: random secrets in state/fo
 sh automation/foundation.sh up          # later starts and upgrades (adds new secrets, never changes old ones)
 sh automation/foundation.sh park        # stop everything except Gitea (+ its PostgreSQL); `up` brings the rest back
 sh automation/foundation.sh stop        # stop everything; volumes and state/ stay
+sh automation/foundation.sh logins      # every web UI address and first login (+ lab logins); private terminal only
 sh automation/openbao.sh init           # once: hand the 5 unseal shares to 5 people
 sh automation/openbao.sh unseal         # after every restart (3 shares)
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
