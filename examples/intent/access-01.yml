@@ -1,4 +1,0 @@
-interfaces:
-  GigabitEthernet1/0/1: {profile: camera, description: West entrance camera}
-  GigabitEthernet1/0/2: {profile: wireless-ap, description: Building A AP}
-  GigabitEthernet1/0/24: {profile: mesh-transit}

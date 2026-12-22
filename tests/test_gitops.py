@@ -4,11 +4,10 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 import yaml
 
-from netops import camera_sync, intent_netbox
+from netops import camera_sync
 from tools import access, credentials
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,22 +116,6 @@ class NetBoxData(unittest.TestCase):
         self.assertLessEqual(
             set(re.findall(r"\borion_[a-z]+\b", (ROOT / "automation/reconcile.py").read_text())), fields
         )
-        compliance = {name for name in fields if name.startswith("ni_")}
-        row = {"id": 1, "name": "sw1", "custom_fields": dict.fromkeys(compliance)}
-        report = {
-            "revision": "r", "device": "sw1", "status": "drift", "captured": "2026-01-01T00:00:00+00:00",
-            "observed": "abc", "valid_until": "2026-02-01T00:00:00+00:00", "resources": {},
-        }  # fmt: skip
-        sent = {}
-
-        def api(method, path, json=None):
-            sent.update(json["custom_fields"])
-            return {"custom_fields": dict(json["custom_fields"])}
-
-        client = type("Api", (), {"api": staticmethod(api)})
-        with patch.object(intent_netbox, "identity", return_value=row):
-            self.assertEqual(intent_netbox.publish(client, {"revision": "r"}, report), 1)
-        self.assertEqual(set(sent), compliance)
 
     def test_conditional_links_name_a_playbook_variable_and_jinja_stays_unsafe(self):
         play = read(ROOT / "automation/netbox-objects.yml")[0]["vars"]

@@ -2,7 +2,7 @@
 
 The signed release bundle installs the same Compose platform as [ubuntu.md](ubuntu.md) on a root-owned
 `/srv/netops`, with systemd units and `netopsctl`. Start with the [environment file and secrets](environment.md).
-[Configuration compliance](intent.md) is optional and observation-first. Nothing here grants approval to change a
+The [configuration standard](standards.md) is read-only in NetBox. Nothing here grants approval to change a
 device. This is a **single-host evaluation release**, not HA or a certified production image. Do not run a second
 writer against an existing site.
 

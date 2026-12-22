@@ -65,7 +65,7 @@ from netops_inventory.model import load
 from tools.synchronize import configuration
 configuration()
 widgets=diagnostics.widgets(diagnostics.profile(load(Path('inventory/diagnostics.yml'))))
-widgets[0]['config']['content']+=' · [Inventory feeds](/core/data-sources/) · [Compliance](/dcim/devices/?cf_ni_state__empty=false&include_columns=name,site,cf_ni_state,cf_ni_observed,cf_ni_valid_until,cf_ni_findings)'
+widgets[0]['config']['content']+=' · [Inventory feeds](/core/data-sources/) · [Standard compliance](/plugins/config-diff/config-compliances/)'
 file=Path('state/extra.py')
 file.write_text('DEFAULT_DASHBOARD = '+repr(widgets)+'\n')
 file.chmod(0o640)

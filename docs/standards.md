@@ -24,7 +24,7 @@ an interval (e.g. 1440 minutes) so it runs daily after Oxidized.
 flowchart LR
   sw[Switch] -->|daily, read-only| ox[Oxidized]
   ox -->|full config, encrypted| arch[(config-archive)]
-  ox -->|secrets stripped| obs[(observed-state: configs/, standard/, managed/, facts/)]
+  ox -->|secrets stripped| obs[(observed-state: configs/, standard/, facts/)]
   git[(blueprint: standards/)] -->|data source Standards| tpl[NetBox config template + contexts]
   obs -->|data source Observed state| cd[netbox-config-diff]
   tpl -->|rendered standard| cd
@@ -34,10 +34,10 @@ flowchart LR
 - **`configs/<device>.cfg`**: the whole running config. Secrets are removed by Oxidized's own per-model filters
   (`deploy/compose/oxidized/sanitize.rb`), then a second check refuses to publish a device if anything still looks
   like a password hash, type-7 key, clear-text password or SNMP community. The exact config with secrets stays only
-  in the encrypted archive.
+  in the encrypted archive. Pull-request change review reads the current value from it.
 - **`standard/<device>.cfg`**: only the lines the standard owns, in the standard's block order. This is what the
   plugin compares, so lines nobody standardized (ACLs, routing, interfaces) never show as noise.
-- **`managed/<device>.cfg`**, **`facts/<device>.yml`**: used by pull-request change review and the device sync.
+- **`facts/<device>.yml`**: model, serial and firmware; used by pull-request change review and the device sync.
 
 ## The standard: configlets in a hierarchy
 

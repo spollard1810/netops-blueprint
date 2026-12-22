@@ -78,8 +78,6 @@ def accept():
             {"recorder": devices[0].name, "fields": ["address"]}
         ]
         print("Read-only NetBox target match and drift checks passed")
-        from netops import intent, intent_netbox
-
         nb = netbox.NetBox()
         # Stand-in for `automation/netbox-objects.yml` (Ansible is not part of this harness).
         data = yaml.safe_load((root / "gitops/netbox/custom-fields.yml").read_text(encoding="utf-8"))
@@ -93,36 +91,7 @@ def accept():
                 | ({"choice_set": {"name": field["choice_set"]}} if "choice_set" in field else {}),
             )
         assert not camera_sync.missing_fields(nb)
-        fields = intent_netbox.filters(nb)
-        intent_netbox.apply(nb, fields, change.digest(fields))
-        assert not intent_netbox.filters(nb)["actions"]
-        target = devices[0]
-        spec = intent.resolve(target, root / "examples/intent/policy.yml", root / "intent")
-        path = f"dcim/devices/{pins[target.name]['netbox_id']}"
-        nb.api(
-            "PATCH",
-            path,
-            json={"local_context_data": {"other_owner": {"enabled": True}}, "comments": "Retain owner"},
-        )
-        document = intent_netbox.plan(nb, spec)
-        intent_netbox.apply(nb, document, change.digest(document), spec)
-        assert not intent_netbox.plan(nb, spec)["actions"]
-        report = {
-            "device": target.name,
-            "status": "drift",
-            "revision": spec["revision"],
-            "observed": "c" * 40,
-            "captured": "2026-12-16T12:00:00+00:00",
-            "valid_until": "2026-12-16T14:00:00+00:00",
-            "resources": {"ntp": {"state": "drift", "owner": "network", "severity": "medium"}},
-        }
-        assert intent_netbox.publish(nb, spec, report) == 1
-        assert intent_netbox.publish(nb, spec, report) == 0
-        row = nb.one("dcim/devices", filter="netops-intent-drift", site="lab")
-        assert row["comments"] == "Retain owner" and row["local_context_data"]["other_owner"]["enabled"]
-        assert row["custom_fields"]["ni_state"] == "drift"
-        print("Intent: scoped local context, native Jinja, report, site filter and idempotency passed")
-        nb = netbox.NetBox()
+        print("Custom fields from gitops/netbox/custom-fields.yml passed")
         target = devices[0]
         pin = {"serial": facts[target.name]["serial"]}
         try:

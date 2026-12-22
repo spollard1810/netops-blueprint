@@ -12,7 +12,6 @@
     root: "{{ playbook_dir | dirname }}"
     # Directories mounted in the runner container (deploy/compose); names are used by argv in catalog.yml.
     observations_dir: "{{ lookup('ansible.builtin.env', 'NETOPS_OBSERVATIONS', default='/srv/observations') }}"
-    proposals_dir: "{{ lookup('ansible.builtin.env', 'NETOPS_PROPOSALS', default='/srv/proposals') }}"
   tasks:
     - name: Validate the launch answers against the catalog
       ansible.builtin.include_tasks: _survey.yml
@@ -38,7 +37,7 @@
             argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[operation].argv + (['--approve', approval] if approval | default('') else []) }}"
           environment: "{{ job_env }}"
           register: outcome
-          changed_when: operation in ['backup', 'intent_adopt'] or (operation == 'intent_report' and outcome.rc in [0, 2] and (outcome.stdout | from_json).writes > 0) or (approval | default('') != '' and 'already converged' not in outcome.stdout)
+          changed_when: operation == 'backup' or (approval | default('') != '' and 'already converged' not in outcome.stdout)
           failed_when: outcome.rc not in [0, 2]
       always:
         - name: Remove credential files

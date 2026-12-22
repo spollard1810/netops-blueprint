@@ -81,23 +81,6 @@ def latest_facts(device, max_age=timedelta(hours=48)):
     return Facts(receipt["hardware"], receipt["serial"], receipt["firmware"])
 
 
-def compliance(device, policy, observed):
-    if set(policy) != {"device", "baseline", "approved"} or policy["device"] != device.name:
-        raise ValueError("expected device-specific baseline policy")
-    baseline = policy["baseline"]
-    approved = policy["approved"]
-    if not isinstance(approved, dict) or len(approved) > 10 or baseline in approved:
-        raise ValueError("invalid approved revisions")
-    if any(not re.fullmatch(r"CHG-[0-9]+", ticket) for ticket in approved.values()):
-        raise ValueError("expected approved change tickets")
-    contents = _snapshots(device, baseline, observed, *approved)
-    matches = [ticket for rev, ticket in approved.items() if contents[observed] == contents[rev]]
-    status = (
-        "baseline" if contents[observed] == contents[baseline] else "approved" if matches else "drift"
-    )
-    return {"device": device.name, "observed": observed, "status": status, "matching_tickets": matches}
-
-
 def compare(device, before, after, output=None):
     snapshots = _snapshots(device, before, after)
     left, right = snapshots[before], snapshots[after]

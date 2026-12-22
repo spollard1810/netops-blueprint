@@ -83,7 +83,7 @@ def repository():
                 "private": True,
                 "auto_init": True,
                 "default_branch": "main",
-                "description": "Managed lines per switch, written by Oxidized (netops.observed). Read-only for people.",
+                "description": "Configs per switch with secrets stripped, written by Oxidized (netops.observed).",
             },
         )
         print(f"created {OBSERVED}")

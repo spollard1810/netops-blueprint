@@ -1,6 +1,6 @@
 # Handoff contract
 
-- [Environment](docs/environment.md) and [configuration intent](docs/intent.md): one secret-free operator file. Never place private keys in YAML. Never derive authorization from drift, cache, discovery, generated templates or baseline candidates. No baseline without independent review. Never execute raw Jinja output. Read-only checks must receive no device credential. Keep the separate canary disabled unless hardware, scope, owner lock, approval, backup and rollback have independently passed.
+- [Environment](docs/environment.md) and [configuration standard](docs/standards.md): one secret-free operator file. Never place private keys in YAML. Never derive authorization from drift, cache, discovery, generated templates or baseline candidates. No baseline without independent review. Never execute raw Jinja output. Read-only checks must receive no device credential. Keep the separate canary disabled unless hardware, scope, owner lock, approval, backup and rollback have independently passed.
 
 - For integration repairs start at `docs/api-index.md`. Keep vendor authentication, endpoints, serialization and pagination in the named handler. Do not edit the scheduler to patch one vendor. Rehearse AWX synchronization in both directions on the isolated guest. Never bind a second writer to the same source or use a fixture as authorization.
 

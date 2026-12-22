@@ -7,7 +7,6 @@ from netops_inventory.model import inventory
 
 # Command modules (netops/commands/<name>.py); each lists the subcommands it owns in NAMES.
 MODULES = (
-    "intent",
     "provisioning",
     "archive",
     "policy",
