@@ -29,8 +29,8 @@ flowchart LR
 | Switch management | — | 172.31.0.0/24 (`netops-mgmt`) | — | every switch's Management1 |
 
 Each switch container's address on `netops-mgmt` is the switch's management address (SSH 22 and SNMP 161/udp are
-forwarded into Management1 on that address only; QEMU's `restrict=on` keeps the switches from opening connections
-out). Cables are UDP tunnels on a separate internal Docker network (`netops-lab-wire`, 172.31.255.0/24); end hosts
+forwarded into Management1 on that address only). The switches have no default route: Management1 carries only
+172.31.0.0/24, so lab traffic never leaves through it. Cables are UDP tunnels on a separate internal Docker network (`netops-lab-wire`, 172.31.255.0/24); end hosts
 sit only on that network, so they reach the management plane of nothing. The reviewed lab inventory is
 `inventory/devices.yml`; the vEOS device type is a local catalog entry (`catalog/device-types/Arista/vEOS.yaml`).
 Lab only: closed network, never production addresses or accounts.

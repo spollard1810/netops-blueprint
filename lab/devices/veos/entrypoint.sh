@@ -41,9 +41,9 @@ if [ ! -s "$disk" ]; then
   mv "$disk.tmp" "$disk"
 fi
 
-# Management1: QEMU user networking; SSH and SNMP on the management address reach the switch. restrict=on: the
-# switch itself cannot open connections through it (no route from the lab to the host or the internet).
-nics=(-netdev "user,id=mgmt,net=10.0.2.0/24,restrict=on,hostfwd=tcp:$MGMT_ADDRESS:22-:22,hostfwd=udp:$MGMT_ADDRESS:161-:161"
+# Management1: QEMU user networking; SSH and SNMP on the management address reach the switch. (restrict=on would
+# also drop the SNMP replies; the lab configs instead route only the management subnet out of Management1.)
+nics=(-netdev "user,id=mgmt,net=10.0.2.0/24,hostfwd=tcp:$MGMT_ADDRESS:22-:22,hostfwd=udp:$MGMT_ADDRESS:161-:161"
       -device "e1000,netdev=mgmt,mac=${SYSTEM_MAC%:*}:01")
 index=1
 for link in ${LINKS:-}; do
