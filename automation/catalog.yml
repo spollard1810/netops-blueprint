@@ -69,6 +69,9 @@ jobs:
   diode: {access: write, scope: one-device, target: netbox-and-diode, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}", --sink, diode]}
   cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256, survey: [approval], argv: [cables, topology/approved.yml]}
   description: {access: write, scope: one-interface, target: running-and-startup-config, approval: plan-sha256, survey: [asset, ticket, approval], argv: [change, "{{ asset }}", "changes/{{ ticket }}.yml"], playbook: automation/write/interface-description.yml}
+  # NetBox-owned sections of one switch (standards/platforms/<platform>.yml `push`) from what NetBox renders on main.
+  # Launched by the Plan / Push buttons on the NetBox device page (or here in Semaphore).
+  intent: {access: write, scope: one-switch-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [asset, approval], argv: [intent, "{{ asset }}"], playbook: automation/write/intent.yml}
   # Orion/NetBox identity reconciliation. The reviewed policy file (inventory/reconcile.yml, `mode: plan|apply`) is the
   # approval: Git review replaces a per-run digest. Plan mode runs with read-only credentials.
   reconcile: {access: write, scope: reviewed-reconcile-policy, target: netbox-and-orion, approval: reviewed-policy-file, survey: [], playbook: automation/reconcile.yml, schedule: "*/15 * * * *"}

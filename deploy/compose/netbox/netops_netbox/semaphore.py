@@ -1,0 +1,80 @@
+"""Start the push job (catalog job `intent`) in Semaphore and wait for it; used by the Plan and Push scripts.
+
+NetBox signs in to Semaphore as the service account `netbox` (automation/access.yml `services`), a task runner
+in both projects; the token is a file mounted into the NetBox containers (PLUGINS_CONFIG semaphore_token_file).
+Who pressed the button is decided by NetBox permissions on the scripts (gitops/netbox/access.yml) and recorded
+in the task message and the NetBox job. Semaphore keeps the run history.
+"""
+
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from django.conf import settings
+
+RUNNING = ("waiting", "starting", "running", "waiting_confirmation")
+DIGEST = re.compile(r'"sha256": "([0-9a-f]{64})"')
+
+
+def _config():
+    return settings.PLUGINS_CONFIG["netops_netbox"]
+
+
+def _call(method, path, body=None):
+    config = _config()
+    token = Path(config["semaphore_token_file"]).read_text(encoding="utf-8").strip()
+    if not token:
+        raise RuntimeError(
+            "Plan / Push is not set up yet: run sh automation/push-setup.sh on the platform host"
+        )
+    request = urllib.request.Request(
+        config["semaphore_internal"].rstrip("/") + "/api" + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Semaphore {method} {path}: HTTP {error.code}") from None
+
+
+def run(project, template, answers, message, timeout=900):
+    """Run one task template with survey answers; return {status, output lines, url}."""
+    pid = next((p["id"] for p in _call("GET", "/projects") if p["name"] == project), None)
+    if pid is None:
+        raise RuntimeError(f"Semaphore project {project!r} is not visible to the netbox account")
+    tid = next(
+        (t["id"] for t in _call("GET", f"/project/{pid}/templates") if t["name"] == template), None
+    )
+    if tid is None:
+        raise RuntimeError(f"Semaphore template {template!r} not found in {project!r}")
+    task = _call(
+        "POST",
+        f"/project/{pid}/tasks",
+        {"template_id": tid, "environment": json.dumps(answers), "message": message[:250]},
+    )
+    deadline = time.monotonic() + timeout
+    status = task["status"]
+    while status in RUNNING and time.monotonic() < deadline:
+        time.sleep(3)
+        status = _call("GET", f"/project/{pid}/tasks/{task['id']}")["status"]
+    output = [line["output"] for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output")]
+    public = _config()["semaphore_url"].rstrip("/")
+    return {
+        "status": status if status not in RUNNING else f"still {status} after {timeout}s",
+        "output": output,
+        "url": f"{public}/project/{pid}/history",
+        "task": task["id"],
+    }
+
+
+def digest(output):
+    """The plan SHA256 the job printed, or None."""
+    found = {m.group(1) for line in output for m in DIGEST.finditer(line)}
+    return found.pop() if len(found) == 1 else None

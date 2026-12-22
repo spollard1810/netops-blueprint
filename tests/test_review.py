@@ -11,8 +11,9 @@ from types import SimpleNamespace
 import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
+from test_intent import Rows, port
 
-from netops import observed
+from netops import observed, sections
 from netops_inventory.model import Facts, inventory
 from tools import gitea, review
 
@@ -107,9 +108,18 @@ def merge(base, overlay):
             base[key] = value
 
 
-def rendered_standard(name, platform, site, device_type=None):
+# lab-sw1's NetBox data behind the vlans and interfaces blocks of SANITIZED.
+LAB_SW1_VLANS = ((10, "lab-users"), (20, "lab-servers"))
+LAB_SW1_PORTS = (
+    port("Ethernet1", "lab-sw2 Ethernet1", mode="tagged-all"),
+    port("Ethernet2", "lab-users access port", mode="access", untagged=10),
+)
+
+
+def rendered_standard(name, platform, site, device_type=None, interfaces=(), vlans=()):
     """What NetBox renders for a device: standards/root.j2 with the config contexts of standards/netbox.yml that
-    apply to it, merged lightest first (NetBox's deep merge: mappings merge, everything else is replaced)."""
+    apply to it, merged lightest first (NetBox's deep merge: mappings merge, everything else is replaced), and the
+    device's NetBox ports and site VLANs."""
     doc = yaml.safe_load((ROOT / "standards/netbox.yml").read_text(encoding="utf-8"))
     facts = {"platforms": platform, "sites": site, "device_types": device_type}
     context = {}
@@ -117,7 +127,12 @@ def rendered_standard(name, platform, site, device_type=None):
         if all(facts.get(key) in entry[key] for key in facts if key in entry):
             merge(context, yaml.safe_load((ROOT / entry["file"]).read_text(encoding="utf-8")))
     env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
-    device = SimpleNamespace(name=name)
+    env.filters["vlan_list"] = sections.vlan_list
+    device = SimpleNamespace(
+        name=name,
+        interfaces=Rows(interfaces),
+        site=SimpleNamespace(vlans=Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)),
+    )
     return env.get_template("standards/root.j2").render(device=device, **context)
 
 
@@ -131,8 +146,11 @@ def scope(text, platform):
 class ConfigurationStandard(unittest.TestCase):
     """standards/ rendered the way NetBox does, against the observed standard/<device>.cfg (netbox-config-diff)."""
 
+    def lab_sw1(self):
+        return rendered_standard("lab-sw1", "eos", "lab", interfaces=LAB_SW1_PORTS, vlans=LAB_SW1_VLANS)
+
     def test_a_switch_that_meets_the_standard_compares_equal(self):
-        self.assertEqual(rendered_standard("lab-sw1", "eos", "lab"), scope(SANITIZED, "eos"))
+        self.assertEqual(self.lab_sw1(), scope(SANITIZED, "eos"))
 
     def test_a_deviation_is_exactly_the_differing_lines(self):
         drifted = SANITIZED.replace("ntp server 192.0.2.11\n", "").replace("lab rack 1", "lab rack 9")
@@ -140,7 +158,7 @@ class ConfigurationStandard(unittest.TestCase):
             line
             for line in difflib.unified_diff(
                 scope(drifted, "eos").splitlines(),
-                rendered_standard("lab-sw1", "eos", "lab").splitlines(),
+                self.lab_sw1().splitlines(),
                 lineterm="",
             )
             if line[:1] in "+-" and line[:3] not in ("+++", "---")
@@ -156,8 +174,11 @@ class ConfigurationStandard(unittest.TestCase):
 
     def test_lines_outside_the_standard_and_redacted_keys_are_not_compared(self):
         text = scope(SANITIZED, "eos")
-        for line in ("spanning-tree", "username", "community", "interface", "<secret hidden>", "!"):
+        for line in ("spanning-tree", "username", "community", "<secret hidden>", "!"):
             self.assertNotIn(line, text)
+        self.assertIn(
+            "interface Ethernet1\n   description lab-sw2 Ethernet1\n   switchport mode trunk\n", text
+        )
         self.assertIn("tacacs-server host 192.0.2.40\n", text)
         self.assertIn("banner login\nAuthorized access only. Activity is logged.\nEOF\n", text)
 

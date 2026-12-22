@@ -1,0 +1,120 @@
+---
+# Push NetBox intent to one switch (job: intent). Started from the device page in NetBox (Plan / Push) or Semaphore.
+# Without `approval` this only plans: it reads the switch with the read-only login, asks NetBox what the owned
+# sections should be (standards/platforms/<platform>.yml `push`) and prints the exact lines plus a SHA256.
+# With `approval` (that SHA256) netops re-plans and must reproduce the digest: the switch, NetBox's data and the
+# lines are all unchanged since the plan. It archives the old configuration; the vendor module sends only those
+# lines; the switch is read back and must match NetBox; then running is saved to startup and startup must match
+# (_persist.yml). A switch with unsaved changes is refused at plan and push.
+- name: Plan or push NetBox intent
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    # Run modules with the interpreter that runs ansible-playbook (the EE/venv Python with the pinned libraries).
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    write_root: "{{ playbook_dir | dirname | dirname }}"
+    write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
+    automation_dir: "{{ playbook_dir | dirname }}"
+    secrets_job: "{{ operation }}"
+    # Without an approval digest the run only plans: read-only credentials (devices/read).
+    secrets_plan: "{{ approval | default('') == '' }}"
+    write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
+  tasks:
+    - name: Validate the launch answers against the catalog
+      ansible.builtin.include_tasks: ../_survey.yml
+      vars:
+        survey_job: "{{ secrets_job }}"
+    - name: Fetch the device login and tool credentials from OpenBao
+      ansible.builtin.include_tasks: ../_secrets.yml
+    - name: Name the reviewed target and add it with its login
+      ansible.builtin.include_tasks: _target.yml
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Let netops compare the switch with NetBox
+      ansible.builtin.include_tasks: _gate.yml
+    - name: Publish the plan and the digest the push must supply
+      ansible.builtin.debug:
+        msg:
+          sha256: "{{ write_result.sha256 }}"
+          converged: "{{ write_result.converged }}"
+          backup: "{{ write_result.backup }}"
+          send: "{{ write_result.send.splitlines() }}"
+          rollback: "{{ write_result.rollback.splitlines() }}"
+
+- name: Push the reviewed lines to the single switch
+  hosts: write_target
+  serial: 1
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    write_plan: "{{ hostvars['localhost'].write_result }}"
+    write: "{{ write_plan.write }}"
+    apply: "{{ write_approve | length > 0 }}"
+  tasks:
+    - name: Refuse when running already differs from startup
+      ansible.builtin.include_tasks: _persist.yml
+
+    - name: Nothing to do
+      ansible.builtin.meta: end_host
+      when: write_plan.converged
+
+    - name: Refuse to write if the configuration moved since it was archived
+      when: apply
+      block:
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Refuse to write if the configuration moved since it was archived
+          ansible.builtin.assert:
+            that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
+            fail_msg: configuration drift during backup; plan again
+
+    # One module call per parent block, in the planned order (new VLANs, then ports, then removed VLANs). Plans
+    # stop before this: netops already printed the exact lines, and the read-only login cannot open a config session.
+    - name: Send the reviewed lines
+      when: apply
+      diff: true
+      block:
+        - name: Send on EOS (eos_config)
+          when: write.platform == 'eos'
+          arista.eos.eos_config:
+            parents: "{{ item.parents if item.parents else omit }}"
+            lines: "{{ item.lines }}"
+            match: none
+          loop: "{{ write.changes }}"
+          loop_control:
+            label: "{{ (item.parents + ['(top level)'])[0] }}"
+        - name: Send on IOS (ios_config)
+          when: write.platform == 'ios'
+          cisco.ios.ios_config:
+            parents: "{{ item.parents if item.parents else omit }}"
+            lines: "{{ item.lines }}"
+            match: none
+          loop: "{{ write.changes }}"
+          loop_control:
+            label: "{{ (item.parents + ['(top level)'])[0] }}"
+
+    - name: Read back and require the switch to match NetBox
+      when: apply
+      block:
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops compare the switch with NetBox again
+          ansible.builtin.include_tasks: _gate.yml
+          vars:
+            gate_flags: [--verify]
+        - name: Save the verified change to startup
+          ansible.builtin.include_tasks: _persist.yml
+          vars:
+            persist_save: true
+        - name: Show the verified result
+          ansible.builtin.debug:
+            msg: "{{ write_result | combine({'saved': true}) }}"
+
+- name: Remove credential files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Remove credential files
+      ansible.builtin.include_tasks: ../_secrets_clean.yml

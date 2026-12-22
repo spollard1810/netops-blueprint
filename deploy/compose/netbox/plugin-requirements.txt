@@ -1,6 +1,9 @@
-# Packages netbox-config-diff adds to the NetBox image (deploy/compose/netbox/Dockerfile), exact versions and hashes.
+# Packages the plugins add to the NetBox image (deploy/compose/netbox/Dockerfile), exact versions and hashes.
 # Only packages NetBox does not already ship; installed with --no-deps --require-hashes, then `uv pip check`.
-# Regenerate after bumping NetBox or the plugin: resolve netbox-config-diff==<version> with
+#   netbox-config-diff (Apache-2.0) and its dependencies
+#   netboxlabs-netbox-branching 1.2.x (NetBox 4.7 line; no runtime dependencies). NetBox Labs Limited Use License:
+#   free for internal use, including production; no redistribution or competing product (docs/platform.md#licences)
+# Regenerate after bumping NetBox or a plugin: resolve netbox-config-diff==<version> with
 #   uv pip compile --python /opt/netbox/venv/bin/python --constraint <(uv pip freeze --python /opt/netbox/venv/bin/python) --generate-hashes
 # inside the base image, then keep only the packages that freeze did not list.
 asyncssh==2.25.0 \
@@ -9,6 +12,9 @@ asyncssh==2.25.0 \
 hier-config==2.3.1 \
     --hash=sha256:38f6826b35b81b5ef6b08672ad37ac1cd221630f54fba43d07d8b5b2ecc8c8be \
     --hash=sha256:d0d2ef2bcf4a5908a7f90063eb1c13853f6cd5be42b38de5904cb2b56b85ffe1
+netboxlabs-netbox-branching==1.2.5 \
+    --hash=sha256:ac82e2c7d392a26f3622295501eff39428e6f6d9572a30f74826c26be6a8fa37 \
+    --hash=sha256:18690dd5e5a88115686bb5d8310cc46059a6f31684b2429e7108e73147726027
 netbox-config-diff==2.17.1 \
     --hash=sha256:6f38109f5dc2bd7d88a3996030b02d062560aedd60049a01e129aabbe1f27cd8 \
     --hash=sha256:ae60c182441c9b42b9e7491d97bebbfa9a6491b8a57bdeeec5628a662e16ce46

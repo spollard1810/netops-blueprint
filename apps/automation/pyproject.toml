@@ -7,6 +7,9 @@ dependencies = [
   "Jinja2==3.1.6",
   "jsonschema==4.26.0",
   "pyrage==1.4.0",
+  # Same version netbox-config-diff installs in NetBox (deploy/compose/netbox/plugin-requirements.txt): the branch
+  # preview there and the push job here compute identical lines (netops/sections.py).
+  "hier-config==2.3.1",
 ]
 
 [project.optional-dependencies]

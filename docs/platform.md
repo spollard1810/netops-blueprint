@@ -52,7 +52,7 @@ flowchart LR
 |---|---|---|---|---|
 | **Gitea** | `services/gitea.yaml` | Reviewed intent: inventory, policies, tickets, jobs, the standard, service definitions; the encrypted config archive repo; the observed-state repo (configs with secrets stripped: private, read access only for the network team, NetBox and CI); who may merge (branch protection) | Stores secrets or unsanitized configs in plain text | Repo content via PR; protection `gitops/gitea/branches.yml` |
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance and change review | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
-| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); running configs, the configuration standard and who is out of it (plugin netbox-config-diff, read-only) | Infers devices or cables from observations; logs in to or pushes to devices | Objects: `gitops/netbox/*.yml`; standard `standards/` ([docs/standards.md](standards.md)); plugin `netbox/plugins.py` |
+| **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); **intent for pushed sections** (ports, VLANs), changed only in a branch, approved by merging it (NetBox Branching); running configs, the configuration standard and who is out of it (netbox-config-diff, read-only); Branch preview / Plan push / Push buttons ([docs/intent-push.md](intent-push.md)) | Infers devices or cables from observations; holds a device login or logs in to a device (Push starts a Semaphore job) | Objects: `gitops/netbox/*.yml`; who may do what `gitops/netbox/access.yml`; standard `standards/`; plugins `netbox/plugins.py`, `netbox/netops_netbox/` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; feeds NetBox automatically | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
 | **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only, daily | Keeps plaintext; picks its own targets | `oxidized/config.yaml`; targets = `inventory/devices.yml` |
 | **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
@@ -64,8 +64,15 @@ flowchart LR
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
 | **SolarWinds** (existing, external) | — | Monitoring; NodeID candidates | Grants admission | `automation/reconcile.yml`, `inventory/reconcile.yml` |
 
-A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. The only path to a
-device write:
+A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. There are two
+reviewed paths to a device write.
+
+**NetBox intent (ports, VLANs; [docs/intent-push.md](intent-push.md))**: edit in a NetBox branch, Branch preview,
+merge the branch (the approval, privileged account), then on the device page Plan push and Push (privileged account).
+Semaphore runs `intent`: re-checks the plan's SHA256, sends only the hier_config lines for the owned sections, reads
+the switch back, saves to startup.
+
+**Change tickets (`changes/CHG-N.yml`, until retired)**:
 
 1. **Pull request** adding `changes/CHG-N.yml`. CI posts what the switch has now (observed state), `before`, `after`,
    the exact lines and their rollback, and fails if the switch no longer matches `before`.
@@ -127,7 +134,8 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 | Give a job a new credential | New path in `automation/secrets.yml`, `sh automation/openbao.sh policies`, `bao kv put netops/<path> field=...` |
 | Change a service version or limit | Edit its file in `deploy/compose/services/`, keep the `@sha256` pin, PR, then `sh automation/foundation.sh up`. |
 | Add or remove a service | Add/remove its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`. |
-| Change a port description | PR adding `changes/CHG-N.yml` (copy one; set `before` to what the review comment shows) → checks green → merge → with your privileged account: `description plan` (NetOps), then `description` (NetOps write) with the SHA256. |
+| Change a port (description, up/down, access VLAN, trunk) or a VLAN | In NetBox: branch → edit → Branch preview → merge → Plan push → Push. [docs/intent-push.md](intent-push.md) |
+| Let someone edit, approve or push in NetBox | PR to `automation/access.yml` (same accounts as Semaphore), then `sh automation/netbox-access.sh plan` and `apply <sha256>`. What each group may do: `gitops/netbox/access.yml`. |
 | See a switch's config, its history, or how it differs from the standard | Device page buttons **Running config**, **Config history**, **Standard compliance**; the list of out-of-standard switches is Config Diff > Config Compliances. [docs/standards.md](standards.md) |
 | Change the standard (a server, a banner, a configlet) | PR under `standards/`, merge; the merge makes NetBox re-sync (Gitea push webhook). New contexts or platforms: `sh automation/standards-objects.sh plan` and `apply <sha256>`. |
 | Put a switch into NetBox | `sync plan` / `sync` (facts from Netdisco), or `sync_archive plan` / `sync_archive` (facts Oxidized proved; for switches whose SNMP reports no version, e.g. vEOS). |
@@ -136,6 +144,17 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 | Turn on Okta for an application | `docs/identity.md#okta` (prepared, off by default). |
 | Bump a collection or Python dependency | `automation/collections.yml` or `uv lock`; `docker compose build runner` (via foundation `up`). Python code ships in the image, playbooks come from Git. |
 | Add a NetBox field or link | `gitops/netbox/*.yml`, run `automation/netbox-objects.yml --check --diff`, review, apply with the printed SHA256. |
+
+## Licences
+
+Everything runs under an OSI open-source licence (Apache-2.0, MIT, MPL-2.0, BSD, PostgreSQL; Ansible and its
+collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) except:
+
+| Component | Licence | What it allows |
+|---|---|---|
+| NetBox Branching (`netbox/plugin-requirements.txt`) | NetBox Labs Limited Use License 1.0 | Use and modify inside your company, production included, free. Not: redistribute it, offer it to others, or build a product or service competing with NetBox Labs. |
+| Diode server (only if the `diode` job is used) | same | same |
+| vEOS lab image | Arista EULA | Lab only, downloaded under the company's Arista account |
 
 ## Run it on a Docker host (e.g. wendigo)
 

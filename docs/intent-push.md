@@ -1,0 +1,112 @@
+# Configure switches from NetBox
+
+NetBox holds what each switch should look like; you change it there, approve it by merging a NetBox branch, and
+press **Push** on the device page. The platform works out the exact lines, sends only those, checks the result and
+saves it. This is the same model as Arista CloudVision Studios: you edit data (ports, VLANs), not configuration text.
+
+```mermaid
+flowchart LR
+  A[Branch in NetBox] --> B[Edit ports / VLANs]
+  B --> C[Branch preview: lines per switch]
+  C --> D[Merge branch = approval]
+  D --> E[Plan push: reads the switch, prints lines + SHA256]
+  E --> F[Push, privileged account]
+  F --> G[Semaphore job: re-check, send, read back, write memory]
+  G --> H[Oxidized's next fetch updates NetBox's config views]
+```
+
+## What NetBox owns (phase 1)
+
+Each platform standard lists the blocks NetBox pushes (`push:` in `standards/platforms/<platform>.yml`). Today:
+
+| Block | NetBox data | Switch lines (EOS / IOS) |
+|---|---|---|
+| `vlans` | IPAM > VLANs assigned to the device's **site** (VLAN 1 is never listed) | `vlan <id>` + `name <name>` |
+| `interfaces` | Every Ethernet port of the device (`Ethernet*`; IOS: `GigabitEthernet*`, `TenGigabitEthernet*`, ...) | see below |
+
+| Port field in NetBox | Line |
+|---|---|
+| Description | `description ...` (empty: `no description`) |
+| Enabled off | `shutdown` |
+| 802.1Q Mode: Access + Untagged VLAN | `switchport access vlan <id>` (IOS adds `switchport mode access`) |
+| 802.1Q Mode: Tagged + Untagged / Tagged VLANs | `switchport trunk native vlan`, `switchport trunk allowed vlan`, `switchport mode trunk` |
+| 802.1Q Mode: Tagged (All) | as Tagged, without the allowed list |
+| no mode | no switchport lines: routed ports and unused ports |
+
+Everything else on the switch is left alone: other lines inside a port (`no switchport`, `ip address`, speed,
+spanning-tree), SVIs, loopbacks, management, routing. The standard's other blocks (hostname, SNMP, NTP, logging, ...)
+are compared in **Standard compliance** but never pushed; they change by pull request under `standards/`.
+
+How the lines are written lives in the configlets: `standards/configlets/<platform>/vlans.j2` and `interfaces.j2`.
+Which running-config lines a block owns: `owns` (block header) and `children` (lines inside it) in the platform file.
+
+## Make a change
+
+1. **Branch.** NetBox > Branches > Add (name it after the ticket). Activate it (the banner shows the branch).
+   Edits to port descriptions, state, mode, VLANs, or to VLANs themselves are refused outside a branch.
+2. **Edit.** Device > Interfaces > edit the port; IPAM > VLANs for VLANs (Site = the switch's site).
+3. **Preview.** On the device page (branch still active) **Branch preview**, or Customization > Scripts >
+   Branch preview with no device: every switch the branch changes, the lines a push would send and their rollback.
+   It compares with the config Oxidized last fetched, so it can lag the switch; the push itself reads the switch.
+4. **Approve.** Branches > your branch > Merge (privileged account). Merging is the approval; reverting a merged
+   branch undoes it in NetBox (push again to undo it on the switch).
+5. **Plan.** Deactivate the branch (main). Device page > **Plan push**. Semaphore runs `intent plan` with the
+   read-only login: it reads the switch, renders it from NetBox main and prints the lines and a SHA256. Nothing is
+   sent. The output links to Push with the SHA256 filled in.
+6. **Push.** Signed in with your privileged account: **Push** (tick *Commit changes*). Semaphore runs `intent`:
+   - re-plans and refuses unless the SHA256 matches (the switch, NetBox's data and the lines are all unchanged);
+   - refuses a switch with unsaved changes, archives the old config (encrypted), sends only the planned lines;
+   - reads the switch back and refuses unless nothing is left to change;
+   - saves running to startup (`write memory`) and requires startup to match.
+7. **Done.** The switch is changed and saved; the job output shows the verified result. Running config, Config
+   history, Standard compliance and Branch preview read what Oxidized last fetched, so they show the change after
+   Oxidized's next fetch (daily, `interval` in `deploy/compose/oxidized/config.yaml`; restarting Oxidized fetches
+   every switch now). Plan push always reads the live switch. Job history is in Semaphore (the task message names
+   who pressed the button in NetBox).
+   Oxidized's REST API stays off: it has no login and would serve unredacted configs to every container.
+
+A push refuses, with the reason in its output, when:
+- a port exists on the switch but not in NetBox, or the reverse (fix NetBox; it never adds or removes a port);
+- a line would contain `?` or non-ASCII characters (the CLI would misread it);
+- NetBox's serial for the device differs from the switch's (sync the device first);
+- anything moved between Plan and Push (plan again).
+
+## Who may do what
+
+People are listed once, in `automation/access.yml` (daily `operator` account, separate `privileged` account).
+
+| Account | NetBox group | May |
+|---|---|---|
+| operator | netops-operators | create/edit/sync branches, edit ports and VLANs in a branch, Branch preview, Plan push |
+| privileged | netops-privileged | merge or revert a branch (approve), Plan push, Push |
+
+What each group may do is `gitops/netbox/access.yml`; apply both files with `sh automation/netbox-access.sh plan`
+and `apply <sha256>`. Members added in the UI are removed by the next apply. NetBox starts Semaphore jobs as the
+service account `netbox` (`services:` in access.yml); it never holds a device login.
+
+## Set up (once per platform)
+
+1. `sh automation/foundation.sh up` (NetBox with Branching and the netops plugin).
+2. `sh automation/standards-objects.sh plan` / `apply <sha256>` (contexts carry the `push` lists).
+3. `sh automation/push-setup.sh` (Semaphore account `netbox` and its token for NetBox).
+4. `sh automation/semaphore-objects.sh plan` / `apply <sha256>` (templates `intent plan`, `intent`; `netbox` in
+   both projects).
+5. `sh automation/netbox-access.sh plan` / `apply <sha256>` (groups, permissions, members).
+6. Baseline: put what each switch has today into a branch (ports, modes, VLANs), review it with Branch preview
+   (nothing to send means NetBox matches the switch), merge. Until then a push would remove what NetBox lacks.
+
+## Add a section later
+
+Write its configlet, add it to the platform file (`order`, `blocks.<name>` with `owns` and `children`), add the name
+to `push`, and make sure the NetBox data it reads can only change in a branch (`deploy/compose/netbox/netops_netbox/
+guard.py`). Prove it on the lab: Branch preview of an untouched switch must send nothing.
+
+## Code
+
+| Piece | File |
+|---|---|
+| Owned lines and the exact changes (hier_config) | `apps/automation/netops/sections.py` (also copied into NetBox) |
+| Push gate: plan, digest, archive, verify | `apps/automation/netops/intent.py`, `netops intent` |
+| Push job | `automation/write/intent.yml` (catalog job `intent`) |
+| Branch-only edits, preview, buttons, Semaphore client | `deploy/compose/netbox/netops_netbox/` |
+| Scripts behind the buttons | `deploy/compose/netbox/scripts/netops.py` |

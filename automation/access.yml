@@ -1,4 +1,5 @@
-# Who may use Semaphore, as code. The only place project membership is decided; nobody is added in the UI.
+# Who may use Semaphore and the NetBox intent workflow, as code. The only place membership is decided; nobody is
+# added in either UI.
 #
 # Each person has a daily account and, if they run changes, a separate privileged account:
 #   operator     Task Runner in project "NetOps": read jobs and every writer's `<job> plan`
@@ -6,18 +7,26 @@
 #                (with Okta: a second Okta identity, e.g. jdoe-adm, under a stricter sign-in policy)
 # viewers        Guest (read-only) in project "NetOps"
 #
-# What a change does is approved in Git (the pull request that adds changes/<ticket>.yml, gitops/gitea/branches.yml);
-# this file only decides who may launch the apply once it is merged.
+# The same accounts in NetBox (gitops/netbox/access.yml, automation/netbox-access.sh):
+#   operator     group netops-operators: edit ports and VLANs in a branch, Branch preview, Plan push
+#   privileged   group netops-privileged: merge a branch (the approval) and Push
+#
+# services       service accounts, Task Runner in the listed projects (read = NetOps, write = NetOps write).
+#                `netbox` starts Plan push / Push from the NetBox device page; who may press them is NetBox's
+#                netops-privileged group. Created with its token by automation/push-setup.sh.
 #
 # Enforced by:
 #   tools/access.py                    every account belongs to one person and one role; operator != privileged
 #   gitops/semaphore/access.tf         assigns exactly these roles (automation/semaphore-objects.sh plan/apply)
 #   automation/semaphore-objects.sh    `plan` refuses while a project has a member that is not listed here
-# Accounts must exist in Semaphore before they are listed: they appear at first Okta (OIDC) sign-in, or the
-# Semaphore admin creates the local user. This file assigns roles; it never creates, renames or disables accounts.
+#   tools/netbox_access.py             the NetBox groups hold exactly these accounts (automation/netbox-access.sh)
+# Accounts must exist before they are listed: they appear at first Okta (OIDC) sign-in, or the admin creates the
+# local user. This file assigns roles; it never creates, renames or disables a person's account.
 # Account names are matched case-insensitively.
 people:
   # Lab test identities on wendigo (closed lab). Replace with real people before production use.
   lab-alice: {operator: lab-alice, privileged: lab-alice-adm}
   lab-bob: {operator: lab-bob, privileged: lab-bob-adm}
 viewers: []
+services:
+  netbox: [read, write]

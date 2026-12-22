@@ -130,6 +130,10 @@ case $1 in
     fi
     mgmt=$(setting MGMT_NETWORK); mgmt=${mgmt:-netops-mgmt}
     docker network inspect "$mgmt" >/dev/null 2>&1 || docker network create "$mgmt" >/dev/null
+    # NetBox's Semaphore token (compose secret netbox_semaphore_token): empty until automation/push-setup.sh runs,
+    # so NetBox starts on a fresh host; Plan / Push say so until then.
+    mkdir -p state/netbox-secrets && chmod 700 state/netbox-secrets
+    [ -e state/netbox-secrets/semaphore-token ] || install -m 644 /dev/null state/netbox-secrets/semaphore-token
     dc config -q
     # Caddy first: its root CA is mounted into the runner and given to browsers.
     if enabled edge; then
