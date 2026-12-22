@@ -6,7 +6,9 @@
 #   status  list services; fail if an enabled one is not running and healthy
 #   stop    stop containers (volumes stay)
 #   park    stop everything except Gitea and the PostgreSQL it uses (Git stays reachable on 127.0.0.1:3000)
-#   admin gitea|netbox|netdisco   create the first administrator interactively
+#   logins  print every web UI address with its first login, and the lab logins (reads state/: private terminal only)
+#   admin gitea|netbox   create the first administrator interactively
+#   admin netdisco       create Netdisco's administrator "admin" with a random password in state/foundation/admin/netdisco-admin
 #   okta gitea                    add or update Gitea's Okta sign-in source from OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and
 #                                 GITEA_OKTA_CLIENT_SECRET in compose.env (docs/identity.md#okta)
 # Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
@@ -17,10 +19,10 @@ state=state/foundation
 file=$state/compose.env
 admin=$state/admin
 case ${1:-} in
-  init|up|status|stop|park) [ "$#" = 1 ] || exit 2 ;;
+  init|up|status|stop|park|logins) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
   okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|park|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -48,6 +50,30 @@ enabled() { echo ",$profiles," | grep -q ",$1,"; }
 
 case $1 in
   stop) dc stop; exit ;;
+  logins)
+    secret() { if [ -s "$1" ]; then tr -d '\r\n' < "$1"; else printf '(none: %s)' "$1"; fi; }
+    url() { printf 'https://%s.netops.internal:8443' "$1"; }
+    root_token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["root_token"])' \
+      "$admin/openbao-init.json" 2>/dev/null || echo '(held by the key holders)')
+    echo 'Web UIs. From your PC: ssh -N -L 8443:127.0.0.1:8443 <this host>, plus the hosts-file line in docs/platform.md.'
+    printf '  %-10s %-42s %-10s %s\n' \
+      NetBox "$(url netbox)" admin "$(secret "$admin/netbox-admin")" \
+      Gitea "$(url gitea)" bootstrap "$(secret "$admin/gitea-bootstrap")" \
+      Semaphore "$(url semaphore)" admin "$(setting SEMAPHORE_ADMIN_PW)" \
+      Netdisco "$(url netdisco)" admin "$(secret "$admin/netdisco-admin")" \
+      OpenBao "$(url openbao)" token "$root_token" \
+      Health "$(url health)" - -
+    if [ -s state/lab/semaphore-users.json ]; then
+      echo 'Lab people in Semaphore (NAME-adm is the elevated account):'
+      python3 -c 'import json, sys; [print(f"  {k:<14} {v}") for k, v in json.load(open(sys.argv[1])).items()]' \
+        state/lab/semaphore-users.json
+    fi
+    if [ -s state/lab/lab_admin_password ]; then
+      echo 'Lab switches (ssh -J <this host> USER@ADDRESS; addresses in inventory/devices.yml):'
+      printf '  %-10s %s\n' admin "$(secret state/lab/lab_admin_password)" netops-ro "$(secret state/lab/lab_ro_password)" \
+        netops-rw "$(secret state/lab/lab_rw_password)" 'SNMP ro' "$(secret state/lab/lab_snmp_community)"
+    fi
+    exit ;;
   park)
     others=$(dc ps --services --status running | grep -vx -e gitea -e postgres || true)
     # shellcheck disable=SC2086 # one service name per word
@@ -58,7 +84,17 @@ case $1 in
     case $2 in
       gitea) dc exec --user git gitea gitea admin user create --username bootstrap --email admin@example.org --admin --random-password ;;
       netbox) dc exec netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py createsuperuser ;;
-      netdisco) dc exec nd-backend /home/netdisco/bin/netdisco-deploy ;;
+      netdisco)
+        [ ! -s "$admin/netdisco-admin" ] || fail "Already created: $admin/netdisco-admin"
+        mkdir -p "$admin"
+        openssl rand -base64 24 | tr -d '\n/+=' > "$admin/netdisco-admin"
+        # Hashed by Netdisco's own code (safe_password_store); the password goes in through the environment.
+        ND_PASS=$(cat "$admin/netdisco-admin"); export ND_PASS
+        dc exec -T -e ND_PASS nd-backend /home/netdisco/bin/netdisco-env perl -e '
+          use App::Netdisco; use Dancer qw/:script/; use Dancer::Plugin::DBIC qw/schema/; use Dancer::Plugin::Passphrase;
+          schema("netdisco")->resultset("User")->update_or_create({username => "admin",
+            password => passphrase($ENV{ND_PASS})->generate, admin => "true", port_control => "true"});'
+        echo "Netdisco user admin created; password in $admin/netdisco-admin" ;;
       *) fail 'Choose gitea, netbox or netdisco.' ;;
     esac
     exit ;;

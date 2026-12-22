@@ -1,14 +1,33 @@
-# Lab switches: two Arista vEOS switches cabled Ethernet1 <-> Ethernet1, on the management network
-# that the platform's runner, Oxidized and Netdisco also join (MGMT_NETWORK, default netops-mgmt).
+# Closed test lab: four Arista vEOS switches in two sites and four Linux end hosts, all as containers.
 # Lab only: never point this at production addresses or reuse these accounts anywhere else.
+# Topology, addresses and what each device is for: docs/lab.md ("Lab networks").
+#
+#   site lab (HQ)
+#     lab-host-user1 --Et2 lab-sw1 Et1 ---- Et1 lab-sw2 Et2-- lab-host-user2
+#     lab-host-srv1  --Et4    Et3               Et3
+#                              |                 |
+#                             Et1   lab-core1   Et2
+#                                      Et3                                       site lab-branch
+#                                       +-------------------------------- Et1 lab-br1 Et2 -- lab-host-br1
+#   Routed access: every switch-to-switch link is a routed /31 running OSPF; VLANs are local to one switch.
+#   (vEOS under QEMU files 802.1Q-tagged frames under VLAN 1, so VLAN trunks between lab switches do not work.)
+#
+# Two Docker networks:
+#   mgmt (MGMT_NETWORK, default netops-mgmt, 172.31.0.0/24): switch management only. Each switch container's
+#        address there is the switch's management address (SSH 22 and SNMP 161/udp forwarded into Management1).
+#        The platform's runner, Oxidized and Netdisco join it. End hosts never do.
+#   wire (netops-lab-wire, 172.31.255.0/24, internal): carries the cables. Each cable is a UDP tunnel between two
+#        containers; LINKS / LINK list them as "<local udp port>:<peer wire address>:<peer udp port>" in Ethernet1,
+#        Ethernet2... order. Cable N uses UDP port 1000N on both ends.
 #
 #   docker network create --subnet 172.31.0.0/24 netops-mgmt        # once, if the platform has not
 #   VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/secrets \
 #     docker compose -f lab/devices/compose.yaml up -d --build
 #   docker attach lab-sw1                                             # console; detach with Ctrl-P Ctrl-Q
+#   docker exec -it lab-host-user1 ping 192.168.110.11                # traffic through the lab
 #
 # LAB_SECRETS holds one value per file: lab_admin_password, lab_ro_password, lab_rw_password,
-# lab_snmp_community. Add a switch: copy a service block, give it a new address, serial, MAC and config.
+# lab_snmp_community. Add a switch: copy a service block, give it new addresses, serial, MAC, config and cables.
 name: netops-lab
 x-veos: &veos
   build: ./veos
@@ -18,36 +37,113 @@ x-veos: &veos
   restart: unless-stopped
   mem_limit: 2560m
   secrets: [lab_admin_password, lab_ro_password, lab_rw_password, lab_snmp_community]
+x-host: &host
+  build: ./host
+  image: netops/lab-host:1
+  init: true
+  restart: unless-stopped
+  mem_limit: 64m
+  cap_add: [NET_ADMIN]
+  devices: [/dev/net/tun]
+x-image: &image {type: bind, source: '${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}', target: /images, read_only: true}
 services:
+  lab-core1:
+    <<: *veos
+    container_name: lab-core1
+    hostname: lab-core1
+    environment:
+      SERIAL: LABCORE00001
+      SYSTEM_MAC: '52:54:00:31:0a:00'
+      MGMT_ADDRESS: 172.31.0.10
+      LINKS: >-
+        10002:172.31.255.11:10002
+        10003:172.31.255.12:10003
+        10004:172.31.255.13:10004
+    volumes:
+      - *image
+      - {type: bind, source: ./configs/lab-core1.cfg, target: /etc/veos/startup-config, read_only: true}
+      - lab-core1:/var/lib/veos
+    networks: {mgmt: {ipv4_address: 172.31.0.10}, wire: {ipv4_address: 172.31.255.10}}
   lab-sw1:
     <<: *veos
     container_name: lab-sw1
     hostname: lab-sw1
     environment:
       SERIAL: LABSW1000001
-      SYSTEM_MAC: '52:54:00:31:00:11'
-      LINKS: '10001:172.31.0.12:10001'   # Ethernet1 -> lab-sw2 Ethernet1
+      SYSTEM_MAC: '52:54:00:31:0b:00'
+      MGMT_ADDRESS: 172.31.0.11
+      LINKS: >-
+        10001:172.31.255.12:10001
+        10005:172.31.255.21:10005
+        10002:172.31.255.10:10002
+        10006:172.31.255.22:10006
     volumes:
-      - {type: bind, source: '${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}', target: /images, read_only: true}
+      - *image
       - {type: bind, source: ./configs/lab-sw1.cfg, target: /etc/veos/startup-config, read_only: true}
       - lab-sw1:/var/lib/veos
-    networks: {mgmt: {ipv4_address: 172.31.0.11}}
+    networks: {mgmt: {ipv4_address: 172.31.0.11}, wire: {ipv4_address: 172.31.255.11}}
   lab-sw2:
     <<: *veos
     container_name: lab-sw2
     hostname: lab-sw2
     environment:
       SERIAL: LABSW1000002
-      SYSTEM_MAC: '52:54:00:31:00:12'
-      LINKS: '10001:172.31.0.11:10001'   # Ethernet1 -> lab-sw1 Ethernet1
+      SYSTEM_MAC: '52:54:00:31:0c:00'
+      MGMT_ADDRESS: 172.31.0.12
+      LINKS: >-
+        10001:172.31.255.11:10001
+        10007:172.31.255.23:10007
+        10003:172.31.255.10:10003
     volumes:
-      - {type: bind, source: '${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}', target: /images, read_only: true}
+      - *image
       - {type: bind, source: ./configs/lab-sw2.cfg, target: /etc/veos/startup-config, read_only: true}
       - lab-sw2:/var/lib/veos
-    networks: {mgmt: {ipv4_address: 172.31.0.12}}
+    networks: {mgmt: {ipv4_address: 172.31.0.12}, wire: {ipv4_address: 172.31.255.12}}
+  lab-br1:
+    <<: *veos
+    container_name: lab-br1
+    hostname: lab-br1
+    environment:
+      SERIAL: LABBR1000001
+      SYSTEM_MAC: '52:54:00:31:0d:00'
+      MGMT_ADDRESS: 172.31.0.13
+      LINKS: >-
+        10004:172.31.255.10:10004
+        10008:172.31.255.24:10008
+    volumes:
+      - *image
+      - {type: bind, source: ./configs/lab-br1.cfg, target: /etc/veos/startup-config, read_only: true}
+      - lab-br1:/var/lib/veos
+    networks: {mgmt: {ipv4_address: 172.31.0.13}, wire: {ipv4_address: 172.31.255.13}}
+  lab-host-user1:
+    <<: *host
+    container_name: lab-host-user1
+    hostname: lab-host-user1
+    environment: {LINK: '10005:172.31.255.11:10005', ADDRESS: 192.168.10.11/24, GATEWAY: 192.168.10.1, MAC: '52:54:00:31:15:01'}
+    networks: {wire: {ipv4_address: 172.31.255.21}}
+  lab-host-srv1:
+    <<: *host
+    container_name: lab-host-srv1
+    hostname: lab-host-srv1
+    environment: {LINK: '10006:172.31.255.11:10006', ADDRESS: 192.168.20.11/24, GATEWAY: 192.168.20.1, MAC: '52:54:00:31:16:01'}
+    networks: {wire: {ipv4_address: 172.31.255.22}}
+  lab-host-user2:
+    <<: *host
+    container_name: lab-host-user2
+    hostname: lab-host-user2
+    environment: {LINK: '10007:172.31.255.12:10007', ADDRESS: 192.168.12.11/24, GATEWAY: 192.168.12.1, MAC: '52:54:00:31:17:01'}
+    networks: {wire: {ipv4_address: 172.31.255.23}}
+  lab-host-br1:
+    <<: *host
+    container_name: lab-host-br1
+    hostname: lab-host-br1
+    environment: {LINK: '10008:172.31.255.13:10008', ADDRESS: 192.168.110.11/24, GATEWAY: 192.168.110.1, MAC: '52:54:00:31:18:01'}
+    networks: {wire: {ipv4_address: 172.31.255.24}}
 volumes:
+  lab-core1: {}
   lab-sw1: {}
   lab-sw2: {}
+  lab-br1: {}
 secrets:
   lab_admin_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_admin_password'}
   lab_ro_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_ro_password'}
@@ -57,3 +153,7 @@ networks:
   mgmt:
     name: ${MGMT_NETWORK:-netops-mgmt}
     external: true
+  wire:
+    name: netops-lab-wire
+    internal: true
+    ipam: {config: [{subnet: 172.31.255.0/24}]}

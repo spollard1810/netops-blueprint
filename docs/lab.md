@@ -1,21 +1,58 @@
 # Lab: vEOS switches, FRR routers and simulators
 
-## vEOS lab switches
+## Lab networks (vEOS switches and end hosts)
 
-Two Arista vEOS 4.23 switches run as containers (`lab/devices/`, QEMU under KVM): `lab-sw1` (172.31.0.11) and
-`lab-sw2` (172.31.0.12) on the `netops-mgmt` Docker network, cabled Ethernet1 to Ethernet1 through a UDP tunnel.
-Each container's address is the switch's management address (SSH 22, SNMP 161/udp forwarded into Management1).
-The reviewed lab inventory is `inventory/devices.yml`; the vEOS device type is a local catalog entry
-(`catalog/device-types/Arista/vEOS.yaml`). Lab only: closed network, never production addresses or accounts.
+Four Arista vEOS 4.23 switches and four Linux end hosts run as containers (`lab/devices/`; switches under QEMU/KVM).
+Two sites, four host networks, routed access: every switch-to-switch link is a routed /31 running OSPF area 0 and
+each VLAN lives on one switch, which is its gateway. (vEOS under QEMU files 802.1Q-tagged frames under VLAN 1, so
+VLAN trunks between lab switches do not work; real hardware is not affected.)
+
+```mermaid
+flowchart LR
+  user1["lab-host-user1<br/>192.168.10.11"] ---|Et2| sw1["lab-sw1<br/>172.31.0.11"]
+  srv1["lab-host-srv1<br/>192.168.20.11"] ---|Et4| sw1
+  user2["lab-host-user2<br/>192.168.12.11"] ---|Et2| sw2["lab-sw2<br/>172.31.0.12"]
+  sw1 ---|"Et1 - Et1<br/>192.168.255.6/31"| sw2
+  sw1 ---|"Et3 - Et1<br/>192.168.255.2/31"| core["lab-core1<br/>172.31.0.10"]
+  sw2 ---|"Et3 - Et2<br/>192.168.255.4/31"| core
+  core ---|"Et3 - Et1<br/>192.168.255.0/31"| br1["lab-br1<br/>172.31.0.13<br/>site lab-branch"]
+  br1 ---|Et2| bru["lab-host-br1<br/>192.168.110.11"]
+```
+
+| Network | VLAN | Subnet | Gateway | Port |
+|---|---|---|---|---|
+| Users, lab-sw1 | 10 `lab-users` | 192.168.10.0/24 | lab-sw1 192.168.10.1 | lab-sw1 Et2 |
+| Servers, lab-sw1 | 20 `lab-servers` | 192.168.20.0/24 | lab-sw1 192.168.20.1 | lab-sw1 Et4 |
+| Users, lab-sw2 | 10 `lab-users` | 192.168.12.0/24 | lab-sw2 192.168.12.1 | lab-sw2 Et2 |
+| Branch users, lab-br1 | 110 `branch-users` | 192.168.110.0/24 | lab-br1 192.168.110.1 | lab-br1 Et2 |
+| Switch-to-switch links | routed | 192.168.255.0/29 (four /31s) | OSPF area 0 | see diagram |
+| Switch management | — | 172.31.0.0/24 (`netops-mgmt`) | — | every switch's Management1 |
+
+Each switch container's address on `netops-mgmt` is the switch's management address (SSH 22 and SNMP 161/udp are
+forwarded into Management1 on that address only; QEMU's `restrict=on` keeps the switches from opening connections
+out). Cables are UDP tunnels on a separate internal Docker network (`netops-lab-wire`, 172.31.255.0/24); end hosts
+sit only on that network, so they reach the management plane of nothing. The reviewed lab inventory is
+`inventory/devices.yml`; the vEOS device type is a local catalog entry (`catalog/device-types/Arista/vEOS.yaml`).
+Lab only: closed network, never production addresses or accounts.
+
+The startup configurations test the configuration standard on purpose: `lab-core1` and `lab-br1` meet it,
+`lab-sw1` lacks its `logging host` and `lab-sw2` has SNMP location `lab rack 2` and an extra VLAN 99. NetBox's
+Config Compliances list shows both outcomes.
 
 ```sh
 docker network create --subnet 172.31.0.0/24 netops-mgmt         # once (foundation.sh creates it too)
 VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/lab-secrets \
   docker compose -f lab/devices/compose.yaml up -d --build          # first boot ~3 min
+sh lab/devices/trust.sh                                             # after first boot: record host keys (Oxidized, OpenBao)
+docker exec -it lab-host-user1 ping 192.168.110.11                  # users -> branch: sw1, core, br1 (OSPF)
 docker attach lab-sw1                                               # console; detach Ctrl-P Ctrl-Q
-docker compose -p netops-lab stop                                   # power both switches off (flash keeps the saved config)
-docker compose -p netops-lab start                                  # boot them again (~3 min until SSH answers)
+docker compose -p netops-lab stop                                   # power the lab off (flash keeps the saved config)
+docker compose -p netops-lab start                                  # boot it again (~3 min until SSH answers)
 ```
+
+Into NetBox: run `sync_archive` (NetOps write, after its plan) for each switch once Oxidized has fetched it; the
+first sync creates the site `lab-branch`, then `sh automation/standards-objects.sh plan` / `apply <sha256>` assigns
+its standard values (`standards/contexts/site-lab-branch.yml`).
 
 `VEOS_IMAGE_DIR` holds `hda.qcow2` and `cdrom.iso` from the reviewed vEOS tgz (not in Git). `LAB_SECRETS` holds
 `lab_admin_password`, `lab_ro_password`, `lab_rw_password`, `lab_snmp_community`. First start writes the startup
@@ -23,8 +60,8 @@ config (`lab/devices/configs/*.cfg`), serial, MAC and "ZTP off" onto the flash; 
 delete the volume to factory-reset. Accounts: `netops-ro` (Oxidized, Netdisco checks, plans), `netops-rw` (approved
 applies, stored only at `devices/write` in OpenBao), `admin` (console).
 
-What the lab proves end to end: Oxidized archives both configurations (encrypted commits in `config-archive`);
-Netdisco discovers both switches and their LLDP link (no end hosts sit behind Ethernet2, so there is no MAC history yet); `description plan` (NetOps) prints a SHA256;
+What the lab proves end to end: Oxidized archives every configuration (encrypted commits in `config-archive`);
+Netdisco discovers the switches, their LLDP links and the end hosts' MACs and ARP entries; `description plan` (NetOps) prints a SHA256;
 `description` (NetOps write) with that SHA256 backs up, writes `Ethernet2`, reads it back and saves it to startup (it survives `docker restart lab-sw1`); a wrong digest and an
 undeclared `approval` on the plan template are refused. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
 Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS

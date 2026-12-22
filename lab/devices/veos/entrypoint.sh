@@ -6,11 +6,13 @@
 #
 # Environment (set per switch in lab/devices/compose.yaml):
 #   SERIAL, SYSTEM_MAC   identity reported by `show inventory` / `show version`
+#   MGMT_ADDRESS         the container's management-network address: SSH and SNMP are forwarded only there,
+#                        so nothing on the cable network can reach the switch's management plane
 #   LINKS                space-separated data ports: "<local udp port>:<peer address>:<peer udp port>"
 #                        in Ethernet1, Ethernet2... order (a UDP tunnel per cable between containers)
 # Secrets (files under /run/secrets): lab_admin_password, lab_ro_password, lab_rw_password, lab_snmp_community
 set -euo pipefail
-: "${SERIAL:?}" "${SYSTEM_MAC:?}"
+: "${SERIAL:?}" "${SYSTEM_MAC:?}" "${MGMT_ADDRESS:?}"
 disk=/var/lib/veos/hda.raw
 config=/etc/veos/startup-config
 
@@ -39,8 +41,9 @@ if [ ! -s "$disk" ]; then
   mv "$disk.tmp" "$disk"
 fi
 
-# Management1: QEMU user networking; SSH and SNMP on the container address reach the switch.
-nics=(-netdev "user,id=mgmt,net=10.0.2.0/24,hostfwd=tcp::22-:22,hostfwd=udp::161-:161"
+# Management1: QEMU user networking; SSH and SNMP on the management address reach the switch. restrict=on: the
+# switch itself cannot open connections through it (no route from the lab to the host or the internet).
+nics=(-netdev "user,id=mgmt,net=10.0.2.0/24,restrict=on,hostfwd=tcp:$MGMT_ADDRESS:22-:22,hostfwd=udp:$MGMT_ADDRESS:161-:161"
       -device "e1000,netdev=mgmt,mac=${SYSTEM_MAC%:*}:01")
 index=1
 for link in ${LINKS:-}; do

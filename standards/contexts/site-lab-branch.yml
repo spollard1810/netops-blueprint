@@ -1,0 +1,6 @@
+# Site "lab-branch": NetBox config context "Standard - site lab-branch". Overrides the global values for that site only.
+snmp:
+  contact: network-lab
+  location: branch rack 1
+vlans:
+  - {id: 110, name: branch-users}
