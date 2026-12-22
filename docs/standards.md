@@ -15,8 +15,11 @@ plugin. The only netops code involved is the Oxidized hook that publishes what e
 | What the standard renders for a switch | Device page > Render Config |
 
 The compliance list updates when its script runs: Customization > Scripts > **ConfigDiffScript**, with
-*Data source* = `Observed state` and *Name template* = `standard/{{ object.name }}.cfg`. Use **Schedule at** with
-an interval (e.g. 1440 minutes) so it runs daily after Oxidized.
+*Site* = one site, *Data source* = `Observed state` and *Name template* = `standard/{{ object.name }}.cfg`. Use
+**Schedule at** with an interval (e.g. 60 minutes): one schedule per site, so a new switch is checked without
+editing the schedule; a new site needs its own. The data sources sync on every push to their repository (Gitea
+webhooks from `automation/review-setup.sh`), never on a NetBox timer: a timer keeps the data source "queued" and
+the script then refuses to run.
 
 ## How it fits together
 
@@ -69,8 +72,8 @@ A device's local context data would override all of them.
 | New platform | `standards/platforms/<p>.yml`, its configlets, a context line and a `platforms:` line in `netbox.yml` |
 
 After merging:
-- configlet changes reach NetBox at the next data source sync (hourly, or Operations > Data Sources > Standards >
-  Sync): the config template syncs itself;
+- configlet changes reach NetBox when the merge lands (the push webhook syncs the Standards data source): the
+  config template syncs itself;
 - value changes (`standards/contexts/`, `platforms/`, `models/`) and new or reassigned contexts or platforms:
   `sh automation/standards-objects.sh plan`, then `apply <sha256>`. NetBox 4.7's API cannot switch on auto-sync for
   config contexts, so the plan lists a re-sync for each context older than the last data source sync;
