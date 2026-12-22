@@ -1,3 +1,7 @@
 *
 !deploy/compose/netbox/plugin-requirements.txt
 !deploy/compose/netbox/plugins.py
+!deploy/compose/netbox/netops_netbox
+!deploy/compose/netbox/scripts/netops.py
+!apps/automation/netops/sections.py
+**/__pycache__

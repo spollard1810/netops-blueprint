@@ -1,4 +1,5 @@
 """Semaphore access as code: automation/access.yml (who is a member of which project, with which role).
+NetBox group membership from the same file: tools/netbox_access.py.
 
 `python -m tools.access check | members`
   check     validate the file (automation/validate.sh, automation/semaphore-objects.sh)
@@ -15,15 +16,18 @@ import yaml
 FILE = Path(__file__).resolve().parents[1] / "automation" / "access.yml"
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,127}")
 READ, WRITE = "NetOps", "NetOps write"
+PROJECTS = {"read": READ, "write": WRITE}
 
 
 def load(path=FILE):
     doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(doc, dict) or doc.keys() != {"people", "viewers"}:
-        raise ValueError("access.yml needs exactly people and viewers")
-    people, viewers = doc["people"], doc["viewers"]
-    if not isinstance(people, dict) or not isinstance(viewers, list):
-        raise ValueError("people is a mapping ({} when empty), viewers a list ([] when empty)")
+    if not isinstance(doc, dict) or doc.keys() != {"people", "viewers", "services"}:
+        raise ValueError("access.yml needs exactly people, viewers and services")
+    people, viewers, services = doc["people"], doc["viewers"], doc["services"]
+    if not isinstance(people, dict) or not isinstance(viewers, list) or not isinstance(services, dict):
+        raise ValueError(
+            "people and services are mappings ({} when empty), viewers a list ([] when empty)"
+        )
     owner = {}
 
     def claim(account, who):
@@ -44,6 +48,10 @@ def load(path=FILE):
             claim(account, person)
     for account in viewers:
         claim(account, "viewers")
+    for account, projects in services.items():
+        if not isinstance(projects, list) or not projects or set(projects) - set(PROJECTS):
+            raise ValueError(f"service {account}: projects must be a non-empty list of read, write")
+        claim(account, "services")
     return doc
 
 
@@ -54,7 +62,11 @@ def members(doc):
     write = {
         roles["privileged"]: "task_runner" for roles in doc["people"].values() if "privileged" in roles
     }
-    return {READ: read, WRITE: write}
+    out = {READ: read, WRITE: write}
+    for account, projects in doc["services"].items():
+        for project in projects:
+            out[PROJECTS[project]][account] = "task_runner"
+    return out
 
 
 if __name__ == "__main__":

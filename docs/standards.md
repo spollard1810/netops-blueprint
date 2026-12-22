@@ -38,8 +38,9 @@ flowchart LR
   (`deploy/compose/oxidized/sanitize.rb`), then a second check refuses to publish a device if anything still looks
   like a password hash, type-7 key, clear-text password or SNMP community. The exact config with secrets stays only
   in the encrypted archive. Pull-request change review reads the current value from it.
-- **`standard/<device>.cfg`**: only the lines the standard owns, in the standard's block order. This is what the
-  plugin compares, so lines nobody standardized (ACLs, routing, interfaces) never show as noise.
+- **`standard/<device>.cfg`**: only the lines the standard owns, in the standard's block order (a block's `children`
+  limits which lines inside it count). This is what the plugin compares, so lines nobody standardized (ACLs,
+  routing, SVIs, addresses on routed ports) never show as noise.
 - **`facts/<device>.yml`**: model, serial and firmware; used by pull-request change review and the device sync.
 
 ## The standard: configlets in a hierarchy
@@ -49,9 +50,9 @@ standards/
   root.j2                      the one NetBox config template; includes each block's configlet in order
   netbox.yml                   which NetBox objects exist and where each context applies
   platforms/<platform>.yml     per platform: block order, configlet per block, which running-config lines a block owns
-  configlets/<platform>/*.j2   one file per block: hostname, snmp, dns, aaa, vlans, ntp, logging, banner
+  configlets/<platform>/*.j2   one file per block: hostname, snmp, dns, aaa, vlans, interfaces, ntp, logging, banner
   configlets/ios/c2960x_snmp.j2  a model-specific configlet
-  contexts/global.yml          company-wide values (servers, banner, VLANs)
+  contexts/global.yml          company-wide values (servers, banner)
   contexts/site-<site>.yml     per-site values (SNMP location, ...)
   models/<model>.yml           points one block of a platform at a model-specific configlet
 ```
@@ -64,7 +65,8 @@ A device's local context data would override all of them.
 
 | Change | Edit |
 |---|---|
-| New NTP / syslog / DNS / TACACS server, banner text, VLAN | `standards/contexts/global.yml` (or a site file) |
+| New NTP / syslog / DNS / TACACS server, banner text | `standards/contexts/global.yml` (or a site file) |
+| A VLAN, a port's description, state or VLANs | NetBox data, not this repository: [docs/intent-push.md](intent-push.md) (blocks in `push`) |
 | Different value at one site | New `standards/contexts/site-<site>.yml` + a line in `standards/netbox.yml` (`sites: [<site>]`) |
 | Change how a block is written on one platform | Its configlet, e.g. `standards/configlets/eos/ntp.j2` |
 | Different configlet for one model | New configlet + `standards/models/<model>.yml` + a line in `netbox.yml` (`device_types: [<slug>]`) |

@@ -5,6 +5,13 @@
 locals {
   access = yamldecode(file("${path.module}/../../automation/access.yml"))
 
+  # Service accounts (automation/access.yml `services`): Task Runner in each listed project.
+  services = flatten([
+    for account, projects in local.access.services : [
+      for project in projects : { key = "${project}/${lower(account)}", project = project, username = account }
+    ]
+  ])
+
   members = merge(
     { for person, roles in local.access.people : "read/${lower(roles.operator)}" => {
       project = "read", username = roles.operator, role = "task_runner"
@@ -15,6 +22,7 @@ locals {
     { for account in local.access.viewers : "read/${lower(account)}" => {
       project = "read", username = account, role = "guest"
     } },
+    { for s in local.services : s.key => { project = s.project, username = s.username, role = "task_runner" } },
   )
 }
 

@@ -1,0 +1,269 @@
+"""NetBox intent push: owned sections and exact lines (netops.sections), the push gate (netops.intent), and the
+configlets that turn NetBox data into those sections."""
+
+import os
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import yaml
+from jinja2 import FileSystemLoader
+from jinja2.sandbox import SandboxedEnvironment
+
+from netops import Refused, change, intent, sections
+from netops_inventory.model import inventory
+
+ROOT = Path(__file__).resolve().parents[1]
+LEAF = next(d for d in inventory(ROOT / "examples/inventory.yml") if d.name == "leaf-01")
+EOS_INFO = "Arista DCS-7050SX3-48YC8-F\nSerial number: LAB1004\nSoftware image version: 4.32.2F"
+STANDARD = yaml.safe_load((ROOT / "standards/platforms/eos.yml").read_text(encoding="utf-8"))[
+    "standard"
+]
+
+# A switch as EOS prints it: two VLANs, a routed uplink, an access port, a trunk, an unused port, plus lines no
+# pushed section owns (spanning-tree, the routed port's address).
+RUNNING = """hostname leaf-01
+spanning-tree mode mstp
+!
+vlan 10
+   name users
+   state active
+!
+vlan 20
+   name servers
+!
+interface Ethernet1
+   description core-01 Ethernet3
+   no switchport
+   ip address 192.0.2.1/31
+!
+interface Ethernet2
+   description users access port
+   switchport access vlan 10
+   spanning-tree portfast
+!
+interface Ethernet3
+   description to leaf-02
+   switchport trunk allowed vlan 10,20
+   switchport mode trunk
+!
+interface Ethernet4
+!
+interface Management1
+   ip address 10.0.0.5/24
+"""
+
+
+def owned_text(config):
+    return sections.text(sections.owned(config, STANDARD, STANDARD["push"]))
+
+
+class Sections(unittest.TestCase):
+    def test_only_owned_lines_of_owned_blocks_are_compared(self):
+        self.assertEqual(
+            owned_text(RUNNING),
+            "vlan 10\n   name users\nvlan 20\n   name servers\n"
+            "interface Ethernet1\n   description core-01 Ethernet3\n"
+            "interface Ethernet2\n   description users access port\n   switchport access vlan 10\n"
+            "interface Ethernet3\n   description to leaf-02\n   switchport trunk allowed vlan 10,20\n"
+            "   switchport mode trunk\n"
+            "interface Ethernet4\n",
+        )
+
+    def test_a_new_value_replaces_the_old_one_without_negating_it_first(self):
+        intended = RUNNING.replace("allowed vlan 10,20", "allowed vlan 10,20,30").replace(
+            "users access port", "users port"
+        )
+        changes = sections.plan("eos", STANDARD, RUNNING, intended)["changes"]
+        self.assertEqual(
+            changes,
+            [
+                {"parents": ["interface Ethernet2"], "lines": ["description users port"]},
+                {
+                    "parents": ["interface Ethernet3"],
+                    "lines": ["switchport trunk allowed vlan 10,20,30"],
+                },
+            ],
+        )
+
+    def test_removing_values_negates_them_and_a_description_without_its_text(self):
+        intended = RUNNING.replace("   description users access port\n", "").replace(
+            "   switchport access vlan 10\n", ""
+        )
+        changes = sections.plan("eos", STANDARD, RUNNING, intended)["changes"]
+        self.assertEqual(
+            changes,
+            [
+                {
+                    "parents": ["interface Ethernet2"],
+                    "lines": ["no description", "no switchport access vlan 10"],
+                }
+            ],
+        )
+
+    def test_a_vlan_exists_before_a_port_uses_it_and_goes_after_the_last_port_left(self):
+        intended = (
+            RUNNING.replace("vlan 20\n   name servers\n", "vlan 30\n")
+            .replace("switchport access vlan 10", "switchport access vlan 30")
+            .replace("allowed vlan 10,20", "allowed vlan 10")
+        )
+        plan = sections.plan("eos", STANDARD, RUNNING, intended)
+        self.assertEqual(plan["changes"][0], {"parents": [], "lines": ["vlan 30"]})
+        self.assertEqual(plan["changes"][-1], {"parents": [], "lines": ["no vlan 20"]})
+        self.assertEqual(
+            sections.render(plan["rollback"]).splitlines()[-1],
+            "no vlan 30",
+            "rollback removes the new VLAN",
+        )
+
+    def test_a_port_missing_on_either_side_is_refused_not_negated(self):
+        missing = RUNNING.replace("interface Ethernet4\n", "")
+        with self.assertRaisesRegex(ValueError, "on the switch, not in NetBox: interface Ethernet4"):
+            sections.plan("eos", STANDARD, RUNNING, missing)
+        with self.assertRaisesRegex(ValueError, "in NetBox, not on the switch: interface Ethernet4"):
+            sections.plan("eos", STANDARD, missing, RUNNING)
+
+    def test_vlan_lists_print_like_the_switch(self):
+        self.assertEqual(sections.vlan_list([40, 10, 11, 20, 21, 22], "eos"), "10-11,20-22,40")
+        self.assertEqual(sections.vlan_list([10, 11, 20, 21, 22], "ios"), "10,11,20-22")
+        self.assertEqual(sections.vlan_list([], "eos"), "none")
+
+
+@patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "standards")})
+class PushGate(unittest.TestCase):
+    INTENDED = RUNNING.replace("users access port", "users port")
+
+    def gate(self, running=RUNNING, intended=INTENDED, approval=None, **kwargs):
+        raw = {"info": EOS_INFO, "config": running}
+        return intent.push(LEAF, raw, approval, render=lambda device, facts: intended, **kwargs)
+
+    def test_first_pass_names_only_the_reviewed_endpoint(self):
+        found = intent.push(LEAF, None)
+        self.assertEqual(found["target"], change.target(LEAF))
+
+    @patch("netops.backup.save", return_value="a" * 40)
+    def test_plan_push_and_read_back(self, save):
+        plan = self.gate()
+        self.assertFalse(plan["converged"])
+        self.assertEqual(plan["send"], "interface Ethernet2\n   description users port\n")
+        self.assertEqual(plan["rollback"], "interface Ethernet2\n   description users access port\n")
+        self.assertIsNone(plan["backup"])
+        save.assert_not_called()
+        pushed = self.gate(approval=plan["sha256"])
+        self.assertEqual(pushed["backup"], "a" * 40)
+        self.assertEqual(pushed["write"]["changes"], plan["write"]["changes"])
+        verified = self.gate(running=self.INTENDED, approval=plan["sha256"], verify=True)
+        self.assertEqual(verified["status"], "verified running config")
+        with self.assertRaisesRegex(Refused, "still differs"):
+            self.gate(approval=plan["sha256"], verify=True)
+
+    @patch("netops.backup.save", return_value="a" * 40)
+    def test_a_push_refuses_when_the_switch_or_netbox_moved_since_the_plan(self, save):
+        digest = self.gate()["sha256"]
+        moved_switch = RUNNING.replace("allowed vlan 10,20", "allowed vlan 10")
+        moved_netbox = self.INTENDED.replace("to leaf-02", "to leaf-03")
+        for running, intended in ((moved_switch, self.INTENDED), (RUNNING, moved_netbox)):
+            with (
+                self.subTest(running=running == RUNNING),
+                self.assertRaisesRegex(Refused, "plan again"),
+            ):
+                self.gate(running=running, intended=intended, approval=digest)
+        save.assert_not_called()
+
+    def test_nothing_to_push_when_the_switch_matches(self):
+        found = self.gate(running=self.INTENDED)
+        self.assertTrue(found["converged"])
+        self.assertEqual(found["send"], "")
+
+    def test_lines_the_cli_would_misread_are_refused(self):
+        with self.assertRaisesRegex(Refused, "printable ASCII"):
+            self.gate(intended=RUNNING.replace("users access port", "users? port"))
+
+    def test_netbox_must_know_the_same_hardware(self):
+        class FakeNetBox:
+            def one(self, path, **query):
+                return {"id": 7, "serial": "OTHER"}
+
+        with (
+            patch("netops.netbox.NetBox", FakeNetBox),
+            self.assertRaisesRegex(Refused, "sync the device"),
+        ):
+            intent.rendered(LEAF, SimpleNamespace(serial="LAB1004"))
+
+
+class Rows(list):
+    """A related-object manager as the configlets use it (`.all()`)."""
+
+    def all(self):
+        return self
+
+
+def port(name, description="", enabled=True, mode=None, untagged=None, tagged=()):
+    return SimpleNamespace(
+        name=name,
+        description=description,
+        enabled=enabled,
+        mode=mode,
+        mgmt_only=False,
+        untagged_vlan=SimpleNamespace(vid=untagged) if untagged else None,
+        tagged_vlans=Rows(SimpleNamespace(vid=v) for v in tagged),
+    )
+
+
+def render(platform, block, interfaces=(), vlans=()):
+    env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
+    env.filters["vlan_list"] = sections.vlan_list
+    device = SimpleNamespace(
+        name="sw",
+        interfaces=Rows(interfaces),
+        site=SimpleNamespace(vlans=Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)),
+    )
+    text = env.get_template(f"standards/configlets/{platform}/{block}.j2").render(device=device)
+    return "".join(line + "\n" for line in text.splitlines() if line.strip())
+
+
+class Configlets(unittest.TestCase):
+    PORTS = (
+        port("Ethernet1", "core-01 Ethernet3"),
+        port("Ethernet2", "users access port", mode="access", untagged=10),
+        port("Ethernet3", "to leaf-02", mode="tagged", tagged=(20, 10)),
+        port("Ethernet4"),
+        port("Management1", "oob"),
+    )
+
+    def test_eos_netbox_data_renders_what_the_switch_prints(self):
+        rendered = render(
+            "eos", "vlans", vlans=((10, "users"), (20, "servers"), (1, "default"))
+        ) + render("eos", "interfaces", self.PORTS)
+        self.assertEqual(rendered, owned_text(RUNNING))
+
+    def test_eos_trunk_native_vlan_and_a_disabled_port(self):
+        rendered = render(
+            "eos",
+            "interfaces",
+            (port("Ethernet5", mode="tagged-all", untagged=99), port("Ethernet6", enabled=False)),
+        )
+        self.assertEqual(
+            rendered,
+            "interface Ethernet5\n   switchport trunk native vlan 99\n   switchport mode trunk\n"
+            "interface Ethernet6\n   shutdown\n",
+        )
+
+    def test_ios_ports_name_the_access_mode(self):
+        rendered = render(
+            "ios",
+            "interfaces",
+            (
+                port("GigabitEthernet1/0/1", "users", mode="access", untagged=10),
+                port("GigabitEthernet1/0/2", mode="tagged", tagged=(10, 11, 12), enabled=False),
+                port("Vlan10", "gateway"),
+            ),
+        )
+        self.assertEqual(
+            rendered,
+            "interface GigabitEthernet1/0/1\n description users\n switchport access vlan 10\n"
+            " switchport mode access\n"
+            "interface GigabitEthernet1/0/2\n switchport trunk allowed vlan 10-12\n switchport mode trunk\n"
+            " shutdown\n",
+        )

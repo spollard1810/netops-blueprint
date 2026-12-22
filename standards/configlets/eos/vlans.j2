@@ -1,4 +1,6 @@
-{% for vlan in vlans | default([]) %}
-vlan {{ vlan.id }}
+{#- VLAN definitions: every VLAN assigned to the device's site in NetBox (IPAM > VLANs, Site = this site).
+    Pushed by NetBox (standards/platforms/eos.yml `push`). VLAN 1 always exists and is never listed. -#}
+{% for vlan in device.site.vlans.all() if vlan.vid != 1 %}
+vlan {{ vlan.vid }}
    name {{ vlan.name }}
 {% endfor %}

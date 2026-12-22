@@ -1,4 +1,4 @@
-# NetBox plugins, baked into the image (deploy/compose/netbox/Dockerfile).
+# NetBox plugins, baked into the image (deploy/compose/netbox/Dockerfile). Licences: docs/platform.md#licences.
 #
 # netbox-config-diff: Config Diff Plugin > Config Compliances shows, per device, the rendered configuration standard
 # (config template "Configuration standard", standards/) against standard/<device>.cfg in the "Observed state" data
@@ -7,7 +7,34 @@
 #     on the device management network, so it can neither read nor push a device;
 #   * nobody is granted netbox_config_diff.approve_configurationrequest, so Configuration Requests can never be
 #     approved or scheduled. Device writes happen only through Semaphore (automation/write/).
-# The patch preview uses the plugin's own hier_config version; the lines a change sends are the ones its
-# pull request review shows (tools/review.py) and its Semaphore plan prints.
-PLUGINS = ["netbox_config_diff"]
-PLUGINS_CONFIG = {"netbox_config_diff": {"USERNAME": "", "PASSWORD": ""}}
+#
+# netops_netbox (deploy/compose/netbox/netops_netbox): interface and VLAN intent changes only inside a branch, the
+# branch preview, and the Plan / Push scripts, which start the Semaphore job `intent` (docs/intent-push.md).
+#
+# netbox_branching: changes are staged in a branch; merging the branch is the approval. It must be the last plugin,
+# and it needs its database wrapper and router (below).
+import sys
+from os import environ
+
+from netbox_branching.utilities import DynamicSchemaDict
+
+PLUGINS = ["netbox_config_diff", "netops_netbox", "netbox_branching"]
+PLUGINS_CONFIG = {
+    "netbox_config_diff": {"USERNAME": "", "PASSWORD": ""},
+    "netops_netbox": {
+        # Inside the compose network; the token (compose secret) is written by automation/push-setup.sh.
+        "semaphore_internal": environ.get("SEMAPHORE_INTERNAL", "http://semaphore:3000"),
+        # How people open Semaphore (links in script output).
+        "semaphore_url": environ.get("SEMAPHORE_URL", "https://semaphore.netops.internal:8443"),
+        "semaphore_token_file": "/run/secrets/netbox_semaphore_token",
+    },
+    "netbox_branching": {
+        # Merged branches are archived (schema dropped, history kept) after 30 days; until then they can be reverted.
+        "auto_archive_days": 30,
+    },
+}
+
+# The database settings netbox-docker built in configuration.py (loaded before this file), wrapped so each branch
+# gets its own schema.
+DATABASES = DynamicSchemaDict(sys.modules["netbox.configuration.configuration"].DATABASES)
+DATABASE_ROUTERS = ["netbox_branching.database.BranchAwareRouter"]

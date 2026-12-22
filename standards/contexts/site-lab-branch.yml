@@ -2,5 +2,3 @@
 snmp:
   contact: network-lab
   location: branch rack 1
-vlans:
-  - {id: 110, name: branch-users}

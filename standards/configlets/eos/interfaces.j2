@@ -1,0 +1,32 @@
+{#- Ethernet ports from NetBox interfaces. Pushed by NetBox (standards/platforms/eos.yml `push`).
+    Owned per port: description, shutdown and the switchport mode/VLAN lines; everything else in the interface
+    (addresses, `no switchport`, speed, spanning-tree) stays on the switch untouched.
+      NetBox field            EOS line
+      Description             description ...
+      Enabled (off)           shutdown
+      802.1Q Mode: Access     switchport access vlan <untagged VLAN>   (VLAN 1: no line, the EOS default)
+      802.1Q Mode: Tagged     switchport trunk native vlan <untagged VLAN>, trunk allowed vlan <tagged>, mode trunk
+      802.1Q Mode: Tagged All switchport trunk native vlan <untagged VLAN>, switchport mode trunk
+      no mode                 no switchport lines (routed ports, unused ports)
+    Lines are in the order EOS prints them (the compliance view compares in order).
+    Every Ethernet port on the switch must exist in NetBox and the reverse, or a push refuses. -#}
+{% for iface in device.interfaces.all() if iface.name.startswith('Ethernet') and not iface.mgmt_only %}
+interface {{ iface.name }}
+{% if iface.description %}
+   description {{ iface.description }}
+{% endif %}
+{% if not iface.enabled %}
+   shutdown
+{% endif %}
+{% if iface.mode == 'access' and iface.untagged_vlan and iface.untagged_vlan.vid != 1 %}
+   switchport access vlan {{ iface.untagged_vlan.vid }}
+{% elif iface.mode in ('tagged', 'tagged-all') %}
+{% if iface.untagged_vlan and iface.untagged_vlan.vid != 1 %}
+   switchport trunk native vlan {{ iface.untagged_vlan.vid }}
+{% endif %}
+{% if iface.mode == 'tagged' %}
+   switchport trunk allowed vlan {{ iface.tagged_vlans.all() | map(attribute='vid') | vlan_list('eos') }}
+{% endif %}
+   switchport mode trunk
+{% endif %}
+{% endfor %}

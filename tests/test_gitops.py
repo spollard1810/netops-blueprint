@@ -210,9 +210,11 @@ class AccessAsCode(unittest.TestCase):
             "carol": {"operator": "carol"},
         },
         "viewers": ["dave"],
+        "services": {"netbox": ["read", "write"]},
     }
 
     def load(self, doc):
+        doc = {"services": {}, **doc}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "access.yml"
             path.write_text(yaml.safe_dump(doc), encoding="utf-8")
@@ -220,6 +222,15 @@ class AccessAsCode(unittest.TestCase):
 
     def test_an_account_belongs_to_one_person_and_one_role(self):
         self.assertEqual(self.load(self.DOC), self.DOC)
+        service = {
+            "people": {"a": {"operator": "netbox"}},
+            "viewers": [],
+            "services": {"netbox": ["read"]},
+        }
+        with self.assertRaisesRegex(ValueError, "listed for"):
+            self.load(service)
+        with self.assertRaisesRegex(ValueError, "read, write"):
+            self.load({"people": {}, "viewers": [], "services": {"netbox": ["admin"]}})
         shared = {"people": {"a": {"operator": "x"}, "b": {"operator": "X"}}, "viewers": []}
         same = {"people": {"a": {"operator": "a", "privileged": "a"}}, "viewers": []}
         viewer = {"people": {"a": {"operator": "a"}}, "viewers": ["a"]}
@@ -240,8 +251,13 @@ class AccessAsCode(unittest.TestCase):
                     "Bob@example.org": "task_runner",
                     "carol": "task_runner",
                     "dave": "guest",
+                    "netbox": "task_runner",
                 },
-                "NetOps write": {"alice-adm": "task_runner", "bob-adm": "task_runner"},
+                "NetOps write": {
+                    "alice-adm": "task_runner",
+                    "bob-adm": "task_runner",
+                    "netbox": "task_runner",
+                },
             },
         )
 

@@ -80,8 +80,9 @@ check_pins() {
 
 check_ruff() {
     setup
-    ruff check apps packages tools tests lab automation
-    ruff format --check apps packages tools tests lab automation
+    ruff check apps packages tools tests lab automation deploy/compose/netbox/netops_netbox deploy/compose/netbox/scripts
+    ruff format --check apps packages tools tests lab automation deploy/compose/netbox/netops_netbox \
+        deploy/compose/netbox/scripts
 }
 
 check_shell() {

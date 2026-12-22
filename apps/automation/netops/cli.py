@@ -3,6 +3,7 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+from netops import Refused
 from netops_inventory.model import inventory
 
 # Command modules (netops/commands/<name>.py); each lists the subcommands it owns in NAMES.
@@ -60,6 +61,9 @@ def main():
         return run(args)
     except KeyboardInterrupt:
         return 130
+    except Refused as exc:
+        print(f"{args.cmd} refused: {exc}", file=sys.stderr)
+        return 1
     except Exception as exc:
         # Transport and template exceptions can contain credentials or device output.
         print(

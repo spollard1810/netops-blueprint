@@ -14,5 +14,4 @@ aaa:
 banner:
   login: |-
     Authorized access only. Activity is logged.
-vlans:
-  - {id: 10, name: lab-users}
+# VLANs and ports are NetBox data (IPAM > VLANs assigned to the site; device interfaces), not values here.

@@ -1,0 +1,36 @@
+{#- Physical ports from NetBox interfaces. Pushed by NetBox (standards/platforms/ios.yml `push`).
+    Owned per port: description, shutdown and the switchport mode/VLAN lines; everything else in the interface
+    (addresses, `no switchport`, speed, spanning-tree, encapsulation) stays on the switch untouched.
+      NetBox field            IOS lines
+      Description             description ...
+      802.1Q Mode: Access     switchport access vlan <untagged VLAN> (VLAN 1: none, the default), switchport mode access
+      802.1Q Mode: Tagged     switchport trunk native vlan <untagged VLAN>, trunk allowed vlan <tagged>, mode trunk
+      802.1Q Mode: Tagged All switchport trunk native vlan <untagged VLAN>, switchport mode trunk
+      no mode                 no switchport lines (routed ports, unused ports)
+      Enabled (off)           shutdown
+    Lines are in the order IOS prints them (the compliance view compares in order).
+    Every physical port on the switch must exist in NetBox and the reverse, or a push refuses. -#}
+{% set physical = ('FastEthernet', 'GigabitEthernet', 'TenGigabitEthernet', 'TwentyFiveGigE', 'FortyGigabitEthernet', 'HundredGigE') %}
+{% for iface in device.interfaces.all() if iface.name.startswith(physical) and not iface.mgmt_only %}
+interface {{ iface.name }}
+{% if iface.description %}
+ description {{ iface.description }}
+{% endif %}
+{% if iface.mode == 'access' %}
+{% if iface.untagged_vlan and iface.untagged_vlan.vid != 1 %}
+ switchport access vlan {{ iface.untagged_vlan.vid }}
+{% endif %}
+ switchport mode access
+{% elif iface.mode in ('tagged', 'tagged-all') %}
+{% if iface.untagged_vlan and iface.untagged_vlan.vid != 1 %}
+ switchport trunk native vlan {{ iface.untagged_vlan.vid }}
+{% endif %}
+{% if iface.mode == 'tagged' %}
+ switchport trunk allowed vlan {{ iface.tagged_vlans.all() | map(attribute='vid') | vlan_list('ios') }}
+{% endif %}
+ switchport mode trunk
+{% endif %}
+{% if not iface.enabled %}
+ shutdown
+{% endif %}
+{% endfor %}

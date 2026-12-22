@@ -1,0 +1,77 @@
+# NetBox permissions for the intent workflow, as code. Applied by `sh automation/netbox-access.sh plan`, then
+# `apply <sha256>` (tools/netbox_access.py). Members come from automation/access.yml, the one list of people:
+#   operator accounts    -> netops-operators: edit interfaces and VLANs in a branch, preview, plan
+#   privileged accounts  -> netops-privileged: merge a branch (the approval) and push
+# Nobody is added to these groups in the UI: the plan lists and removes members that access.yml does not name.
+# Intent edits outside a branch are refused for everyone (netops_netbox guard), so `change` here means "in a branch".
+# Script names are the class names in deploy/compose/netbox/scripts/netops.py.
+view: &view
+  name: NetOps - view
+  description: See devices, ports, VLANs, configs, compliance, branches and job results
+  actions: [view]
+  object_types:
+    - dcim.site
+    - dcim.location
+    - dcim.rack
+    - dcim.device
+    - dcim.devicerole
+    - dcim.devicetype
+    - dcim.manufacturer
+    - dcim.platform
+    - dcim.interface
+    - dcim.cable
+    - ipam.vlan
+    - ipam.vlangroup
+    - ipam.ipaddress
+    - ipam.prefix
+    - extras.configcontext
+    - extras.configtemplate
+    - extras.script
+    - core.datasource
+    - core.datafile
+    - core.job
+    - netbox_config_diff.configcompliance
+    - netbox_branching.branch
+    - netbox_branching.changediff
+    - netbox_branching.branchevent
+render: &render
+  name: NetOps - render config
+  description: Render Config on the device page
+  actions: [render_config]
+  object_types: [dcim.device]
+# A permission listed under both groups (by anchor) is one NetBox permission assigned to both.
+groups:
+  netops-operators:
+    description: Prepare intent changes in a branch, preview them, plan a push (automation/access.yml operators)
+    permissions:
+      - *view
+      - *render
+      - name: NetOps - edit VLANs in a branch
+        description: Outside a branch the netops_netbox guard refuses the change
+        actions: [add, change, delete]
+        object_types: [ipam.vlan]
+      - name: NetOps - edit ports in a branch
+        description: Port description, state and VLANs; outside a branch the netops_netbox guard refuses them
+        actions: [change]
+        object_types: [dcim.interface]
+      - name: NetOps - branches
+        description: Create, edit and sync branches (merging is the approval, privileged accounts only)
+        actions: [add, change, sync]
+        object_types: [netbox_branching.branch]
+      - name: NetOps - preview and plan
+        actions: [run]
+        object_types: [extras.script]
+        constraints: {name__in: [BranchPreview, PlanPush]}
+  netops-privileged:
+    description: Approve (merge a branch) and push to switches (automation/access.yml privileged accounts)
+    permissions:
+      - *view
+      - *render
+      - name: NetOps - approve
+        description: Merging a branch is the approval of its intent; revert undoes a merge
+        actions: [merge, revert]
+        object_types: [netbox_branching.branch]
+      - name: NetOps - plan and push
+        actions: [run]
+        object_types: [extras.script]
+        constraints: {name__in: [PlanPush, Push]}
