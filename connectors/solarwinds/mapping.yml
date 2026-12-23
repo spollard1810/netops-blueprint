@@ -27,16 +27,16 @@ fields:
     from: MachineType
     match:
       'Nexus|N9K': nxos
-      'Catalyst|C9[23]00': ios
-      'DCS-': eos
+      'Catalyst|WS-C|C9[2-6]00': ios
+      'Arista|DCS-|vEOS': eos
       'Aruba (6|8)\d{3}': aoscx
       'Aruba 29\d{2}': aos
   role:
     from: MachineType
     match:
       'Nexus|N9K': core
-      'DCS-': leaf
-      'Catalyst|C9[23]00|Aruba': access
+      'Arista|DCS-|vEOS': leaf
+      'Catalyst|WS-C|C9[2-6]00|Aruba': access
 
 # Other spellings of the same thing: value in SolarWinds -> name in NetBox.
 values:
