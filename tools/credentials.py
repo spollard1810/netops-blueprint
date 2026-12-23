@@ -14,7 +14,7 @@ import yaml
 FILE = Path(__file__).resolve().parents[1] / "automation" / "secrets.yml"
 PATH = re.compile(r"[a-z0-9-]+/(?:[a-z0-9-]+|\{recorder\})")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*(?:\{RECORDER\}[A-Z0-9_]*)?")
-FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@file)?")
+FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@(?:file|optional))?")
 
 
 def load(path=FILE):
@@ -82,7 +82,7 @@ if __name__ == "__main__":
         print(cfg["mount"])
     elif sys.argv[1:] == ["paths"]:
         for name, fields in cfg["paths"].items():
-            print(name, " ".join(f.removesuffix("@file") for f in fields.values()))
+            print(name, " ".join(f.partition("@")[0] for f in fields.values()))
     elif len(sys.argv) == 3 and sys.argv[1] == "policy":
         print(policy(cfg, sys.argv[2]), end="")
     else:

@@ -2,10 +2,12 @@
 
 import base64
 import json
+import os
 import re
 import secrets
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 from contextlib import contextmanager
@@ -78,19 +80,13 @@ class Orion:
         raise ValueError("unsupported entity")
 
 
-@contextmanager
-def simulator(*, monitoring=None, appliance=False):
-    if appliance and not Path("/srv/netops/state/disposable-vm").exists():
-        raise ValueError("guest-only simulator requires disposable marker")
-    host, port = ("10.42.0.1", 19443) if appliance else ("127.0.0.1", 0)
-    state = Orion()
-    password = secrets.token_urlsafe(24)
-    expected = "Basic " + base64.b64encode(f"lab:{password}".encode()).decode()
+def handler(state, accepted, monitoring=None):
+    """Request handler for one Orion; `accepted` are the Authorization header values that may use it."""
     prefix = "/SolarWinds/InformationService/v3/Json/"
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.headers.get("Authorization") != expected:
+            if self.headers.get("Authorization") not in accepted:
                 return self.send_error(401)
             if not self.path.startswith(prefix):
                 return self.send_error(404)
@@ -118,7 +114,26 @@ def simulator(*, monitoring=None, appliance=False):
             # No request bodies or access logs in CI.
             return
 
-    with tempfile.TemporaryDirectory() as temp, HTTPServer((host, port), Handler) as server:
+    return Handler
+
+
+@contextmanager
+def simulator(*, monitoring=None, appliance=False):
+    if appliance and not Path("/srv/netops/state/disposable-vm").exists():
+        raise ValueError("guest-only simulator requires disposable marker")
+    host, port = ("10.42.0.1", 19443) if appliance else ("127.0.0.1", 0)
+    state = Orion()
+    password = secrets.token_urlsafe(24)
+    key_value = secrets.token_urlsafe(24)
+    state.key = key_value
+    accepted = (
+        "Basic " + base64.b64encode(f"lab:{password}".encode()).decode(),
+        "Bearer " + key_value,
+    )
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        HTTPServer((host, port), handler(state, accepted, monitoring)) as server,
+    ):
         cert = Path(temp) / "lab.pem"
         key = Path(temp) / "lab.key"
         subprocess.run(
@@ -162,3 +177,28 @@ def simulator(*, monitoring=None, appliance=False):
         finally:
             server.shutdown()
             worker.join()
+
+
+def main():
+    """Serve a node list until stopped (lab/onboard_live.sh): python -m lab.swis NODES.json CERT KEY
+
+    The login is the environment's SWIS_USER and SWIS_PASSWORD. The node list is read again for every request.
+    """
+    nodes, cert, key = map(Path, sys.argv[1:])
+    login = f"{os.environ['SWIS_USER']}:{os.environ['SWIS_PASSWORD']}"
+
+    class Live(Orion):
+        def query(self, sql, p):
+            self.nodes = json.loads(nodes.read_text())
+            return super().query(sql, p)
+
+    accepted = ("Basic " + base64.b64encode(login.encode()).decode(),)
+    server = HTTPServer(("0.0.0.0", 17774), handler(Live(), accepted))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

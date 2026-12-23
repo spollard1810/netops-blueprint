@@ -8,18 +8,43 @@ from pathlib import Path
 from netops_inventory import mapping
 from netops_inventory.model import Device
 from netops_inventory.onboard import FIELDS
-from netops_inventory.source import endpoint, request
+from netops_inventory.source import Refusal, endpoint, request
 
 ROOT = "/SolarWinds/InformationService/v3/Json/"
 SECRET = re.compile("community|credential|password|secret|snmpv3", re.I)
 
 
 def authentication(secret):
+    """How a request signs in: {"key"} (an API key, platform 2026.4.1 or later) or {"username", "password"}."""
     if set(secret) == {"key"}:
         return {"headers": {"Authorization": "Bearer " + secret["key"]}}
     if set(secret) == {"username", "password"}:
         return {"auth": (secret["username"], secret["password"])}
-    raise ValueError("expected SWIS basic auth or supported bearer key")
+    raise ValueError("SolarWinds needs an API key, or a username and a password")
+
+
+def login(env=os.environ):
+    """The stored login: SWIS_KEY, else SWIS_USER and SWIS_PASSWORD."""
+    if env.get("SWIS_KEY"):
+        return {"key": env["SWIS_KEY"]}
+    names = {"username": "SWIS_USER", "password": "SWIS_PASSWORD"}
+    return {name: env[variable] for name, variable in names.items() if env.get(variable)}
+
+
+def refusal(status, secret):
+    """What a person can do about an answer other than data, or None."""
+    if status == 401 and "key" in secret:
+        return (
+            "SolarWinds refused the API key. Keys need SolarWinds Platform 2026.4.1 or later; it may also be expired or "
+            "need exchanging for a short-lived token first. A username and password works on every version."
+        )
+    if status == 401:
+        return "SolarWinds refused the username or password. For a domain account write DOMAIN\\user."
+    if status == 403:
+        return "SolarWinds accepted the login but the account may not use the API"
+    if status == 404:
+        return "No SolarWinds API at this address. The port is 17774 (17778 before 2023.1)."
+    return None
 
 
 def fetch(name, client, send, secret):
@@ -38,14 +63,20 @@ def fetch(name, client, send, secret):
 
 
 class Client:
-    """The one SWIS JSON client: SWIS_URL, SWIS_USER, SWIS_PASSWORD over the shared HTTPS rules (source.request)."""
+    """The one SWIS JSON client: SWIS_URL and a login over the shared HTTPS rules (source.request)."""
 
-    def __init__(self):
+    def __init__(self, secret=None):
         self.url = endpoint("SWIS_URL") + ROOT
-        self.auth = (os.environ["SWIS_USER"], os.environ["SWIS_PASSWORD"])
+        self.secret = secret or login()
+        self.sign_in = authentication(self.secret)
 
     def post(self, method, body):
-        return request("POST", self.url + method, auth=self.auth, json=body).json()
+        try:
+            return request("POST", self.url + method, **self.sign_in, json=body).json()
+        except Refusal as answer:
+            if advice := refusal(answer.status, self.secret):
+                raise ValueError(advice) from None
+            raise
 
     def query(self, sql, **params):
         return self.post("Query", {"query": sql, "parameters": params})["results"]
@@ -122,7 +153,7 @@ def collect(query, fields):
 
 
 def read(fields):
-    """`collect` against the server in SWIS_URL, SWIS_USER, SWIS_PASSWORD."""
+    """`collect` against the server in SWIS_URL with the stored login."""
     return collect(Client().query, fields)
 
 

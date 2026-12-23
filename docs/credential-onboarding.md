@@ -15,7 +15,7 @@ On a PoC host with the `secrets` and `edge` profiles up and `sh automation/openb
 
 | OpenBao path under `netops/` | Fields | Allowed use |
 |---|---|---|
-| `solarwinds/read` | `url`, `username`, `password` | read inventory / intake only; the SWIS adapter uses HTTP Basic over validated TLS, not arbitrary API tokens |
+| `solarwinds/read` | `url` and either `api_key` or `username`, `password` | read inventory / intake only; over validated TLS |
 | `solarwinds/write` | same | `solarwinds_add` and `reconcile` apply only; distinct account with only the required create rights |
 | `devices/read` | `username`, `password`, `known_hosts` | read-only switch login for writer **plan** templates. Oxidized has its own Docker secrets, not this path |
 | `devices/write` | `username`, `password`, `known_hosts` | writer **apply** templates only; enforce command authorization on the device. `known_hosts` holds the independently verified host keys |

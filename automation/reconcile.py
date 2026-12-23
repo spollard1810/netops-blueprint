@@ -291,7 +291,6 @@ def clients(env, client):
     netbox = endpoint(env, "NETBOX_URL")
     swis_url = endpoint(env, "SWIS_URL")
     token = env["NETBOX_TOKEN"]
-    login = {"username": env["SWIS_USER"], "password": env["SWIS_PASSWORD"]}
 
     def request(service, method, url, **kw):
         r = client.request(method, url, allow_redirects=False, timeout=(5, 40), verify=ca, **kw)
@@ -314,7 +313,7 @@ def clients(env, client):
             "POST",
             swis_url + orion.ROOT + action,
             json=data,
-            **orion.authentication(login),
+            **orion.authentication(orion.login(env)),
         )
 
     return nb, swis
