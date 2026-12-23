@@ -1,7 +1,7 @@
 ---
-# Read-only jobs `intake` and `refresh` (automation/catalog.yml) plus the offline `rehearse`. The template fixes
-# `operation`; answers are checked by _survey.yml. `event` and `gateway` are the same refresh started by an
-# event-driven rule. Device writes for a wave member run in write/mac-notification.yml.
+# Read-only job `intake` (automation/catalog.yml) plus the offline `rehearse`. The template fixes `operation`; answers
+# are checked by _survey.yml. `event` and `gateway` are the `refresh` job started by an event-driven rule, limited to
+# the members of a site policy. Device writes for a wave member run in write/mac-notification.yml.
 - name: Site-scoped MAC observation onboarding
   hosts: localhost
   connection: local
@@ -12,7 +12,7 @@
     root: "{{ playbook_dir | dirname }}"
     automation_dir: "{{ playbook_dir }}"
     # Credentials come from OpenBao for the catalog job this operation belongs to.
-    secrets_job: "{{ 'refresh' if operation in ['event', 'gateway'] else operation }}"
+    secrets_job: "{{ 'intake' if operation == 'intake' else 'refresh' }}"
     secrets_plan: false
     job_env: {}
     policy_path: "inventory/sites/{{ site_id | default('') }}.yml"
@@ -21,15 +21,15 @@
     - name: Require a reviewed scope and separate read/write launches
       ansible.builtin.assert:
         that:
-          - operation in ['intake', 'rehearse', 'refresh', 'event', 'gateway']
+          - operation in ['intake', 'rehearse', 'event', 'gateway']
           - operation in ['intake','rehearse'] or site_id is match('^[a-z0-9][a-z0-9_-]{0,62}$')
-          - operation not in ['refresh', 'event', 'gateway'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+          - operation not in ['event', 'gateway'] or asset is match('^[a-z0-9][a-z0-9_-]{0,62}$')
           - approval | default('') == ''
     - name: Validate the launch answers against the catalog
       ansible.builtin.include_tasks: _survey.yml
       vars:
         survey_job: "{{ operation }}"
-      when: operation in ['intake', 'refresh']
+      when: operation == 'intake'
     - name: Fetch the read-only credentials from OpenBao
       ansible.builtin.include_tasks: _secrets.yml
       when: operation != 'rehearse'
@@ -53,10 +53,10 @@
       register: example
       changed_when: false
     - name: Request at most one Netdisco job without a device login
-      when: operation in ['refresh', 'event', 'gateway']
+      when: operation in ['event', 'gateway']
       ansible.builtin.command:
         chdir: "{{ root }}"
-        argv: "{{ scope_args + ['refresh', asset, policy_path, '--site', site_id, '--reason', ('operator' if operation == 'refresh' else operation)] }}"
+        argv: "{{ scope_args + ['refresh', asset, policy_path, '--site', site_id, '--reason', operation] }}"
       environment: "{{ job_env }}"
       register: refresh_result
       changed_when: false

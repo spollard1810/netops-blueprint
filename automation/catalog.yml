@@ -31,8 +31,7 @@ surveys:
 #   survey                       names from `surveys:`, in launch-form order
 #   argv                         netops arguments, run as `netops --inventory <inventory> <argv>` plus
 #                                `--approve <sha256>` when given. Jinja sees the survey variables and `observations_dir`
-#                                (run.yml). Absent for jobs whose playbook runs something else (intake, refresh,
-#                                reconcile).
+#                                (run.yml). Absent for jobs whose playbook runs something else (intake, reconcile).
 #   playbook                     jobs that have their own playbook (default automation/run.yml). Every Semaphore template
 #                                runs automation/job.yml with `operation=<job>`, which imports this playbook
 #   schedule                     optional cron (UTC); only for jobs without a required survey answer. Shipped disabled,
@@ -47,9 +46,15 @@ jobs:
   config_diff: {access: read, scope: two-device-revisions, output: change-counts-only, survey: [asset, before_rev, after_rev], argv: [config-diff, "{{ asset }}", "{{ before_rev }}", "{{ after_rev }}"]}
   site_image: {access: write, scope: one-site, target: netbox-image-attachment, approval: plan-sha256, survey: [site_id, approval], argv: [site-image, "topology/{{ site_id }}"]}
   solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal, survey: [], argv: [solarwinds]}
+  # SolarWinds is the discovery source: what its import account can see is put into NetBox (docs/connectors.md). It
+  # creates and links, never deletes. `onboard_check` reports the same without writing. The reviewed files are
+  # inventory/onboarding.yml and inventory/mappings/solarwinds.yml.
+  onboard_check: {access: read, scope: visible-orion-nodes, output: import-report, survey: [], argv: [onboard, solarwinds]}
+  onboard: {access: write, scope: visible-orion-nodes, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, solarwinds, --apply], schedule: "20 * * * *"}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only, survey: [], playbook: automation/bootstrap.yml}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
-  refresh: {access: read, scope: one-approved-switch, output: netdisco-queue-decision, survey: [asset, site_id], playbook: automation/bootstrap.yml}
+  # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
+  refresh: {access: read, scope: one-polled-switch, output: netdisco-read-time, survey: [asset], argv: [refresh, "{{ asset }}"]}
   facts: {access: read, scope: one-device-netdisco-or-controller-api, output: normalized-facts, survey: [asset], argv: [collect, "{{ asset }}"]}
   mac: {access: read, scope: one-mac, output: location-history, survey: [mac_address], argv: [mac, "{{ mac_address }}"]}
   cameras: {access: read, scope: registered-assets, output: exception-report, survey: [], argv: [cameras, inventory/cameras.yml], schedule: "0 3 * * *"}

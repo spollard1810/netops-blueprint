@@ -1,3 +1,5 @@
 # What the automatic import may touch. Copy to inventory/onboarding.yml in your private repository.
 # Devices are contacted only inside these networks: a source can hold an old or reused address.
 management_networks: [192.0.2.0/24]
+# Who decides a device's site and location. source: a change there moves the device in NetBox. netbox: only reported.
+site_owner: source

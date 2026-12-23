@@ -29,9 +29,10 @@ def register(job):
     scope.add_argument("--asset", help="one switch of an approved wave; applied by automation/write")
     change.writer_arguments(cmd)
     cmd = job("refresh", target=True)
-    cmd.add_argument("policy", type=Path)
-    cmd.add_argument("--site", required=True)
-    cmd.add_argument("--reason", choices=["operator", "event", "gateway"], default="operator")
+    # With a site policy: a request from an event source, limited to the policy's members. Without: a person's.
+    cmd.add_argument("policy", type=Path, nargs="?")
+    cmd.add_argument("--site")
+    cmd.add_argument("--reason", choices=["event", "gateway"])
 
 
 def run(args, devices, device):
@@ -56,11 +57,17 @@ def run(args, devices, device):
             if policy["site"] != args.policy.stem:
                 raise ValueError("site must match filename")
             emit({"site": policy["site"], "members": len(policy["switches"])})
+        case "refresh" if args.policy is None:
+            if args.site or args.reason:
+                raise ValueError("--site and --reason need a site policy")
+            emit(refresh.now(device))
         case "bootstrap" | "refresh":
             policy, scope = bootstrap.site(devices, args.policy)
             if args.site != policy["site"] and (args.site or not getattr(args, "facts", None)):
                 raise ValueError("site does not match policy")
             if args.cmd == "refresh":
+                if not args.reason:
+                    raise ValueError("a site policy needs --reason")
                 if policy["mode"] != "live" or device.name not in policy["switches"]:
                     raise ValueError("outside approved collection scope")
                 bootstrap.admitted(device, policy["switches"][device.name])

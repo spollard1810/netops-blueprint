@@ -139,6 +139,12 @@ class JobCatalog(unittest.TestCase):
             self.assertLessEqual(set(meta["survey"]), set(SURVEYS), job)
             self.assertEqual(len(meta["survey"]), len(set(meta["survey"])), job)
 
+    def test_every_job_that_writes_is_in_the_write_project(self):
+        # gitops/semaphore/main.tf puts a job with any other `approval` where every operator may start it.
+        for job, meta in CATALOG.items():
+            if meta["access"] == "write":
+                self.assertIn(meta.get("approval"), ("plan-sha256", "reviewed-policy-file"), job)
+
     def test_writers_take_an_approval_and_nothing_else_does(self):
         for job, meta in CATALOG.items():
             self.assertEqual("approval" in meta["survey"], job in WRITERS, job)

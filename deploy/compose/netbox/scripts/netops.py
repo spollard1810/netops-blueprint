@@ -6,8 +6,10 @@
                    a SHA256. Nothing is sent. Links to Push with that SHA256 filled in.
   Push             on main, privileged accounts only: the push job re-plans, requires the same SHA256, sends only those
                    lines, reads the switch back, saves running to startup.
+  Refresh endpoints  ask Netdisco to read one switch now and show what is plugged in where. Changes nothing on it.
 
-Plan and Push run the catalog job `intent` in Semaphore (projects NetOps / NetOps write); its history is there too.
+Plan and Push run the catalog job `intent` in Semaphore (projects NetOps / NetOps write), Refresh the job `refresh`;
+the history is there too.
 Baked into the NetBox image; registered by netops_netbox/migrations.
 """
 
@@ -16,7 +18,7 @@ from django.conf import settings
 from django.urls import reverse
 from extras.models import Script as ScriptRow
 from extras.scripts import ObjectVar, Script, StringVar
-from netops_netbox import preview, semaphore
+from netops_netbox import jobs, preview, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
 SWITCHES = {"platform": ["eos", "ios"]}
@@ -129,6 +131,39 @@ class PlanPush(Script):
             )
         self.log_info(f"Plan SHA256: `{digest}`; task {result['task']}: {result['url']}")
         return plan
+
+
+class RefreshEndpoints(Script):
+    class Meta:
+        name = "Refresh endpoints"
+        description = (
+            "Read one switch now and show what is plugged in where (nothing changes on the switch)"
+        )
+        commit_default = True
+        scheduling_enabled = False
+
+    device = ObjectVar(model=Device)
+
+    def run(self, data, commit):
+        device = data["device"]
+        user = self.request.user.username if self.request else "unknown"
+        self.log_info(
+            f"Asking Netdisco to read {device} (Semaphore, project NetOps, template `refresh`)..."
+        )
+        result = semaphore.run(
+            "NetOps", "refresh", {"asset": device.name}, f"NetBox {user}: refresh {device.name}", 240
+        )
+        if result["status"] != "success":
+            self.log_failure(
+                f"Refresh failed ({result['status']}); task {result['task']}: {result['url']}"
+            )
+            return "\n".join(result["output"][-40:])
+        changes = ", ".join(f"{count} {kind}" for kind, count in jobs.run().items() if count)
+        self.log_success(f"{device} is up to date: {changes or 'nothing changed'}", obj=device)
+        return "\n".join(
+            f"{e.port:<28} {e.mac}  {e.status:<8} VLAN {e.vlan or '-':<5} {e.ip or '-'}  {e.hostname}"
+            for e in device.netops_endpoints.order_by("interface___name", "mac")
+        )
 
 
 class Push(Script):

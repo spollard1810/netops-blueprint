@@ -203,7 +203,11 @@ class Brownfield(unittest.TestCase):
             bootstrap.execute(policy, self.devices, LIB, "leaf-01", None)
 
     @patch.dict(
-        os.environ, NETDISCO_URL="https://netdisco.invalid", NETDISCO_API_KEY="fixture", clear=True
+        os.environ,
+        NETDISCO_URL="https://netdisco.invalid",
+        NETDISCO_USER="queue",
+        NETDISCO_PASSWORD="fixture",
+        clear=True,
     )
     @patch("netops.refresh.source.request")
     @patch("netops.refresh.observed")
@@ -218,14 +222,19 @@ class Brownfield(unittest.TestCase):
         self.assertEqual(run(), "recent")
         request.assert_not_called()
         observed.return_value = 120
+        login = reply({"api_key": "short-lived"})
         room = reply({"queued": 0, "running": 1})
         recent = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         request.side_effect = [
+            login,
             reply({"queued": 19, "running": 1}),
+            login,
             room,
             reply([{"status": "queued"}]),
+            login,
             room,
             reply([{"status": "done", "entered_stamp": recent}]),
+            login,
             room,
             reply([]),
             reply({"success": True}),
@@ -234,17 +243,33 @@ class Brownfield(unittest.TestCase):
         self.assertEqual(
             request.call_args.kwargs["json"], [{"device": SW.address, "action": "macsuck"}]
         )
+        self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "short-lived")
         with self.assertRaises(ValueError):
             run("gateway")
         with self.assertRaises(ValueError):
             run("portcontrol")
-        request.side_effect = [room, reply([]), reply({"success": True})]
+        request.side_effect = [login, room, reply([]), reply({"success": True})]
         self.assertEqual(
             refresh.enqueue(DEV[1], self.policy["switches"]["core-01"], "gateway")["status"], "queued"
         )
         self.assertEqual(
             request.call_args.kwargs["json"], [{"device": DEV[1].address, "action": "arpnip"}]
         )
+
+    @patch("netops.refresh.time.sleep")
+    @patch("netops.refresh.enqueue")
+    @patch("netops.refresh.observed")
+    def test_refresh_now_waits_for_the_new_read(self, observed, enqueue, sleep):
+        enqueue.return_value = {"status": "queued", "last_success_age_s": 300}
+        observed.side_effect = [303, 306, 2]
+        result = refresh.now(SW)
+        self.assertEqual((result["status"], result["last_success_age_s"]), ("done", 2))
+        observed.side_effect = None
+        observed.return_value = 400
+        with self.assertRaises(RuntimeError):
+            refresh.now(SW, timeout=-1)
+        enqueue.return_value = {"status": "recent", "last_success_age_s": 10}
+        self.assertEqual(refresh.now(SW)["status"], "recent")
 
     def test_missing_discovery_or_wrong_serial(self):
         for result in (

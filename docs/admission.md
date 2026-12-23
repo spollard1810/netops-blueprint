@@ -2,7 +2,11 @@
 
 **Three different permissions:** documenting an asset, collecting observations and changing its configuration. None implies the next. NetBox [device status](https://netbox.readthedocs.io/en/stable/models/dcim/device/) describes lifecycle, not authorization. An in-service 2960 can be Active and permanently poll-only. Do not invent a Pending Approval status for working equipment. Use the existing change system or protected private Gitea PR (GitHub Enterprise after cutover) and the AWX approval node, not a custom NetBox plugin.
 
-## Start with SolarWinds
+## SolarWinds import
+
+SolarWinds decides which devices exist: `netops onboard` puts every node its import account can see into NetBox, without an approval per device ([connectors](connectors.md#import-devices-into-netbox)). Limit that account in SolarWinds to limit the import. Changing a device's configuration keeps its own approval. The review steps below are for other sources and for a first comparison with an existing NetBox.
+
+## Review an export by hand
 
 1. Run `automation/bootstrap.yml` with `operation=intake` and only the existing read-only SolarWinds credential. Or use an authorized export. The command below reads the export offline; use `--swis` instead of the filename for all **visible** Orion.Nodes. Keyset pages of 500 and before/after counts catch incomplete runs, not concurrent same-count replacements. Inventory across multiple Orion instances must be separated by source namespace. Use a consistent export for the initial review. Keep results in restricted job output or ignored `artifacts/`, not as a switch inventory.
 

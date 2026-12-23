@@ -1,7 +1,7 @@
 # SolarWinds import (SWIS)
 
 SolarWinds is the discovery source. A node the import account can see is in scope: limit that account in SolarWinds and
-the import follows. There is no second approval queue. Configuration pushes keep their own approval
+the import follows. There is no second approval queue ([running it](../../docs/connectors.md#import-devices-into-netbox)). Configuration pushes keep their own approval
 ([intent-push.md](../../docs/intent-push.md)).
 
 ## What becomes what in NetBox

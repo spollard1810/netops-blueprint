@@ -22,11 +22,26 @@ def slug(value):
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:63].rstrip("-")
 
 
+def _settings(path):
+    settings = load(path)
+    if not isinstance(settings, dict) or not (
+        {"management_networks"} <= set(settings) <= {"management_networks", "site_owner"}
+    ):
+        raise ValueError(f"{path}: expected management_networks and optionally site_owner")
+    return settings
+
+
+def source_owns_site(path):
+    """Whether a changed site in the source moves the device in NetBox (`site_owner: source`, the default)."""
+    owner = _settings(path).get("site_owner", "source")
+    if owner not in ("source", "netbox"):
+        raise ValueError(f"{path}: site_owner must be source or netbox")
+    return owner == "source"
+
+
 def networks(path):
     """The management networks in inventory/onboarding.yml (examples/onboarding.yml)."""
-    settings = load(path)
-    if not isinstance(settings, dict) or set(settings) != {"management_networks"}:
-        raise ValueError(f"{path}: expected management_networks")
+    settings = _settings(path)
     result = [ip_network(item) for item in settings["management_networks"] or []]
     if not result or any(network.prefixlen == 0 for network in result):
         raise ValueError(f"{path}: management_networks must list specific networks")

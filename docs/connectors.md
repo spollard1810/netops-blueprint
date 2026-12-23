@@ -50,6 +50,27 @@ python -m connectors check solarwinds            # the real server, read-only
 | `never_filled` | our fields no device got a value for |
 | `held_back` | devices that would not be contacted, and why |
 
+## Import devices into NetBox
+
+```bash
+netops --inventory inventory/devices.yml onboard solarwinds           # report only (job onboard_check)
+netops --inventory inventory/devices.yml onboard solarwinds --apply   # write (job onboard, hourly once schedules are on)
+```
+
+Copy `examples/onboarding.yml` to `inventory/onboarding.yml` first. The import creates missing regions, sites, locations
+and devices, and links a device NetBox already has. It deletes nothing. A problem with one device never stops the others,
+and is tried again on the next run.
+
+| In the report | Meaning | What to do |
+|---|---|---|
+| `created`, `linked`, `moved` | what changed in NetBox | nothing |
+| `differences` | NetBox and the source disagree on a name or address (or on the site, with `site_owner: netbox`) | correct the wrong side |
+| `held_back` | not imported, with the reason: no usable name or address, address outside `management_networks`, name or address used twice, unsupported model, or already linked to another node | correct it in the source, or add the model to your mapping |
+| `not_in_source` | in NetBox but no longer visible in the source; also happens when the account's limitation changed | retire it in NetBox if it is really gone |
+
+A model the [catalog](../catalog/) knows exactly brings its ports. Any other gets a device type with the source's text as
+its name and no ports.
+
 ## Our names
 
 **Devices** (SolarWinds)

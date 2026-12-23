@@ -11,6 +11,10 @@
 #                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
 #   approle collector         save a NEW login for `netopsctl sync` to state/identity/sync/login.json
 #   known-hosts FILE          replace known_hosts in devices/read and devices/write (after adding or rebuilding switches)
+#   netdisco-queue            create the Netdisco account the `refresh` job logs in with, or give it a new password, and
+#                             store it at netdisco/queue. Nothing is printed. Run again to rotate.
+#   audit [LINES]             who used which secret, newest last (default 50 lines; no secret is in the log)
+#   audit-rotate              start a new audit file; the old one stays in the volume under its date
 #   okta                      enable Okta (OIDC) sign-in for people from OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and
 #                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
 #   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
@@ -106,5 +110,38 @@ JSON
       dc exec -T -e BAO_TOKEN openbao bao kv patch -mount="$mount" "$path" known_hosts=- < "$2" >/dev/null
     done
     echo "known_hosts in $mount/devices/read and $mount/devices/write replaced from $2" ;;
-  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
+  netdisco-queue)
+    ask_token
+    mount=$(py mount)
+    ND_PASS=$(openssl rand -hex 24); export ND_PASS
+    # OpenBao first: if it refuses, the account keeps the password it has. Hashed by Netdisco's own code.
+    printf '{"url": "%s", "username": "netops-queue", "password": "%s"}' \
+      "${NETDISCO_URL:-https://netdisco.netops.internal:8443}" "$ND_PASS" |
+      authed kv put -mount="$mount" netdisco/queue - >/dev/null
+    dc exec -T -e ND_PASS nd-backend /home/netdisco/bin/netdisco-env perl -e '
+      use App::Netdisco; use Dancer qw/:script/; use Dancer::Plugin::DBIC qw/schema/; use Dancer::Plugin::Passphrase;
+      schema("netdisco")->resultset("User")->update_or_create({username => "netops-queue",
+        fullname => "Refresh endpoints button (automation/openbao.sh)", token => undef, token_from => undef,
+        password => passphrase($ENV{ND_PASS})->generate, admin => "true", port_control => "false"});'
+    echo "Netdisco account netops-queue has a new password, stored at $mount/netdisco/queue" ;;
+  audit)
+    lines=${2:-50}
+    echo "$lines" | grep -Eqx '[0-9]{1,6}' || { echo 'audit [LINES]' >&2; exit 2; }
+    # Two entries per request; the response entry also says whether it was allowed.
+    dc exec -T openbao cat /openbao/logs/audit.log | python3 -c '
+import collections, json, sys
+rows = collections.deque(maxlen=int(sys.argv[1]))
+for line in sys.stdin:
+    entry = json.loads(line)
+    if entry["type"] == "response":
+        request, auth = entry["request"], entry.get("auth") or {}
+        who = (auth.get("metadata") or {}).get("role_name") or auth.get("display_name") or "-"
+        rows.append((entry["time"][:19], who, request["operation"], request["path"], entry.get("error", "").split("\n")[0]))
+for row in rows:
+    print("%-19s  %-16s  %-7s  %s  %s" % row)' "$lines" ;;
+  audit-rotate)
+    # shellcheck disable=SC2016 # expanded inside the container
+    dc exec -T openbao sh -c 'mv /openbao/logs/audit.log "/openbao/logs/audit-$(date -u +%Y%m%dT%H%M%SZ).log" && kill -HUP 1'
+    echo 'New audit file started.' ;;
+  *) sed -n '2,22p' "$0" >&2; exit 2 ;;
 esac
