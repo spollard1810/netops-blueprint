@@ -10,6 +10,7 @@ from dcim.models import Device
 from netbox.jobs import JobRunner, system_job
 
 from . import sync
+from .models import Endpoint
 
 SOURCE = "netdisco"
 # Netdisco reads the switches every 10 minutes (deploy/compose/netdisco/deployment.yml): worst case about 13.
@@ -37,6 +38,12 @@ def run():
     records = connector.records(connector.read(fields)[0], fields)
     topology = connector.topology()
     names = switch_names(topology["switches"])
+    # Switches removed from Netdisco: nothing will ever be read from them again, so nothing on them is current.
+    removed = (
+        set(Endpoint.objects.values_list("switch", flat=True).distinct()) - set(names.values())
+        if names
+        else set()
+    )
     return sync.apply(
         [
             record | {"switch": names[record["switch"]]}
@@ -45,7 +52,8 @@ def run():
         ],
         uplinks={(names[switch], port) for switch, port in topology["uplinks"] if switch in names},
         own=topology["own"],
-        polled={names[address] for address, info in topology["switches"].items() if info["fresh"]},
+        polled=removed
+        | {names[address] for address, info in topology["switches"].items() if info["fresh"]},
     )
 
 

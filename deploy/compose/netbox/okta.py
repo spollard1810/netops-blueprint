@@ -15,4 +15,6 @@ if environ.get("NETBOX_OKTA_CLIENT_ID"):
     SOCIAL_AUTH_OKTA_OPENIDCONNECT_KEY = environ["NETBOX_OKTA_CLIENT_ID"]
     SOCIAL_AUTH_OKTA_OPENIDCONNECT_SECRET = environ["NETBOX_OKTA_CLIENT_SECRET"]
     # Org authorization server (https://ORG.okta.com) -> .../oauth2/; a custom one (.../oauth2/default) as given.
-    SOCIAL_AUTH_OKTA_OPENIDCONNECT_API_URL = (_issuer if "/oauth2" in _issuer else _issuer + "/oauth2") + "/"
+    SOCIAL_AUTH_OKTA_OPENIDCONNECT_API_URL = (
+        _issuer if "/oauth2" in _issuer else _issuer + "/oauth2"
+    ) + "/"

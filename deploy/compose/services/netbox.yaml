@@ -66,6 +66,10 @@ services:
       # Endpoint sync (netops_netbox/jobs.py): Netdisco's database, read-only role. Set NETBOX_NETDISCO_DSN= (empty)
       # in compose.env when Netdisco is not part of this install.
       NETDISCO_DSN: ${NETBOX_NETDISCO_DSN-postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco}
+      # Meaning: connectors/netdisco/README.md.
+      NETDISCO_MAX_AGE: ${NETDISCO_MAX_AGE:-2400}
+      NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
+      NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
     # Inventory feed snapshots published by `netopsctl sync` (tools/synchronize.py), read as a NetBox Data Source.
     volumes:
       - media:/opt/netbox/netbox/media

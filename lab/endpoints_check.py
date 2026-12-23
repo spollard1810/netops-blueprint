@@ -63,7 +63,7 @@ def expect(label, actual, wanted):
 
 
 def counts(**values):
-    return {"new": 0, "moved": 0, "changed": 0, "missing": 0} | values
+    return {"new": 0, "moved": 0, "changed": 0, "missing": 0, "forgotten": 0} | values
 
 
 cam, pc = seen(CAM, "sw1", "Gi1", ip="192.0.2.50"), seen(PC, "sw2", "Gi2", hostname="pc-2")
@@ -167,6 +167,16 @@ expect(
 sw2.delete()
 row.refresh_from_db()
 expect("deleting a switch keeps the endpoint", (row.device, row.switch), (None, "sw2"))
+sw9 = Device.objects.get(name="sw9")
+sw9.name = "sw9-new"
+sw9.save()
+everyone = (seen(CAM, "sw2", "Gi1"), pc, seen(NEW, "sw9-new", "Gi5"))
+expect("renaming a switch is not a move", run(*everyone, minutes=100), counts(changed=1))
+expect("renamed switch shows its new name", Endpoint.objects.get(mac=NEW).switch, "sw9-new")
+expect("all unplugged", run(minutes=110, polled=["sw1", "sw2", "sw9-new"]), counts(missing=3))
+expect("kept for 90 days", run(minutes=110 + 89 * 1440), counts())
+expect("then forgotten", run(minutes=110 + 91 * 1440), counts(forgotten=2))
+expect("except the known camera", [e.asset for e in Endpoint.objects.all()], [camera])
 print("ALL PASSED")
 
 # The background job end to end, with the connector's database replaced by its sample.
@@ -208,6 +218,12 @@ expect(
         ("access-02", "GigabitEthernet1/0/9", ""),
     ],
 )
+topology["switches"].pop("192.0.2.8")
+with (
+    patch.object(connector, "read", return_value=(rows[:1], [])),
+    patch.object(connector, "topology", return_value=topology),
+):
+    expect("a switch removed from Netdisco has nothing current", jobs.run(), counts(missing=1))
 expect(
     "switches without a name stay apart",
     jobs.switch_names({"198.51.100.1": {"name": None}, "198.51.100.2": {"name": ""}}),

@@ -5,6 +5,7 @@ would fill the log without helping anyone find a device.
 """
 
 import uuid
+from datetime import timedelta
 
 from core.choices import ObjectChangeActionChoices
 from dcim.models import Device, Interface
@@ -18,6 +19,9 @@ from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
 
 BATCH = 1000
 LOCK = 0x6E65746F  # one run at a time, whoever starts it
+FORGET = timedelta(
+    days=90
+)  # missing this long is dropped, like Netdisco's expire_nodes; known cameras stay
 USER_NAME = "netdisco-sync"
 STORED = (
     "id",
@@ -94,6 +98,15 @@ def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
     known = _known()
     result = endpoints.compare(known, located, set(polled))
     links, assets = _links(located), cameras()
+    # The same port of the same device under another name: the switch was renamed, nothing was replugged.
+    renamed = {
+        mac
+        for mac in result["moved"]
+        if known[mac]["device_id"]
+        and (known[mac]["device_id"], known[mac]["port"]) == (links[mac][0], located[mac]["port"])
+    }
+    result["moved"] = [mac for mac in result["moved"] if mac not in renamed]
+    result["changed"].extend(renamed)
 
     touched = {mac for macs in result.values() for mac in macs}
     for mac, before in known.items():
@@ -147,6 +160,9 @@ def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
     Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["missing"]]).update(
         status=EndpointStatusChoices.MISSING, missing_since=now, last_updated=now
     )
+    old = Endpoint.objects.filter(status=EndpointStatusChoices.MISSING, missing_since__lt=now - FORGET)
+    result["forgotten"] = list(old.filter(asset=None).values_list("mac", flat=True))
+    old.filter(asset=None).delete()
     # Bulk writes send no signals, so refresh the search index for these rows here.
     search_backend.cache(new, remove_existing=False)
     search_backend.cache(updates)
