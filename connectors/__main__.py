@@ -17,7 +17,7 @@ ONBOARDING = Path("inventory/onboarding.yml")
 
 
 def check(name, *, sample=False, rows=5, onboarding=ONBOARDING):
-    """Report for one source whose connector offers load_mapping, read and devices."""
+    """Report for one source whose connector offers FIELDS, load_mapping, read and records."""
     connector = import_module(f"connectors.{name}.connector")
     fields = connector.load_mapping()
     if sample:
@@ -27,11 +27,11 @@ def check(name, *, sample=False, rows=5, onboarding=ONBOARDING):
         )
     else:
         found, absent = connector.read(fields)
-    records = connector.devices(found, fields)
+    records = connector.records(found, fields)
     report = {
         "read": len(found),
         "not_in_source": absent,
-        "never_filled": sorted(f for f in onboard.FIELDS if not any(record[f] for record in records)),
+        "never_filled": sorted(f for f in connector.FIELDS if not any(record[f] for record in records)),
         "examples": [
             {
                 "source": {
@@ -42,7 +42,7 @@ def check(name, *, sample=False, rows=5, onboarding=ONBOARDING):
             for row, record in list(zip(found, records, strict=True))[:rows]
         ],
     }
-    if onboarding.exists():
+    if connector.FIELDS == onboard.FIELDS and onboarding.exists():
         placed = onboard.place(records, onboard.networks(onboarding))
         report["devices_per_site"] = Counter(device["site"] for device in placed["devices"])
         report["held_back"] = {
@@ -60,4 +60,4 @@ if __name__ == "__main__":
     parser.add_argument("--sample", action="store_true")
     parser.add_argument("--rows", type=int, default=5)
     args = parser.parse_args()
-    print(json.dumps(check(args.source, sample=args.sample, rows=args.rows), indent=2))
+    print(json.dumps(check(args.source, sample=args.sample, rows=args.rows), indent=2, default=str))

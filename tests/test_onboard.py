@@ -42,7 +42,7 @@ class Case(unittest.TestCase):
 
         fields = self.fields(local)
         rows, self.absent = connector.collect(query, fields)
-        return onboard.place(connector.devices(rows, fields), ALLOWED)
+        return onboard.place(connector.records(rows, fields), ALLOWED)
 
 
 class Placement(Case):

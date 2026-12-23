@@ -19,7 +19,7 @@ x-nb: &nb
     - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
     - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
   secrets: [netbox_semaphore_token]
-  environment:
+  environment: &nb-env
     SEMAPHORE_INTERNAL: http://semaphore:3000
     SEMAPHORE_URL: ${SEMAPHORE_URL:-https://semaphore.netops.internal:8443}
     OKTA_ISSUER: ${OKTA_ISSUER:-}
@@ -61,6 +61,11 @@ services:
     <<: *nb
     depends_on: {netbox: {condition: service_healthy}}
     command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
+    environment:
+      <<: *nb-env
+      # Endpoint sync (netops_netbox/jobs.py): Netdisco's database, read-only role. Set NETBOX_NETDISCO_DSN= (empty)
+      # in compose.env when Netdisco is not part of this install.
+      NETDISCO_DSN: ${NETBOX_NETDISCO_DSN-postgresql://tracker:${TRACKER_DB:?}@postgres/netdisco}
     # Inventory feed snapshots published by `netopsctl sync` (tools/synchronize.py), read as a NetBox Data Source.
     volumes:
       - media:/opt/netbox/netbox/media

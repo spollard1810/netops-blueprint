@@ -1,12 +1,7 @@
-import importlib.util
 import unittest
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[1] / "deploy/compose/netbox/netops_netbox/endpoints.py"
-spec = importlib.util.spec_from_file_location("netops_endpoints", SOURCE)
-endpoints = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(endpoints)
+from netops_inventory import endpoints
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 CAM = "00:40:8c:00:00:01"
@@ -96,6 +91,19 @@ class Changes(unittest.TestCase):
             self.compare(sighting(CAM, "sw1", "Gi1"), sighting(PC, "sw2", "Gi2"), known=gone),
             {"changed": [CAM]},
         )
+
+    def test_a_missing_address_or_name_is_not_a_change(self):
+        stored = {
+            CAM: self.known[CAM] | {"ip": "192.0.2.50", "hostname": ""},
+            PC: self.known[PC] | {"ip": None, "hostname": "pc-2"},
+        }
+        rows = [
+            sighting(CAM, "sw1", "Gi1", ip=None, hostname=None),
+            sighting(PC, "sw2", "Gi2", ip=None, hostname=""),
+        ]
+        self.assertEqual(self.compare(*rows, known=stored), {})
+        rows[0]["ip"] = "192.0.2.51"
+        self.assertEqual(self.compare(*rows, known=stored), {"changed": [CAM]})
 
     def test_vlan_change_is_not_a_move(self):
         rows = [sighting(CAM, "sw1", "Gi1", vlan=20), sighting(PC, "sw2", "Gi2")]

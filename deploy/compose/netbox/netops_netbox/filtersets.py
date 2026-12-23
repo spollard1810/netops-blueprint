@@ -4,7 +4,8 @@ from django.db.models import Q
 from netbox.filtersets import NetBoxModelFilterSet
 from utilities.filtersets import register_filterset
 
-from . import endpoints
+from netops_inventory import endpoints
+
 from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
 
 

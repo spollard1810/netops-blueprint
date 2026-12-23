@@ -12,7 +12,8 @@ from django.db import connection, transaction
 from django.utils import timezone
 from netbox.search.backends import search_backend
 
-from . import endpoints
+from netops_inventory import endpoints
+
 from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
 
 BATCH = 1000

@@ -52,6 +52,8 @@ python -m connectors check solarwinds            # the real server, read-only
 
 ## Our names
 
+**Devices** (SolarWinds)
+
 | Name | Meaning |
 |---|---|
 | `name`, `address`, `model` | device name, management IP, model text |
@@ -60,12 +62,20 @@ python -m connectors check solarwinds            # the real server, read-only
 | `region`, `site` | NetBox region and site |
 | `building`, `floor`, `room` | nested NetBox locations, outermost first; empty levels are skipped |
 
+**Endpoints** (Netdisco)
+
+| Name | Meaning |
+|---|---|
+| `mac`, `switch`, `port`, `vlan` | where it is plugged in |
+| `seen` | when the switch last had it |
+| `ip`, `hostname` | newest known address and name |
+
 Add a name only when two sources need it.
 
 ## Add a source
 
 1. Copy `connectors/solarwinds/` and change the four files. `connector.py` offers `load_mapping()`, `read(fields)` and
-   `devices(rows, fields)`.
+   `records(rows, fields)`, and `FIELDS`: which of our names it fills.
 2. Name its login in `automation/secrets.yml`; the values go in OpenBao, never in these files.
 3. Run the check command with `--sample`, then against the real system.
 

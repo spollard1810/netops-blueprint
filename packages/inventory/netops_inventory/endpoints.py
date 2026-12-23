@@ -3,12 +3,13 @@
   locate    many sightings of a MAC become its one edge port
   compare   what changed since the last run, so an unchanged network writes nothing
 
-A sighting is {"mac", "switch", "port", "vlan", "seen"}: currently in that switch's MAC table.
+A sighting is one record in our terms (FIELDS): a MAC currently in that switch's MAC table.
 """
 
 import re
 from collections import Counter
 
+FIELDS = ("mac", "switch", "port", "vlan", "seen", "ip", "hostname")
 ACTIVE = "active"
 MISSING = "missing"
 
@@ -56,7 +57,8 @@ def compare(known, located, polled):
     """{"new", "moved", "changed", "missing"}: MACs per kind of change.
 
     `known` is {mac: {"switch", "port", "status", ...}} as stored. `polled` are the switches whose MAC table was read
-    successfully just now: a MAC is missing only if its own switch answered and no longer has it.
+    successfully just now: a MAC is missing only if its own switch answered and no longer has it. A sighting without an
+    address or name is no change: the last known one is kept.
     """
     result = {"new": [], "moved": [], "changed": [], "missing": []}
     for mac, sighting in located.items():
@@ -65,8 +67,10 @@ def compare(known, located, polled):
             result["new"].append(mac)
         elif (before["switch"], before["port"]) != (sighting["switch"], sighting["port"]):
             result["moved"].append(mac)
-        elif before["status"] != ACTIVE or any(
-            key in sighting and before.get(key) != sighting[key] for key in ("vlan", "ip", "hostname")
+        elif (
+            before["status"] != ACTIVE
+            or before.get("vlan") != sighting.get("vlan")
+            or any(sighting.get(key) and before.get(key) != sighting[key] for key in ("ip", "hostname"))
         ):
             result["changed"].append(mac)
     for mac, before in known.items():

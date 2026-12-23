@@ -126,7 +126,7 @@ def read(fields):
     return collect(Client().query, fields)
 
 
-def devices(rows, fields):
+def records(rows, fields):
     """The rows in our terms (netops_inventory.onboard.FIELDS)."""
     return [
         {"id": str(row["NodeID"]), **{name: fields.get(name, row) for name in FIELDS}} for row in rows

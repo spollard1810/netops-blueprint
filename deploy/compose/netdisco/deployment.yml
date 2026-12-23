@@ -2,9 +2,12 @@
 no_auth: false
 health_path: /health
 workers: {tasks: 2}
+# The only scheduled poller of the switches. MAC and ARP tables every 10 minutes: NetBox shows a plugged, moved or
+# unplugged endpoint within 15. Many switches need more `workers.tasks` (docs/scale.md). Only devices inside the
+# site's discover_only networks are ever polled.
 schedule:
-  discoverall: null
-  macwalk: null
-  arpwalk: null
+  discoverall: {when: '5 7 * * *'}
+  macwalk: {when: '0,10,20,30,40,50 * * * *'}
+  arpwalk: {when: '5,15,25,35,45,55 * * * *'}
   nbtwalk: null
 discover_no: ['0.0.0.0/0', '::/0']

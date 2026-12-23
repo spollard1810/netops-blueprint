@@ -7,7 +7,7 @@ from ipam.fields import IPAddressField
 from netbox.models import NetBoxModel
 from utilities.choices import ChoiceSet
 
-from . import endpoints
+from netops_inventory import endpoints
 
 
 class EndpointStatusChoices(ChoiceSet):

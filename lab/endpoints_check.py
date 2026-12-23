@@ -168,3 +168,54 @@ sw2.delete()
 row.refresh_from_db()
 expect("deleting a switch keeps the endpoint", (row.device, row.switch), (None, "sw2"))
 print("ALL PASSED")
+
+# The background job end to end, with the connector's database replaced by its sample.
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+from ipam.models import IPAddress  # noqa: E402
+from netbox.registry import registry  # noqa: E402
+from netops_netbox import jobs  # noqa: E402
+
+from connectors.netdisco import connector  # noqa: E402
+
+Endpoint.objects.all().delete()
+access = device("access-01", ["GigabitEthernet1/0/3"])
+port = access.interfaces.get()
+access.primary_ip4 = IPAddress.objects.create(address="192.0.2.1/32", assigned_object=port)
+access.save()
+rows = json.loads(Path(connector.__file__).with_name("sample.json").read_text())
+topology = {
+    "uplinks": {("192.0.2.1", "GigabitEthernet1/0/4")},
+    "own": set(),
+    "switches": {
+        "192.0.2.1": {"name": "x", "fresh": True},
+        "192.0.2.8": {"name": "access-02.example.net", "fresh": True},
+    },
+}
+with (
+    patch.object(connector, "read", return_value=(rows, [])),
+    patch.object(connector, "topology", return_value=topology),
+):
+    expect("job stores what Netdisco knows", jobs.run(), counts(new=2))
+    expect("a second run writes nothing", jobs.run(), counts())
+expect(
+    "NetBox's name wins, Netdisco's is the fallback, uplinks are skipped",
+    sorted(Endpoint.objects.values_list("switch", "port", "hostname")),
+    [
+        ("access-01", "GigabitEthernet1/0/3", "dock-camera.example.net"),
+        ("access-02", "GigabitEthernet1/0/9", ""),
+    ],
+)
+expect(
+    "switches without a name stay apart",
+    jobs.switch_names({"198.51.100.1": {"name": None}, "198.51.100.2": {"name": ""}}),
+    {"198.51.100.1": "198.51.100.1", "198.51.100.2": "198.51.100.2"},
+)
+expect(
+    "NetBox runs it on a schedule",
+    registry["system_jobs"][jobs.EndpointSync],
+    {"interval": jobs.MINUTES},
+)
+print("JOB PASSED")
