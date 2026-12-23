@@ -56,7 +56,7 @@ def discover(devices, limit=50):
     known = {
         row["address"]
         for row in netdisco.query(
-            "SELECT host(ip) AS address FROM device UNION SELECT host(alias) FROM device_ip"
+            "SELECT host(ip) AS address FROM device UNION SELECT host(alias) FROM device_ip", ()
         )
     }
     listed = {device.address for device in devices}
@@ -66,7 +66,7 @@ def discover(devices, limit=50):
         url = source.endpoint("NETDISCO_URL") + "/api/v1/queue/jobs"
         if not source.request("POST", url, headers=_login(), json=jobs).json().get("success"):
             raise RuntimeError("Netdisco did not accept the request")
-    primary = {row["address"] for row in netdisco.query("SELECT host(ip) AS address FROM device")}
+    primary = {row["address"] for row in netdisco.query("SELECT host(ip) AS address FROM device", ())}
     return {
         "listed": len(devices),
         "requested": [device.name for device in new[:limit]],

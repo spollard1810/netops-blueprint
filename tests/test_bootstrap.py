@@ -271,6 +271,35 @@ class Brownfield(unittest.TestCase):
         enqueue.return_value = {"status": "recent", "last_success_age_s": 10}
         self.assertEqual(refresh.now(SW)["status"], "recent")
 
+    @patch.dict(
+        os.environ,
+        NETDISCO_URL="https://netdisco.invalid",
+        NETDISCO_USER="queue",
+        NETDISCO_PASSWORD="fixture",
+    )
+    @patch("netops.refresh.source.request", autospec=True)
+    @patch("netops.refresh.netdisco.query", autospec=True)
+    def test_discover_asks_only_for_devices_netdisco_does_not_know(self, query, request):
+        new, *known = DEV[:4]
+        rows = [{"address": device.address} for device in known]
+        gone = {"address": "192.0.2.200"}
+        query.side_effect = [[*rows, gone], [*rows, gone]]
+        request.side_effect = [
+            SimpleNamespace(json=lambda: {"api_key": "short-lived"}),
+            SimpleNamespace(json=lambda: {"success": True}),
+        ]
+        result = refresh.discover(DEV[:4])
+        self.assertEqual(
+            request.call_args.kwargs["json"], [{"device": new.address, "action": "discover"}]
+        )
+        self.assertEqual(
+            (result["requested"], result["in_netdisco_only"]), ([new.name], ["192.0.2.200"])
+        )
+        request.reset_mock()
+        query.side_effect = [rows, rows]
+        self.assertEqual(refresh.discover(known)["requested"], [])
+        request.assert_not_called()
+
     def test_missing_discovery_or_wrong_serial(self):
         for result in (
             [],
