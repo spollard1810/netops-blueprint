@@ -34,8 +34,9 @@ answers() {
 }
 halt() {
   [ -s "$dir/pid" ] || return 0
-  kill "$(cat "$dir/pid")" 2> /dev/null || true
-  while kill -0 "$(cat "$dir/pid" 2> /dev/null || echo 0)" 2> /dev/null; do sleep 1; done
+  pid=$(cat "$dir/pid")
+  kill "$pid" 2> /dev/null || return 0
+  while kill -0 "$pid" 2> /dev/null; do sleep 1; done
 }
 case $verb in
   up)
