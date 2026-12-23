@@ -30,4 +30,8 @@ rm -f "$others"
 echo "Host keys of $(echo "$addresses" | wc -l) switches written to state/lab/switch_known_hosts and $oxidized"
 sh automation/openbao.sh known-hosts state/lab/switch_known_hosts
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' state/foundation/compose.env)
-docker restart "$project-oxidized-1" >/dev/null && echo 'Oxidized restarted with the new known hosts.'
+# oxidized-trigger shares Oxidized's network, which a restart replaces: restart it after Oxidized, or a push can no
+# longer ask for an immediate fetch.
+docker restart "$project-oxidized-1" >/dev/null
+docker restart "$project-oxidized-trigger-1" >/dev/null
+echo 'Oxidized restarted with the new known hosts.'

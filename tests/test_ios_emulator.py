@@ -12,6 +12,8 @@ from test_intent import port, render
 from lab.devices.ios import contract
 from lab.devices.ios.emulator import Shell, Switch, Terminal
 from netops import collectors, observed, oxidized, sections
+from netops.catalog import definition
+from netops_inventory.model import inventory
 from tools import intent_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,11 +100,13 @@ class Push(unittest.TestCase):
 class Archive(unittest.TestCase):
     def test_every_reader_identifies_the_same_hardware(self):
         shell = Shell(Switch(SEED, serial="EMU1"))
-        version, inventory = shell.run("show version"), shell.run("show inventory")
+        version, hardware = shell.run("show version"), shell.run("show inventory")
         facts = collectors.switch_facts("ios", version)
         self.assertEqual((facts.model, facts.serial, facts.version), ("C9300-24T", "EMU1", "17.12.04"))
-        header = version.splitlines()[0] + "\n" + inventory
+        header = version.splitlines()[0] + "\n" + hardware
         self.assertEqual(oxidized.parse("ios", header, ""), facts)
+        device = next(d for d in inventory(ROOT / "inventory/devices.yml") if d.name == "lab-ios1")
+        self.assertEqual(definition(ROOT / "catalog", device, facts)["part_number"], "C9300-24T")
 
     def test_secrets_in_the_lab_configuration_would_be_caught_before_publishing(self):
         self.assertTrue(observed.leftover_secrets(SEED))

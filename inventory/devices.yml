@@ -41,6 +41,6 @@
   platform: "ios"
   site: "lab-cisco"
   role: "access"
-  model: "C9300-24T"
+  model: "Catalyst 9300-24T"
   source_id: "900005"
   transit_ports: [GigabitEthernet1/0/24, Gi1/0/24]
