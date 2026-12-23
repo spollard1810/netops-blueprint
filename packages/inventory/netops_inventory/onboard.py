@@ -27,10 +27,10 @@ def _settings(path):
     if not isinstance(settings, dict) or not (
         {"management_networks"}
         <= set(settings)
-        <= {"management_networks", "site_owner", "new_host_keys"}
+        <= {"management_networks", "site_owner", "new_host_keys", "start_with"}
     ):
         raise ValueError(
-            f"{path}: expected management_networks, optionally site_owner and new_host_keys"
+            f"{path}: expected management_networks, optionally site_owner, new_host_keys and start_with"
         )
     return settings
 
@@ -49,6 +49,16 @@ def records_host_keys(path):
     if choice not in ("record", "refuse"):
         raise ValueError(f"{path}: new_host_keys must be record or refuse")
     return choice == "record"
+
+
+def start_with(path):
+    """Names of the only devices to import for now (`start_with`), or None for all of them."""
+    names = _settings(path).get("start_with")
+    if names is None:
+        return None
+    if not isinstance(names, list) or not names:
+        raise ValueError(f"{path}: start_with is a list of device names; remove the line for all devices")
+    return {slug(str(name)) for name in names}
 
 
 def networks(path):
@@ -116,9 +126,13 @@ def _spelling(devices):
     return {key: min(names, key=lambda name: (-names[name], name)) for key, names in counts.items()}
 
 
-def place(records, allowed):
+def place(records, allowed, only=None):
     """{"sites": [...], "devices": [...]}: what NetBox should hold, and why a device is held back."""
     devices = [_device(record, allowed) for record in records]
+    if only is not None:
+        for device in devices:
+            if device["name"] not in only:
+                device["blocking"].append("not in start_with")
     for field in ("name", "address"):
         count = Counter(device[field] for device in devices if device[field])
         for device in devices:

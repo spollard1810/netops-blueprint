@@ -6,7 +6,8 @@
 # Who is a member of which project: automation/access.yml, applied by access.tf.
 #
 # Secrets are never in Git or in OpenTofu state: the Gitea read token and each project's BAO_SECRET_ID are
-# created as placeholders and typed once in the Semaphore UI (ignore_changes keeps OpenTofu from resetting them).
+# created as placeholders and set once by setup.sh or in the Semaphore UI (ignore_changes keeps OpenTofu from
+# resetting them).
 # Run with `sh automation/semaphore-objects.sh plan`, review, then `... apply <plan sha256>`.
 
 locals {
@@ -98,9 +99,10 @@ resource "semaphoreui_project_environment" "openbao" {
   project_id = semaphoreui_project.this[each.key].id
   name       = "openbao"
   environment = {
-    BAO_ADDR    = var.bao_addr
-    BAO_CACERT  = "/etc/netops/caddy-root.crt"
-    BAO_ROLE_ID = var.bao_role_ids[each.key]
+    BAO_ADDR           = var.bao_addr
+    BAO_CACERT         = "/etc/netops/caddy-root.crt"
+    BAO_ROLE_ID        = var.bao_role_ids[each.key]
+    REQUESTS_CA_BUNDLE = "/etc/netops/ca-bundle.crt"
   }
   secrets = [{ name = "BAO_SECRET_ID", type = "env", value = "set-in-semaphore-ui" }]
   lifecycle {
@@ -135,5 +137,5 @@ resource "semaphoreui_project_schedule" "job" {
   template_id = semaphoreui_project_template.job[each.key].id
   name        = each.key
   cron_format = each.value
-  enabled     = var.schedules_enabled
+  enabled     = contains(var.schedules, each.key)
 }

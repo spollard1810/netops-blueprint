@@ -37,8 +37,12 @@ if [ "$1" = init ]; then
   [ ! -e "$state" ] || fail 'Already initialized. Use up; never regenerate compose.env.'
   mkdir -p "$state"
   (cd "$state" && sh ../../deploy/compose/generate-env.sh)
+  # EDGE_LAN_ADDRESS (from the environment): the address of this host people open the web pages on; empty = local only.
   printf '%s\n' "COMPOSE_PROJECT_NAME=netops-poc-$(openssl rand -hex 8)" \
-    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' >> "$state/.env"
+    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' \
+    'GITEA_URL=https://gitea.netops.internal:8443/' \
+    'BACKUP_REMOTE=ssh://git@gitea:22/network/config-archive.git' \
+    'OXIDIZED_SECRETS=../../state/oxidized/secrets' "EDGE_LAN_ADDRESS=${EDGE_LAN_ADDRESS:-}" >> "$state/.env"
   mv "$state/.env" "$file"
   echo "Escrow $file privately: it is the only copy of the service passwords."
 fi
@@ -140,6 +144,10 @@ case $1 in
       dc up -d --wait --wait-timeout 120 caddy
       dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$state/caddy-root.crt"
       chmod 644 "$state/caddy-root.crt"
+      # What the jobs trust: the public authorities, your company's (installed on this host the Ubuntu way, with
+      # update-ca-certificates) and the platform's own. Written in place: the file is mounted into the runner.
+      cat /etc/ssl/certs/ca-certificates.crt "$state/caddy-root.crt" > "$state/ca-bundle.crt"
+      chmod 644 "$state/ca-bundle.crt"
     fi
     # --build: the runner and Oxidized images carry the netops code; rebuild them when the checkout changed.
     dc up -d --build --wait --wait-timeout 900 --remove-orphans

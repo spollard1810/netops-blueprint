@@ -49,7 +49,11 @@ def _run(args):
         absent = []
     else:
         rows, absent = connector.read(fields)
-    placed = onboard.place(connector.records(rows, fields), onboard.networks(args.settings))
+    placed = onboard.place(
+        connector.records(rows, fields),
+        onboard.networks(args.settings),
+        onboard.start_with(args.settings),
+    )
     nb = NetBox(args.apply)
     importer = Import(
         nb,

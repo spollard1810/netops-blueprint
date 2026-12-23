@@ -1,0 +1,345 @@
+"""Everything between "Docker runs" and "an operator can sign in": accounts, repositories, secrets, jobs.
+
+Every stage looks at what is there and adds what is missing, so running it again repairs and never resets. The order
+matters: a stage uses what the ones above it made.
+"""
+
+import os
+import shutil
+import secrets as random
+import subprocess
+
+import pyrage
+
+from .services import (
+    ADMIN,
+    BLUEPRINT,
+    FOUNDATION,
+    GITEA_REPO,
+    ROOT,
+    STATE,
+    Http,
+    Jobs,
+    Stopped,
+    Vault,
+    compose,
+    git,
+    gitea,
+    inside,
+    netbox,
+    password,
+    reviewed,
+    run,
+    save,
+    script,
+    settings,
+    stored,
+)
+
+OXIDIZED = STATE / "oxidized" / "secrets"
+TFVARS = STATE / "gitops" / "setup.tfvars.json"
+# What the two NetBox service logins may touch. Writing never includes deleting, people, tokens, or the templates and
+# contexts configurations are rendered from.
+WRITES = {"dcim", "ipam", "circuits", "tenancy", "vpn", "wireless", "extras"}
+NOT_WRITTEN = {
+    f"extras.{name}"
+    for name in ("configtemplate", "configcontext", "configcontextprofile", "script", "eventrule", "webhook")
+}
+
+
+def services():
+    """Containers. On a first run also every random password (state/foundation/compose.env)."""
+    if not settings.path.exists():
+        script("foundation.sh", "init", timeout=5400)
+        return
+    address = os.environ.get("EDGE_LAN_ADDRESS")
+    if address and not settings.get("EDGE_LAN_ADDRESS"):
+        settings.set(EDGE_LAN_ADDRESS=address)
+    script("foundation.sh", "up", timeout=5400)
+
+
+def _gitea_user(name, *flags):
+    """What Gitea printed when it created the account; "" when it already had it."""
+    listed = inside("gitea", "gitea", "admin", "user", "list", user="git").splitlines()[1:]
+    if not any(line.split()[1] == name for line in listed):
+        return inside(
+            *("gitea", "gitea", "admin", "user", "create", "--username", name),
+            *("--email", f"{name}@netops.internal", "--must-change-password=false", *flags),
+            user="git",
+        )
+    return ""
+
+
+def _gitea_token(name, scopes):
+    return inside(
+        *("gitea", "gitea", "admin", "user", "generate-access-token", "--username", name),
+        *("--token-name", "setup-" + random.token_hex(4), "--scopes", scopes, "--raw"),
+        user="git",
+    )
+
+
+def git_server():
+    """Gitea: administrator, organization, repositories, and this checkout as network/blueprint."""
+    if made := _gitea_user("bootstrap", "--admin", "--random-password"):
+        save(ADMIN / "gitea-bootstrap", made.split("password is '", 1)[1].split("'", 1)[0] + "\n")
+        save(ADMIN / "gitea-token-admin", "")
+    if not stored("gitea-token-admin"):
+        save(ADMIN / "gitea-token-admin", _gitea_token("bootstrap", "all"))
+    api = gitea()
+    if api.call("GET", "/orgs/network", missing=True) is None:
+        api.call("POST", "/orgs", {"username": "network", "visibility": "private"})
+    for name, first in (("blueprint", False), ("config-archive", True)):
+        if api.call("GET", f"/repos/network/{name}", missing=True) is None:
+            body = {"name": name, "private": True, "auto_init": first, "default_branch": "main"}
+            api.call("POST", "/orgs/network/repos", body)
+    # The account the jobs clone with: reads this one repository.
+    if _gitea_user("semaphore", "--random-password"):
+        save(ADMIN / "gitea-token-read", "")
+    if not stored("gitea-token-read"):
+        save(ADMIN / "gitea-token-read", _gitea_token("semaphore", "read:repository"))
+    api.call("PUT", f"/repos/{BLUEPRINT}/collaborators/semaphore", {"permission": "read"})
+    if api.call("GET", f"/repos/{BLUEPRINT}/branches/main", missing=True) is None:
+        if not (ROOT / ".git").exists():
+            git("init", "-q", "-b", "main")
+        if git("status", "--porcelain"):
+            git("add", "-A")
+            git("commit", "-q", "-m", "Settings of this installation")
+        git("push", "-q", GITEA_REPO, "HEAD:refs/heads/main")
+
+
+NETBOX_ADMIN = """
+import os
+from users.models import User
+if not User.objects.filter(username="admin").exists():
+    User.objects.create_superuser("admin", "admin@netops.internal", os.environ["PASSWORD"])
+"""
+
+
+def _netbox_token(user, secret):
+    made = Http("http://127.0.0.1:8081/api/", name="NetBox").call(
+        "POST",
+        "users/tokens/provision/",
+        {"username": user, "password": secret, "write_enabled": True, "version": 2},
+    )
+    return f"nbt_{made['key']}.{made['token']}"
+
+
+def _netbox_works():
+    try:
+        netbox().call("GET", "users/users/?limit=1")
+        return bool(stored("netbox-token"))
+    except Stopped:
+        return False
+
+
+def inventory():
+    """NetBox: administrator, and one login each for jobs that read and jobs that write."""
+    inside(
+        *("netbox", "/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "shell", "-c", NETBOX_ADMIN),
+        env={"PASSWORD": password("netbox-admin")},
+    )
+    if not _netbox_works():
+        save(ADMIN / "netbox-token", _netbox_token("admin", stored("netbox-admin")))
+    api = netbox()
+    kinds = {
+        f"{row['app_label']}.{row['model']}"
+        for row in api.call("GET", "core/object-types/?limit=1000")["results"]
+        if row.get("public", True)
+    }
+    writes = {k for k in kinds if k.split(".")[0] in WRITES} - NOT_WRITTEN
+    grants = {
+        "netops-read": [("NetOps jobs: read", ["view"], kinds - {"users.token"})],
+        "netops-write": [
+            ("NetOps jobs: read", ["view"], kinds - {"users.token"}),
+            ("NetOps jobs: write", ["add", "change"], writes),
+        ],
+    }
+    ids = {}
+    for name in grants:
+        found = api.call("GET", f"users/users/?username={name}")["results"]
+        if not found:
+            body = {"username": name, "password": password(name)}
+            found = [api.call("POST", "users/users/", body)]
+        ids[name] = found[0]["id"]
+    for title in {title for rows in grants.values() for title, _, _ in rows}:
+        users = [ids[n] for n, rows in grants.items() if any(t == title for t, _, _ in rows)]
+        actions, types = next((a, k) for rows in grants.values() for t, a, k in rows if t == title)
+        body = {
+            "name": title,
+            "enabled": True,
+            "users": users,
+            "actions": actions,
+            "object_types": sorted(types),
+        }
+        found = api.call("GET", "users/permissions/?name=" + title.replace(" ", "%20"))["results"]
+        path = f"users/permissions/{found[0]['id']}/" if found else "users/permissions/"
+        api.call("PATCH" if found else "POST", path, body)
+
+
+def poller():
+    if not stored("netdisco-admin"):
+        script("foundation.sh", "admin", "netdisco")
+
+
+def keys():
+    """Encryption key of the configuration archive, and the key Oxidized and the backup jobs write to it with."""
+    if not stored("archive-age.key"):
+        identity = pyrage.x25519.Identity.generate()
+        save(ADMIN / "archive-age.key", str(identity) + "\n")
+        save(ADMIN / "archive-age.pub", str(identity.to_public()) + "\n")
+    OXIDIZED.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (OXIDIZED / "git-key").exists():
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "config-archive", "-f", OXIDIZED / "git-key")
+    # Compose needs every file; empty means "not set yet" to Oxidized.
+    for name in ("device-user", "device-password", "observed-key", "known-hosts"):
+        if not (OXIDIZED / name).exists():
+            save(OXIDIZED / name, "")
+    if not (OXIDIZED / "known-hosts").read_text().startswith("gitea "):
+        key = inside("gitea", "cat", "/data/ssh/ssh_host_ed25519_key.pub").split()[:2]
+        rest = (OXIDIZED / "known-hosts").read_text()
+        save(OXIDIZED / "known-hosts", f"gitea {' '.join(key)}\n{rest}")
+    api, repo = gitea(), "/repos/network/config-archive/keys"
+    public = (OXIDIZED / "git-key.pub").read_text().split()
+    if not any(k["key"].split()[1] == public[1] for k in api.call("GET", repo)):
+        body = {"title": "backups", "key": " ".join(public[:2]), "read_only": False}
+        api.call("POST", repo, body)
+    settings.set(AGE_RECIPIENTS=stored("archive-age.pub"))
+
+
+def vault():
+    """OpenBao: create, open, policies, and the logins the platform itself needs."""
+    store = Vault()
+    store.initialize()
+    token = store.token() + "\n"
+    script("openbao.sh", "policies", data=token)
+    roles = {}
+    for role in ("read", "write"):
+        base = f"auth/approle/role/netops-{role}/"
+        roles[role] = store.bao("read", "-field=role_id", base + "role-id").strip()
+    save(TFVARS, _tfvars(bao_role_ids=roles))
+    # Only what is missing: running setup again must not end the logins jobs are using.
+    for name in ("read", "write"):
+        if not store.get(f"netbox/{name}"):
+            login = _netbox_token(f"netops-{name}", password(f"netops-{name}"))
+            store.put(f"netbox/{name}", url="https://netbox.netops.internal", token=login)
+    if not store.get("netdisco/read"):
+        dsn = f"postgresql://tracker:{settings.get('TRACKER_DB')}@postgres/netdisco"
+        store.put("netdisco/read", dsn=dsn)
+    if not store.get("netdisco/queue"):
+        script(
+            "openbao.sh",
+            "netdisco-queue",
+            data=token,
+            env={"NETDISCO_URL": "https://netdisco.netops.internal"},
+        )
+    if not store.get("archive/write"):
+        archive = {
+            "remote": settings.get("BACKUP_REMOTE"),
+            "recipients": stored("archive-age.pub"),
+            "git_key": (OXIDIZED / "git-key").read_text(),
+            "known_hosts": (OXIDIZED / "known-hosts").read_text().splitlines()[0] + "\n",
+        }
+        store.put("archive/write", **archive)
+        store.put("archive/read", **archive, age_identity=stored("archive-age.key"))
+
+
+def _tfvars(**values):
+    """setup.tfvars.json with these values changed (gitops/semaphore/variables.tf)."""
+    import json
+
+    old = json.loads(TFVARS.read_text()) if TFVARS.exists() else {}
+    return json.dumps(old | values, indent=2) + "\n"
+
+
+def schedules(names):
+    """Turn exactly these catalog schedules on."""
+    save(TFVARS, _tfvars(schedules=sorted(names)))
+    reviewed("semaphore-objects.sh")
+
+
+def config_views():
+    """The observed-state repository and NetBox's view of it and of the standard."""
+    script("review-setup.sh")
+
+
+def jobs():
+    """Semaphore: NetBox's service account, every job from the catalog, and the two logins each project needs."""
+    if not (STATE / "netbox-secrets" / "semaphore-token").read_text().strip():
+        script("push-setup.sh")
+    reviewed("semaphore-objects.sh")
+    ready = ADMIN / "semaphore-logins"
+    if not ready.exists():
+        store, semaphore = Vault(), Jobs()
+        for role, project in (("read", "NetOps"), ("write", "NetOps write")):
+            secret = store.bao("write", "-f", "-field=secret_id", f"auth/approle/role/netops-{role}/secret-id")
+            semaphore.set_login(project, stored("gitea-token-read"), secret.strip())
+        save(ready, "stored in Semaphore\n")
+
+
+def netbox_objects():
+    """Custom fields, links and tags; the standard; what each group may do; who may merge."""
+    address = settings.get("EDGE_LAN_ADDRESS")
+    env = {
+        "NETBOX_URL": "http://netbox:8080",
+        "NETBOX_TOKEN": stored("netbox-token"),
+        "SEMAPHORE_URL": f"https://{address}:8003" if address else "https://semaphore.netops.internal:8443",
+        "OBSERVED_URL": (f"https://{address}:8002" if address else "https://gitea.netops.internal:8443")
+        + "/network/observed-state",
+    }
+
+    def play(*args):
+        flags = [part for key in env for part in ("-e", key)]
+        return compose(
+            *("run", "--rm", "--no-deps", "-T", *flags, "-v", f"{ROOT}:/repo:ro", "-w", "/repo"),
+            *("--entrypoint", "ansible-playbook", "runner", "-i", "localhost,"),
+            *("automation/netbox-objects.yml", *args),
+            env=env,
+        )
+
+    digest = play().split("approval=", 1)[1][:64]
+    play("-e", "approval=" + digest)
+    reviewed("standards-objects.sh")
+    # Permissions appear one plan after the groups they belong to.
+    for _ in range(3):
+        if "Plan sha256" not in reviewed("netbox-access.sh"):
+            break
+    reviewed("gitea-objects.sh")
+
+
+def backups():
+    """Oxidized joins once its keys exist; it waits until NetBox lists a switch."""
+    profiles = settings.get("COMPOSE_PROFILES").split(",")
+    if "oxidized" not in profiles:
+        settings.set(COMPOSE_PROFILES=",".join([*profiles, "oxidized"]))
+    script("foundation.sh", "up", timeout=3600)
+
+
+STAGES = (
+    ("Starting the services (the first time takes 10 to 20 minutes)", services),
+    ("Git server", git_server),
+    ("NetBox logins", inventory),
+    ("Netdisco login", poller),
+    ("Backup encryption", keys),
+    ("Secrets store", vault),
+    ("Configuration views", config_views),
+    ("Jobs", jobs),
+    ("NetBox fields, standard and permissions", netbox_objects),
+    ("Backups", backups),
+)
+
+
+def install():
+    STATE.mkdir(exist_ok=True)
+    access = ROOT / "automation" / "access.yml"
+    if not access.exists():
+        shutil.copyfile(ROOT / "examples" / "access.yml", access)
+    for number, (title, stage) in enumerate(STAGES, 1):
+        print(f"[{number}/{len(STAGES)}] {title}", flush=True)
+        try:
+            stage()
+        except subprocess.TimeoutExpired as slow:
+            raise Stopped(f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again") from None
+    address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
+    print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
+    print("Every address and login: sh automation/foundation.sh logins")
+    print(f"To avoid the browser's certificate warning, trust {FOUNDATION / 'caddy-root.crt'} on your PC.")

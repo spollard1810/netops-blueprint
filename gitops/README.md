@@ -39,7 +39,7 @@ sh automation/semaphore-objects.sh plan               # prints the diff and "Pla
 sh automation/semaphore-objects.sh apply <sha256>     # applies exactly the reviewed plan
 ```
 
-Site settings (Gitea URL, OpenBao address, AppRole role IDs, `schedules_enabled`) go in
+Site settings (Gitea URL, OpenBao address, AppRole role IDs, `schedules`) go in
 `state/gitops/semaphore.tfvars` on the host; defaults are in `semaphore/variables.tf`. After the first apply, type
 the Gitea read token into each project's `gitea read token` key and `BAO_SECRET_ID` into each `openbao` variable
 group (`sh automation/openbao.sh approle read|write` prints them). OpenTofu never resets those two values.

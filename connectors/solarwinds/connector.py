@@ -69,10 +69,13 @@ class Client:
         self.url = endpoint("SWIS_URL") + ROOT
         self.secret = secret or login()
         self.sign_in = authentication(self.secret)
+        self.fingerprint = os.getenv("SWIS_FINGERPRINT") or None
 
     def post(self, method, body):
         try:
-            return request("POST", self.url + method, **self.sign_in, json=body).json()
+            return request(
+                "POST", self.url + method, fingerprint=self.fingerprint, **self.sign_in, json=body
+            ).json()
         except Refusal as answer:
             if advice := refusal(answer.status, self.secret):
                 raise ValueError(advice) from None

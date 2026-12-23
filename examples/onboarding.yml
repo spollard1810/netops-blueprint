@@ -6,3 +6,5 @@ site_owner: source
 # First backup of a new switch. record: remember its SSH key, refuse the switch if the key ever changes. refuse: no
 # backup until a person adds the key. Pushes always need a key a person added (sh automation/openbao.sh known-hosts).
 new_host_keys: record
+# Import only these devices for now. Leave it out to import everything the sources show.
+# start_with: [access-01, access-02]

@@ -6,6 +6,7 @@ from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from .model import Device
 
@@ -31,8 +32,26 @@ class Refusal(RuntimeError):
         self.detail = detail  # what it said; never shown unless the caller knows it holds no secret
 
 
-def request(method, url, **kwargs):
-    response = requests.request(method, url, allow_redirects=False, timeout=(5, 45), **kwargs)
+class _Pinned(HTTPAdapter):
+    """Accepts exactly one certificate, whoever signed it and whatever name it carries."""
+
+    def __init__(self, fingerprint):
+        self.fingerprint = fingerprint
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, assert_fingerprint=self.fingerprint, **kwargs)
+
+
+def request(method, url, *, fingerprint=None, **kwargs):
+    """One HTTPS call. `fingerprint`: the SHA-256 of a self-signed certificate somebody compared by eye."""
+    with requests.Session() as session:
+        if fingerprint:
+            session.mount("https://", _Pinned(fingerprint))
+            # A proxy would not check the fingerprint, and REQUESTS_CA_BUNDLE would turn the name check back on.
+            session.trust_env = False
+            session.verify = False
+        response = session.request(method, url, allow_redirects=False, timeout=(5, 45), **kwargs)
     if not 200 <= response.status_code < 300:
         raise Refusal(response.status_code, str(response.text)[:500])
     return response
