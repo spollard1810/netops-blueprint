@@ -5,7 +5,8 @@ from urllib.parse import urlsplit
 
 import requests
 
-from netops_inventory import axis, clearpass, swis
+from connectors.solarwinds import connector as swis
+from netops_inventory import axis, clearpass
 from netops_inventory.model import identifier
 
 HANDLERS = {"axis": axis.fetch, "clearpass": clearpass.fetch, "solarwinds": swis.fetch}

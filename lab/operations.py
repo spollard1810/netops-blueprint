@@ -6,10 +6,11 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
+from connectors.solarwinds import connector as swis
 from lab.monitoring import Monitoring
 from lab.swis import simulator
 from netops import change, collectors, maintenance, profiles, qualification, transition
-from netops_inventory import source, swis
+from netops_inventory import source
 from netops_inventory.model import inventory, load
 
 EX = Path("examples")
@@ -58,7 +59,9 @@ def rehearse():
         previews.append(profiles.preview(d, facts[d.name], request))
     with simulator(monitoring=monitoring) as (_, env), patch.dict(os.environ, env):
         rows = swis.approved_nodes(devices)
-        if source.proposal(devices, rows) != source.proposal(devices, load(EX / "swis.json")):
+        if source.proposal(devices, rows) != source.proposal(
+            devices, load(EX.parent / "connectors/solarwinds/sample.json")
+        ):
             raise ValueError("mock Orion identity mismatch")
         api = swis.Client()
 

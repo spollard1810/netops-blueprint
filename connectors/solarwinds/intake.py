@@ -7,8 +7,9 @@ from collections import Counter
 from ipaddress import ip_address
 from pathlib import Path
 
-from . import swis
-from .model import inventory, label, load
+from netops_inventory.model import inventory, label, load
+
+from . import connector
 
 
 def assess(rows, approved):
@@ -67,5 +68,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if bool(args.export) == args.swis:
         parser.error("select one export file or --swis")
-    rows = swis.snapshot() if args.swis else load(args.export)
+    rows = connector.snapshot() if args.swis else load(args.export)
     print(json.dumps(assess(rows, inventory(args.approved) if args.approved else []), indent=2))

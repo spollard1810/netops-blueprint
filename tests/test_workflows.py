@@ -75,7 +75,7 @@ class InventoryTests(unittest.TestCase):
             definition(Path("catalog"), DEV[0], Facts("other", "ABC", "1"))
 
     def test_swis_identity_and_collision(self):
-        rows = load(EX / "swis.json")
+        rows = load(EX.parent / "connectors/solarwinds/sample.json")
         rows[0]["IPAddress"] = "192.0.2.250"
         self.assertEqual(source.proposal(DEV, rows[::-1])[0]["address"], "192.0.2.250")
         for bad in (rows[1:], rows + [rows[0]], rows + [{"NodeID": 123}]):

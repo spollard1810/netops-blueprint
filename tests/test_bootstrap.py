@@ -9,8 +9,10 @@ from unittest.mock import patch
 
 import yaml
 
+from connectors.solarwinds import connector as swis
+from connectors.solarwinds import intake
 from netops import bootstrap, camera_sync, collectors, refresh, topology
-from netops_inventory import cameras, intake, netdisco, swis
+from netops_inventory import cameras, netdisco
 from netops_inventory.model import Device, inventory, load
 
 EX = Path("examples")
@@ -296,12 +298,12 @@ class Brownfield(unittest.TestCase):
             )
 
     @patch.dict(os.environ, SWIS_URL="https://swis.invalid", SWIS_USER="lab", SWIS_PASSWORD="lab")
-    @patch("netops_inventory.swis.request")
+    @patch("connectors.solarwinds.connector.request")
     def test_complete_swis_pages_and_conflicts(self, request):
         def reply(rows):
             return SimpleNamespace(json=lambda: {"results": rows})
 
-        rows = load(EX / "swis.json")
+        rows = load(EX.parent / "connectors/solarwinds/sample.json")
         total = reply([{"Total": len(rows)}])
         request.side_effect = [total, reply(rows[:5]), reply(rows[5:]), total]
         self.assertEqual(swis.snapshot(), rows)

@@ -22,6 +22,7 @@ COPY --from=semaphore /usr/local/bin/runner-wrapper /usr/local/bin/runner-wrappe
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock .python-version /tmp/src/
 COPY packages/inventory /tmp/src/packages/inventory
+COPY connectors /tmp/src/connectors
 COPY apps/automation /tmp/src/apps/automation
 ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/venv \
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy

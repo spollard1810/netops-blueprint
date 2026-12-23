@@ -1,0 +1,123 @@
+"""Where new devices belong: regions, sites, locations, and why one is held back (docs/connectors.md).
+
+Input is any source's devices in our terms (FIELDS plus "id"); this module knows no vendor, network or NetBox. A
+device with a blocking problem is reported and never contacted.
+"""
+
+import re
+import unicodedata
+from collections import Counter, defaultdict
+from ipaddress import ip_address, ip_network
+
+from .model import PLATFORMS, identifier, load
+
+LOCATIONS = ("building", "floor", "room")  # outermost first
+FIELDS = ("name", "address", "model", "platform", "role", "region", "site", *LOCATIONS)
+UNPLACED = "Unplaced"
+
+
+def slug(value):
+    """NetBox slug that is also a valid inventory identifier; "" when nothing usable is left."""
+    plain = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:63].rstrip("-")
+
+
+def networks(path):
+    """The management networks in inventory/onboarding.yml (examples/onboarding.yml)."""
+    settings = load(path)
+    if not isinstance(settings, dict) or set(settings) != {"management_networks"}:
+        raise ValueError(f"{path}: expected management_networks")
+    result = [ip_network(item) for item in settings["management_networks"] or []]
+    if not result or any(network.prefixlen == 0 for network in result):
+        raise ValueError(f"{path}: management_networks must list specific networks")
+    return result
+
+
+def _address(value, allowed):
+    try:
+        address = ip_address(value or "")
+    except ValueError:
+        return None, "no usable management address"
+    if not any(address in network for network in allowed):
+        return str(address), "address outside management_networks"
+    return str(address), None
+
+
+def _device(record, allowed):
+    address, problem = _address(record["address"], allowed)
+    blocking = [problem] if problem else []
+    name = slug(record["name"])
+    if not name:
+        blocking.append("no usable device name")
+    if record["platform"] is None or record["role"] is None:
+        blocking.append(f"unsupported model: {record['model'] or 'unknown'}")
+    elif record["platform"] not in PLATFORMS:
+        raise ValueError(
+            f"mapping gives unknown platform {record['platform']}; use: {', '.join(PLATFORMS)}"
+        )
+    placed = bool(slug(record["site"]))
+    return {
+        "id": record["id"],
+        "name": name or None,
+        "address": address,
+        "model": record["model"],
+        "platform": record["platform"],
+        "role": identifier(record["role"]) if record["role"] else None,
+        "region": record["region"] if slug(record["region"]) else None,
+        "site": record["site"][:100] if placed else UNPLACED,
+        # A building only means something inside a known site.
+        "location": [record[level][:100] for level in LOCATIONS if slug(record[level])]
+        if placed
+        else [],
+        "blocking": blocking,
+        "notes": [] if placed else ["source gives no site"],
+    }
+
+
+def _spelling(devices):
+    """One spelling per level and slug: the most common one, so the result does not depend on row order."""
+    counts = defaultdict(Counter)
+    for device in devices:
+        counts["site", slug(device["site"])][device["site"]] += 1
+        if device["region"]:
+            counts["region", slug(device["region"])][device["region"]] += 1
+        for value in device["location"]:
+            counts["location", slug(value)][value] += 1
+    return {key: min(names, key=lambda name: (-names[name], name)) for key, names in counts.items()}
+
+
+def place(records, allowed):
+    """{"sites": [...], "devices": [...]}: what NetBox should hold, and why a device is held back."""
+    devices = [_device(record, allowed) for record in records]
+    for field in ("name", "address"):
+        count = Counter(device[field] for device in devices if device[field])
+        for device in devices:
+            if count[device[field]] > 1:
+                device["blocking"].append(f"{field} used by several devices")
+    names = _spelling(devices)
+    sites = {}
+    for device in devices:
+        key, path = slug(device["site"]), [slug(value) for value in device["location"]]
+        region = slug(device["region"]) or None
+        site = sites.setdefault(key, {"regions": set(), "locations": set()})
+        site["regions"].update([region] if region else [])
+        site["locations"].update(tuple(path[: depth + 1]) for depth in range(len(path)))
+        device.update(site=key, location=path, region=region)
+    for device in devices:
+        if len(sites[device["site"]]["regions"]) > 1:
+            device["notes"].append("site appears in several regions; region left empty")
+    result = []
+    for key, site in sorted(sites.items()):
+        region = next(iter(site["regions"])) if len(site["regions"]) == 1 else None
+        result.append(
+            {
+                "slug": key,
+                "name": names["site", key],
+                "region": {"slug": region, "name": names["region", region]} if region else None,
+                "locations": [
+                    {"path": list(path), "name": names["location", path[-1]]}
+                    for path in sorted(site["locations"])
+                ],
+            }
+        )
+    return {"sites": result, "devices": devices}

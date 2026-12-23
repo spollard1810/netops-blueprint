@@ -12,8 +12,8 @@ from pathlib import Path
 
 import requests
 
-from netops_inventory import intake
-from netops_inventory import swis as orion
+from connectors.solarwinds import connector as orion
+from connectors.solarwinds import intake
 from netops_inventory.model import identifier, label, load
 
 POLLERS = ("N.Status.ICMP.Native", "N.ResponseTime.ICMP.Native")

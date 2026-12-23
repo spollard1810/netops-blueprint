@@ -130,7 +130,7 @@ class Reconciliation(unittest.TestCase):
     def test_site_plans_are_bounded_and_do_not_admit_discovery(self):
         scope = load(Path("examples/appliance/site.yml"))
         devices = inventory(Path("examples/inventory.yml"))
-        rows = load(Path("examples/swis.json"))
+        rows = load(Path("connectors/solarwinds/sample.json"))
         docs = waves(scope, devices, rows)
         self.assertEqual([[i["node_id"] for i in doc["import"]] for doc in docs], [[1, 8], [12]])
         self.assertTrue(all(d["mode"] == "plan" and not d["enroll"] for d in docs))

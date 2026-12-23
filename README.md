@@ -82,7 +82,7 @@ uv sync --locked --all-packages --all-extras
 source .venv/bin/activate    # PowerShell: .venv\Scripts\Activate.ps1
 python -m unittest discover -s tests
 netops --inventory examples/inventory.yml validate examples/facts.json
-netops --inventory examples/inventory.yml solarwinds --sample examples/swis.json
+netops --inventory examples/inventory.yml solarwinds --sample connectors/solarwinds/sample.json
 netops --inventory examples/inventory.yml render leaf-01 examples/description.yml
 netops --inventory examples/inventory.yml change leaf-01 examples/change.yml
 netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml

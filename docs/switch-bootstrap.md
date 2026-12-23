@@ -102,7 +102,7 @@ Use the existing Netdisco job mechanism if available. The optional [queue adapte
 1. Use the pinned runner image (SSH dependencies, collections) with verified host keys from OpenBao `devices/*` as in [operations](operations.md#semaphore-runner-image). All tasks execute on localhost in the runner. Lock extra variables, repository revision, credentials and templates. No arbitrary target lists, SCM prompts or concurrent writers. Run the offline demo first:
 
    ```bash
-   python -m netops_inventory.intake examples/swis.json --approved examples/inventory.yml
+   python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml
    netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json
    ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
    ```

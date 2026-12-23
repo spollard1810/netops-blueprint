@@ -1,0 +1,170 @@
+"""Endpoint tracking inside a throwaway NetBox: `manage.py shell < lab/endpoints_check.py`. Never on a database in use.
+
+Refuses to run when NetBox already holds devices.
+"""
+
+from datetime import timedelta
+
+from core.models import ObjectChange
+from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Site
+from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+from extras.models import CustomField
+from netbox_branching.utilities import get_tables_to_replicate
+from netops_netbox.models import Endpoint
+from netops_netbox.sync import apply
+
+if Device.objects.exists():
+    raise SystemExit("not an empty NetBox; refusing")
+
+CAM, PC, NEW = "00:40:8c:00:00:01", "00:50:56:00:00:02", "00:50:56:00:00:03"
+start = timezone.now()
+site = Site.objects.create(name="Harbor", slug="harbor")
+role = DeviceRole.objects.create(name="Access", slug="access")
+maker = Manufacturer.objects.create(name="Acme", slug="acme")
+kind = DeviceType.objects.create(manufacturer=maker, model="S1", slug="s1")
+field = CustomField.objects.create(name="cam_mac", type="text")
+field.object_types.set([field.object_types.model.objects.get(app_label="dcim", model="device")])
+
+
+def device(name, ports=(), **values):
+    item = Device.objects.create(name=name, site=site, role=role, device_type=kind, **values)
+    for port in ports:
+        Interface.objects.create(device=item, name=port, type="1000base-t")
+    return item
+
+
+sw1, sw2 = device("sw1", ["Gi1", "Gi2"]), device("sw2", ["Gi1", "Gi2"])
+camera = device("dock-camera", custom_field_data={"cam_mac": "0040.8C00.0001"})
+
+
+def seen(mac, switch, port, minutes=0, **values):
+    return {
+        "mac": mac,
+        "switch": switch,
+        "port": port,
+        "vlan": 10,
+        "seen": start + timedelta(minutes=minutes),
+        **values,
+    }
+
+
+def run(*rows, minutes=0, polled=("sw1", "sw2")):
+    return apply(rows, uplinks={("sw1", "Up1")}, polled=polled, now=start + timedelta(minutes=minutes))
+
+
+def expect(label, actual, wanted):
+    if actual != wanted:
+        raise SystemExit(f"FAIL {label}: {actual!r}, expected {wanted!r}")
+    print("ok  ", label)
+
+
+def counts(**values):
+    return {"new": 0, "moved": 0, "changed": 0, "missing": 0} | values
+
+
+cam, pc = seen(CAM, "sw1", "Gi1", ip="192.0.2.50"), seen(PC, "sw2", "Gi2", hostname="pc-2")
+expect("first run stores both", run(cam, pc, seen(CAM, "sw1", "Up1", 1)), counts(new=2))
+row = Endpoint.objects.get(mac=CAM)
+expect(
+    "camera is linked to its record, switch and port",
+    (row.kind, row.asset, row.device, str(row.interface)),
+    ("camera", camera, sw1, "Gi1"),
+)
+
+with CaptureQueriesContext(
+    connection,
+) as queries:
+    expect("unchanged run reports nothing", run(cam, pc, minutes=15), counts())
+writes = [q["sql"] for q in queries if q["sql"].split()[0] in ("INSERT", "UPDATE", "DELETE")]
+expect("unchanged run writes nothing", writes, [])
+
+user = get_user_model().objects.create_superuser("check", password=None)
+client = Client(headers={"host": "localhost"})
+client.force_login(user)
+
+
+def page(url):
+    response = client.get(url)
+    expect(f"GET {url}", response.status_code, 200)
+    return response.content.decode()
+
+
+for text in ("00:40:8c:00:00:01", "00-40-8C-00-00-01", "0040.8c00.0001", "00408C000001"):
+    body = page(f"/search/?q={text}")
+    expect(f"search {text} shows switch and port", ("sw1" in body, "Gi1" in body), (True, True))
+
+expect("moved", run(seen(CAM, "sw2", "Gi1"), pc, minutes=30), counts(moved=1))
+change = ObjectChange.objects.filter(
+    changed_object_id=row.pk, changed_object_type__model="endpoint"
+).get()
+expect(
+    "change log has old and new port",
+    [(d["switch"], d["port"]) for d in (change.prechange_data, change.postchange_data)],
+    [("sw1", "Gi1"), ("sw2", "Gi1")],
+)
+expect("search follows the move", "sw2" in page("/search/?q=0040.8c00.0001"), True)
+
+expect("switch did not answer: not missing", run(pc, minutes=45, polled=["sw1"]), counts())
+expect("unplugged", run(pc, minutes=60), counts(missing=1))
+row.refresh_from_db()
+expect("missing keeps its last port", (row.status, row.switch, row.port), ("missing", "sw2", "Gi1"))
+expect("still missing writes nothing", run(pc, minutes=75), counts())
+expect(
+    "plugged back in",
+    run(seen(CAM, "sw2", "Gi1"), pc, seen(NEW, "sw9", "Gi5"), minutes=90),
+    counts(new=1, changed=1),
+)
+expect(
+    "unknown switch is still shown",
+    (Endpoint.objects.get(mac=NEW).device, Endpoint.objects.get(mac=NEW).switch),
+    (None, "sw9"),
+)
+device("sw9", ["Gi5"])
+expect(
+    "linked once NetBox has the switch",
+    run(seen(CAM, "sw2", "Gi1"), pc, seen(NEW, "sw9", "Gi5"), minutes=95),
+    counts(changed=1),
+)
+
+listing = "/plugins/netops/endpoints/"
+expect("list shows all", all(m.upper() in page(listing) for m in (CAM, PC, NEW)), True)
+stamp = (start + timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+expect("cameras only", [m.upper() in page(f"{listing}?kind=camera") for m in (CAM, PC)], [True, False])
+expect(
+    "moved filter",
+    [m.upper() in page(f"{listing}?moved_after={stamp}") for m in (CAM, PC)],
+    [True, False],
+)
+expect(
+    "new filter", [m.upper() in page(f"{listing}?new_after={stamp}") for m in (NEW, PC)], [True, False]
+)
+page(f"{listing}{row.pk}/")
+page(f"{listing}{row.pk}/changelog/")
+expect("switch tab", CAM.upper() in page(f"/dcim/devices/{sw2.pk}/endpoints/"), True)
+expect(
+    "port tab",
+    CAM.upper() in page(f"/dcim/interfaces/{sw2.interfaces.get(name='Gi1').pk}/endpoints/"),
+    True,
+)
+page(f"{listing}?export=table")
+expect(
+    "API finds a MAC in Cisco notation",
+    '"switch":"sw2"' in page("/api/plugins/netops/endpoints/?mac=0040.8c00.0001"),
+    True,
+)
+expect(
+    "API is read-only",
+    client.post("/api/plugins/netops/endpoints/", {}, content_type="application/json").status_code,
+    405,
+)
+expect(
+    "branches do not copy endpoints", Endpoint._meta.db_table in str(get_tables_to_replicate()), False
+)
+sw2.delete()
+row.refresh_from_db()
+expect("deleting a switch keeps the endpoint", (row.device, row.switch), (None, "sw2"))
+print("ALL PASSED")

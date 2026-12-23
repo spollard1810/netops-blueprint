@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "netops-blueprint",
+    "netops-connectors",
     "netops-inventory",
 ]
 
@@ -761,6 +762,7 @@ dependencies = [
     { name = "hier-config" },
     { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "netops-connectors" },
     { name = "netops-inventory", extra = ["postgres"] },
     { name = "pyrage" },
 ]
@@ -785,11 +787,23 @@ requires-dist = [
     { name = "jinja2", specifier = "==3.1.6" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "netboxlabs-diode-sdk", marker = "extra == 'diode'", specifier = "==1.14.3" },
+    { name = "netops-connectors", editable = "connectors" },
     { name = "netops-inventory", extras = ["postgres"], editable = "packages/inventory" },
     { name = "pynetbox", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==7.9.0" },
     { name = "pyrage", specifier = "==1.4.0" },
 ]
 provides-extras = ["diode", "runner"]
+
+[[package]]
+name = "netops-connectors"
+version = "0.1.0"
+source = { editable = "connectors" }
+dependencies = [
+    { name = "netops-inventory" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "netops-inventory", editable = "packages/inventory" }]
 
 [[package]]
 name = "netops-inventory"

@@ -7,7 +7,7 @@ from itertools import batched
 from pathlib import Path
 
 from automation.reconcile import validate
-from netops_inventory.intake import assess
+from connectors.solarwinds.intake import assess
 from netops_inventory.model import identifier, inventory, label, load
 
 

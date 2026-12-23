@@ -4,6 +4,7 @@
 !.python-version
 !packages/inventory/pyproject.toml
 !packages/inventory/netops_inventory
+!connectors
 !apps/automation/pyproject.toml
 !apps/automation/netops
 !deploy/compose/oxidized/config.yaml

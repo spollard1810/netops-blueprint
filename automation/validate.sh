@@ -21,7 +21,7 @@
 #   tofu     tofu fmt -check + tofu validate for gitops/semaphore in the pinned OpenTofu container
 #   compose  docker compose config -q for deploy/compose (dummy generated env) and lab/generated/compose.json
 #   unit     python -m unittest discover -s tests
-#   domain   netops validate/oxidized-targets/site-check/neighbors/diagram, provision of every
+#   domain   connector check on the sample, netops validate/oxidized-targets/site-check/neighbors/diagram, provision of every
 #            change, NVR registry checks, topology diff, bootstrap rehearsal, inventory intake
 #
 # REQUIRE_DOCKER=1 turns a skipped docker check into a failure.
@@ -80,8 +80,8 @@ check_pins() {
 
 check_ruff() {
     setup
-    ruff check apps packages tools tests lab automation deploy/compose/netbox/netops_netbox deploy/compose/netbox/scripts
-    ruff format --check apps packages tools tests lab automation deploy/compose/netbox/netops_netbox \
+    ruff check apps connectors packages tools tests lab automation deploy/compose/netbox/netops_netbox deploy/compose/netbox/scripts
+    ruff format --check apps connectors packages tools tests lab automation deploy/compose/netbox/netops_netbox \
         deploy/compose/netbox/scripts
 }
 
@@ -151,7 +151,8 @@ check_domain() {
     python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
     netops --inventory examples/inventory.yml validate examples/facts.json
     netops --inventory examples/inventory.yml oxidized-targets > /dev/null
-    python -m netops_inventory.intake examples/swis.json --approved examples/inventory.yml > "$work/candidates.json"
+    python -m connectors check solarwinds --sample > /dev/null
+    python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml > "$work/candidates.json"
     ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
     for policy in inventory/sites/*.yml; do
         [ -f "$policy" ] || continue

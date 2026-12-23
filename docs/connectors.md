@@ -1,0 +1,73 @@
+# Connectors: getting data from other systems
+
+One folder per source. The connector talks to the system, the mapping file translates its field names into ours, and
+everything after that sees only our names. Connectors are code run by existing jobs, not services.
+
+```text
+connectors/<source>/
+  connector.py   login, paging, requests
+  mapping.yml    their field names -> ours (shipped defaults)
+  sample.json    a made-up answer, used by the tests and `--sample`
+  README.md      what it reads, the permission it needs, common errors
+inventory/
+  mappings/<source>.yml   your company's changes to the mapping
+  onboarding.yml          the management networks devices may be contacted in
+```
+
+## Change where a value comes from
+
+Never edit `connectors/<source>/mapping.yml`: an update would overwrite it. Put only the lines that differ in
+`inventory/mappings/<source>.yml`. Our name is on the left, theirs on the right:
+
+```yaml
+fields:
+  site: custom.Location_Code            # one field
+  room: [custom.Closet, custom.Rack]    # the first one with a value
+  building:                             # part of a field
+    from: Location
+    pattern: '^(?P<value>[^/]+)/'
+  role:                                 # decide from the text
+    from: MachineType
+    match: {'N9K': core, 'C9300': access}
+values:
+  site: {HQ: Headquarters}              # their value -> ours
+```
+
+A field you name replaces its default completely; the others keep theirs. An unknown name is refused with the list of
+valid ones. If a value needs more than this, write a small function in that connector instead of a cleverer file.
+
+## See the result before anything is written
+
+```bash
+python -m connectors check solarwinds --sample   # offline, made-up data
+python -m connectors check solarwinds            # the real server, read-only
+```
+
+| In the report | Meaning |
+|---|---|
+| `examples` | what the source returned next to what we made of it |
+| `not_in_source` | the mapping names these, but the server does not have them |
+| `never_filled` | our fields no device got a value for |
+| `held_back` | devices that would not be contacted, and why |
+
+## Our names
+
+| Name | Meaning |
+|---|---|
+| `name`, `address`, `model` | device name, management IP, model text |
+| `platform` | one of the platforms in `packages/inventory/netops_inventory/model.py` |
+| `role` | NetBox device role, e.g. `access`, `core` |
+| `region`, `site` | NetBox region and site |
+| `building`, `floor`, `room` | nested NetBox locations, outermost first; empty levels are skipped |
+
+Add a name only when two sources need it.
+
+## Add a source
+
+1. Copy `connectors/solarwinds/` and change the four files. `connector.py` offers `load_mapping()`, `read(fields)` and
+   `devices(rows, fields)`.
+2. Name its login in `automation/secrets.yml`; the values go in OpenBao, never in these files.
+3. Run the check command with `--sample`, then against the real system.
+
+CI refuses a connector that imports another connector, shared code that imports a connector's folder from
+`packages/`, and a source's field names used outside its folder (`tests/test_connectors.py`).

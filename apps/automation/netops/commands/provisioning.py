@@ -4,7 +4,8 @@ from pathlib import Path
 
 import yaml
 
-from netops_inventory import source, swis
+from connectors.solarwinds import connector as swis
+from netops_inventory import source
 from netops_inventory.model import Facts, load
 
 from .. import change, provision, solarwinds
