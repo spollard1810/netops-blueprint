@@ -20,7 +20,7 @@ On a PoC host with the `secrets` and `edge` profiles up and `sh automation/openb
 | `devices/read` | `username`, `password`, `known_hosts` | read-only switch login for writer **plan** templates. Oxidized has its own Docker secrets, not this path |
 | `devices/write` | `username`, `password`, `known_hosts` | writer **apply** templates only; enforce command authorization on the device. `known_hosts` holds the independently verified host keys |
 | `netbox/read`, `netbox/write` | `url`, `token` | scoped NetBox tokens: read for plans and checks, add/change for approved publication |
-| `netdisco/read`, `netdisco/queue` | `dsn`; `url`, `api_key` | read-only Netdisco database login; the queue API key only for `refresh` |
+| `netdisco/read`, `netdisco/queue` | `dsn`; `url`, `username`, `password` | read-only Netdisco database login; the queue login only for `refresh`. `sh automation/openbao.sh netdisco-queue` creates and rotates it; Netdisco's queue accepts only administrators, so no person and no other job uses it |
 | `archive/read`, `archive/write` | `remote`, `recipients`, `git_key`, `known_hosts`, `age_identity` (read only) | audits and diffs decrypt (`age_identity`); backups and writers append with a distinct deploy key and public recipients |
 | `panos/read`, `ion/read`, `updater/read`, `diode/write` | api key, token, DSN, client id and secret | feed and updater readers; Diode ingestion client |
 | `recorders/<recorder>` | `username`, `password` | one AXIS inventory-API login per recorder in `inventory/cameras.yml`, only for `nvr_pull` |

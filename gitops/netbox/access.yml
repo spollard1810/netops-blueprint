@@ -65,7 +65,7 @@ groups:
       - name: NetOps - preview and plan
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [BranchPreview, PlanPush]}
+        constraints: {name__in: [BranchPreview, PlanPush, RefreshEndpoints]}
   netops-privileged:
     description: Approve (merge a branch) and push to switches (automation/access.yml privileged accounts)
     permissions:
@@ -79,4 +79,4 @@ groups:
       - name: NetOps - plan and push
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [PlanPush, Push]}
+        constraints: {name__in: [PlanPush, Push, RefreshEndpoints]}

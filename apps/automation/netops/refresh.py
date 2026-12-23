@@ -1,6 +1,10 @@
-"""Bounded Netdisco queue adapter. The scheduler remains the reconciliation authority."""
+"""Ask Netdisco to read one switch now. Its own schedule stays the authority; this only shortens the wait.
+
+Works only for a switch Netdisco already polls, so it never opens access to a new device.
+"""
 
 import os
+import time
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -14,12 +18,37 @@ def observed(device, serial, action="macsuck"):
             FROM device WHERE ip=%s::inet""",
         (action, os.getenv("NETDISCO_TIMEZONE", "UTC"), device.address),
     )
-    if len(rows) != 1 or rows[0]["serial"] != serial:
+    if len(rows) != 1 or (serial is not None and rows[0]["serial"] != serial):
         raise ValueError("Netdisco device missing or serial mismatch")
     age = rows[0]["age"]
     if age is None or age < 0:
         raise ValueError("no successful baseline observation")
     return int(age)
+
+
+def _login():
+    """Request headers with a fresh API key: Netdisco's keys expire after an hour, so none is ever stored."""
+    reply = source.request(
+        "POST",
+        source.endpoint("NETDISCO_URL") + "/login",
+        headers={"Accept": "application/json"},
+        auth=(os.environ["NETDISCO_USER"], os.environ["NETDISCO_PASSWORD"]),
+    ).json()
+    return {"Accept": "application/json", "Authorization": reply["api_key"]}
+
+
+def now(device, timeout=120):
+    """Read the switch's MAC table and wait until Netdisco has stored it."""
+    outcome = enqueue(device, {"serial": None}, "operator")
+    if outcome["status"] in ("recent", "deferred"):
+        return outcome
+    deadline = time.monotonic() + timeout
+    # The age only grows until a new read is stored.
+    while (age := observed(device, None)) >= outcome["last_success_age_s"]:
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"Netdisco did not finish reading {device.name} in {timeout} s")
+        time.sleep(3)
+    return {**outcome, "status": "done", "last_success_age_s": age}
 
 
 def enqueue(device, pin, reason):
@@ -35,7 +64,7 @@ def enqueue(device, pin, reason):
     if age < 60:
         return {**outcome, "status": "recent"}
     base = source.endpoint("NETDISCO_URL") + "/api/v1/queue/"
-    headers = {"Accept": "application/json", "Authorization": os.environ["NETDISCO_API_KEY"]}
+    headers = _login()
     status = source.request("GET", base + "status", headers=headers, params={"since": "5m"}).json()
     if status["queued"] + status["running"] >= 20:
         return {**outcome, "status": "deferred"}
