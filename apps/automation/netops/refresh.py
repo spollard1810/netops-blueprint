@@ -51,6 +51,31 @@ def now(device, timeout=120):
     return {**outcome, "status": "done", "last_success_age_s": age}
 
 
+def discover(devices, limit=50):
+    """Have Netdisco read the listed devices it does not know yet; from then on its own schedule polls them."""
+    known = {
+        row["address"]
+        for row in netdisco.query(
+            "SELECT host(ip) AS address FROM device UNION SELECT host(alias) FROM device_ip"
+        )
+    }
+    listed = {device.address for device in devices}
+    new = [device for device in devices if device.address not in known]
+    if new:
+        jobs = [{"device": device.address, "action": "discover"} for device in new[:limit]]
+        url = source.endpoint("NETDISCO_URL") + "/api/v1/queue/jobs"
+        if not source.request("POST", url, headers=_login(), json=jobs).json().get("success"):
+            raise RuntimeError("Netdisco did not accept the request")
+    primary = {row["address"] for row in netdisco.query("SELECT host(ip) AS address FROM device")}
+    return {
+        "listed": len(devices),
+        "requested": [device.name for device in new[:limit]],
+        "next_run": max(0, len(new) - limit),
+        # Still polled: remove them in Netdisco, or add them to NetBox.
+        "in_netdisco_only": sorted(primary - listed),
+    }
+
+
 def enqueue(device, pin, reason):
     if reason not in {"operator", "event", "gateway"}:
         raise ValueError("unknown refresh reason")

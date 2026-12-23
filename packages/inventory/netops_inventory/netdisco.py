@@ -115,12 +115,15 @@ def sightings(keys, devices, sample=None, *, fleet=False):
         sql = """SELECT requested.mac::text AS mac, observed.*
             FROM unnest(%s::macaddr[]) AS requested(mac)
             CROSS JOIN LATERAL (
-                SELECT host(switch) AS switch, port, vlan, active, time_last AT TIME ZONE %s AS seen
-                FROM node WHERE mac=requested.mac AND switch=ANY(%s::inet[])
-                ORDER BY (%s AND (host(switch)||'/'||port)=ANY(%s::text[])),
-                         (%s AND active IS TRUE AND time_last AT TIME ZONE %s
+                SELECT host(n.switch) AS switch, n.port, n.vlan, n.active, n.time_last AT TIME ZONE %s AS seen,
+                       coalesce(p.is_uplink, false) AS uplink
+                FROM node n LEFT JOIN device_port p ON p.ip=n.switch AND p.port=n.port
+                WHERE n.mac=requested.mac AND n.switch=ANY(%s::inet[])
+                ORDER BY (%s AND (coalesce(p.is_uplink, false)
+                                  OR (host(n.switch)||'/'||n.port)=ANY(%s::text[]))),
+                         (%s AND n.active IS TRUE AND n.time_last AT TIME ZONE %s
                           BETWEEN %s::timestamptz - make_interval(secs => %s) AND %s) DESC NULLS LAST,
-                         time_last DESC NULLS LAST, switch, port, vlan LIMIT %s
+                         n.time_last DESC NULLS LAST, n.switch, n.port, n.vlan LIMIT %s
             ) AS observed"""
         allowed = list(switches)
         excluded = [f"{ip}/{port}" for ip, port in transit]
@@ -147,7 +150,7 @@ def sightings(keys, devices, sample=None, *, fleet=False):
             row["site"] = device.site
             if row["switch"] in wireless:
                 row["attachment"] = "wireless"
-            elif (row["switch"], row["port"]) in transit:
+            elif row.pop("uplink", False) or (row["switch"], row["port"]) in transit:
                 row["attachment"] = "transit"
             seen = row["seen"]
             if isinstance(seen, str):

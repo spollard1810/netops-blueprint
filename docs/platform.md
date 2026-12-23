@@ -9,7 +9,7 @@ flowchart LR
   subgraph Git[Gitea: network/blueprint]
     cat[automation/catalog.yml: every job]
     sec[automation/secrets.yml: which job reads which secret]
-    inv[inventory/: devices, sites]
+    inv[inventory/: networks, mappings, sites]
     ops[gitops/: NetBox + Semaphore objects]
     svc[deploy/compose/: one file per service]
   end
@@ -36,7 +36,8 @@ flowchart LR
   run -->|publish| nb
   nd -->|facts, MAC, LLDP| run
   nd -->|current endpoint ports| nb
-  inv -->|reviewed targets| ox
+  nb -->|device list| ox
+  nb -->|device list| run
   ox -->|age-encrypted configs| arch[(Gitea: network/config-archive)]
   ox -->|configs, secrets stripped| obs[(Gitea: network/observed-state)]
   obs -->|data source| nb
@@ -55,7 +56,7 @@ flowchart LR
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
 | **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); **intent for pushed sections** (ports, VLANs), changed only in a branch, approved by merging it (NetBox Branching); running configs, the configuration standard and who is out of it (netbox-config-diff, read-only); Branch preview / Plan push / Push buttons ([docs/intent-push.md](intent-push.md)) | Infers devices or cables from observations; holds a device login or logs in to a device (Push starts a Semaphore job) | Objects: `gitops/netbox/*.yml`; who may do what `gitops/netbox/access.yml`; standard `standards/`; plugins `netbox/plugins.py`, `netbox/netops_netbox/` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; writes to NetBox (NetBox's worker reads it, read-only, to fill NetOps > Endpoints) | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
-| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only: hourly, and right after a push (`oxidized-trigger` accepts only "fetch switch X now") | Keeps plaintext; picks its own targets | `oxidized/config.yaml` (`interval`); targets = `inventory/devices.yml` |
+| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only: hourly, and right after a push (`oxidized-trigger` accepts only "fetch switch X now") | Keeps plaintext; picks its own targets | `oxidized/config.yaml` (`interval`); targets = the devices NetBox lists ([connectors](connectors.md#which-devices-are-contacted)), `oxidized/targets.sh` |
 | **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
@@ -130,7 +131,7 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
 
 | I want to… | Do this |
 |---|---|
-| Add a switch | PR to `inventory/devices.yml` (name, address, platform, site, role, model). Restart Oxidized; add it to Netdisco's scope. Admission and writes stay separate (`docs/admission.md`). |
+| Add a switch | Add it in SolarWinds (the import creates it in NetBox) or in NetBox: name, site, role, platform, primary IP, status active. Polling and backups follow by themselves ([connectors](connectors.md#which-devices-are-contacted)). Pushes stay separate (`docs/intent-push.md`). |
 | Add a job | Entry in `automation/catalog.yml` (+ `secrets.yml` line), PR, then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. `tests/test_gitops.py` checks both files agree. |
 | Give a job a new credential | New path in `automation/secrets.yml`, `sh automation/openbao.sh policies`, `bao kv put netops/<path> field=...` |
 | Change a service version or limit | Edit its file in `deploy/compose/services/`, keep the `@sha256` pin, PR, then `sh automation/foundation.sh up`. |
@@ -205,6 +206,6 @@ No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TA
 
 Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
 `state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
-Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `NETOPS_INVENTORY` points at the reviewed
-inventory and `state/oxidized/secrets/` holds the read-only device login, known hosts and an `observed-key` file
+Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `state/oxidized/secrets/`
+holds the read-only device login, known hosts and an `observed-key` file
 (empty until `review-setup.sh` writes the observed-state deploy key).

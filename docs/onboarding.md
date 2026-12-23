@@ -22,7 +22,7 @@ These are **not** uptime, recording health, lifecycle status or live PoE. The ag
 
 ### Install or adopt the native views
 
-Tested target: NetBox Community 4.7.7. Use [native table configs](https://github.com/netbox-community/netbox/blob/v4.7.7/docs/models/extras/tableconfig.md), saved filters, custom links and dashboard widgets. No new sidecar. Use the installed workspace and `n() { netops --inventory inventory/devices.yml "$@"; }` with scoped `NETBOX_URL` and `NETBOX_TOKEN`. The reference assumes NetBox mounted at `/`. Use **one** approved writer. Do not automate production promotion from CI.
+Tested target: NetBox Community 4.7.7. Use [native table configs](https://github.com/netbox-community/netbox/blob/v4.7.7/docs/models/extras/tableconfig.md), saved filters, custom links and dashboard widgets. No new sidecar. Use the installed workspace and `n() { netops --inventory /srv/inventory/devices.yml "$@"; }` with scoped `NETBOX_URL` and `NETBOX_TOKEN`. The reference assumes NetBox mounted at `/`. Use **one** approved writer. Do not automate production promotion from CI.
 
 1. Edit [inventory/diagnostics.yml](../inventory/diagnostics.yml) in a reviewed branch. Set existing, dedicated **leaf** role slugs (no child roles), not lab IDs. Only absent camera/recorder roles are proposed. Existing colors are preserved unless `style_existing: true`. Configure the Netdisco and job-runner HTTPS origins (`https://<app>.netops.internal:8443`) plus the diagnostic template ID to enable external links. Omit unused integrations. Verify routes in the deployed versions. Namespaces `nd-*` and the proposed UI names must not conflict with other teams' objects.
 2. Apply the camera fields with `automation/netbox-objects.yml` ([gitops/netbox/custom-fields.yml](../gitops/netbox/custom-fields.yml)): check mode first, review the choice set, `cam_state` and the exact `cam_switch` filtering (avoid `sw-1` matching `sw-10`; review existing consumers) in the diff, then apply with the plan digest. Choice colors and "displayed when set" visibility are not collection parameters; set them in the NetBox UI if wanted. Wait for active fields; for existing records re-run the approved recorder sync. Verify search indexing before handing off. Do not derive state from the last published timestamp or mark missing devices offline.
@@ -51,7 +51,7 @@ From the installed workspace, validate locally before review:
 
 ```bash
 python -m netops_inventory.setup check-nvrs
-python -m netops_inventory.setup check-nvrs --devices inventory/devices.yml
+python -m netops_inventory.setup check-nvrs --devices /srv/inventory/devices.yml
 ```
 
 The second command needs the private device list and checks address conflicts. Both Git hosts run offline checks. `python -m netops_inventory.setup add-nvr inventory/cameras.yml west 198.51.100.10 --netbox-id 412` prints an alternative candidate, not an in-place update; add the role/type IDs before publication. Require owner review on the whole inventory directory. Verify the reviewed SHA through the Semaphore `nvr_check` template (scheduled daily, disabled until `schedules_enabled`); the read-only REST check compares IDs, exact names, active status, primary IPs and optional serials. No automatic enrollment, polling enablement, sync or data deletion is triggered by a Git merge. See [promotion](migration.md#promote-the-git-registry).
@@ -64,7 +64,7 @@ The second command needs the private device list and checks address conflicts. B
 
 ## Optional reference jobs for missing capabilities
 
-Use `automation/run.yml` on a protected project SHA with `operation` fixed on the template (`automation/job.yml`). Store credentials only in OpenBao ([credential onboarding](credential-onboarding.md)); a recorder's AXIS login is the path `recorders/<recorder>`, named after its key in `inventory/cameras.yml`. Templates come from `automation/catalog.yml` through `sh automation/semaphore-objects.sh plan|apply`; the runner is described under [runner image](operations.md#semaphore-runner-image), and writers use the plan/apply template pair. For the commands below, use the private inventory as `n() { netops --inventory inventory/devices.yml "$@"; }`.
+Use `automation/run.yml` on a protected project SHA with `operation` fixed on the template (`automation/job.yml`). Store credentials only in OpenBao ([credential onboarding](credential-onboarding.md)); a recorder's AXIS login is the path `recorders/<recorder>`, named after its key in `inventory/cameras.yml`. Templates come from `automation/catalog.yml` through `sh automation/semaphore-objects.sh plan|apply`; the runner is described under [runner image](operations.md#semaphore-runner-image), and writers use the plan/apply template pair. For the commands below, use the private inventory as `n() { netops --inventory /srv/inventory/devices.yml "$@"; }`.
 
 | Semaphore template | CLI after `n` | OpenBao paths (`automation/secrets.yml`) |
 |---|---|---|

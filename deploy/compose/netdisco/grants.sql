@@ -5,4 +5,5 @@ GRANT SELECT (ip, port, remote_ip, remote_port, mac, is_uplink, slave_of, up) ON
 GRANT SELECT (ip, mac, active, time_last, dns) ON node_ip TO tracker;
 GRANT SELECT (ip, port, status) ON device_port_power TO tracker;
 GRANT SELECT (mac, nbname, active, time_last) ON node_nbt TO tracker;
+GRANT SELECT (ip, alias) ON device_ip TO tracker;
 GRANT SELECT (ip, name, model, serial, os_ver, last_discover, last_macsuck, last_arpnip) ON device TO tracker;

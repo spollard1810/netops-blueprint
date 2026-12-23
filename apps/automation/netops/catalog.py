@@ -24,12 +24,20 @@ def models(root):
     return index
 
 
-def definition(library: Path, device: Device, facts: Facts) -> dict:
+def known(library: Path, device: Device) -> bool:
+    """Whether the catalog has this device's model, so that its hardware can be compared with it."""
+    return bool(_rows(library, device))
+
+
+def _rows(library, device):
     manufacturer = PLATFORMS[device.platform].vendor
     if manufacturer == "Aruba":
         manufacturer = "HPE"
-    root = library / "device-types" / manufacturer
-    matches = models(root).get((manufacturer, device.model), [])
+    return models(library / "device-types" / manufacturer).get((manufacturer, device.model), [])
+
+
+def definition(library: Path, device: Device, facts: Facts) -> dict:
+    matches = _rows(library, device)
     if len(matches) != 1:
         raise ValueError(f"{device.name}: expected one approved community model")
     row = matches[0]

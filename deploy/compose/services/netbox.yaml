@@ -70,18 +70,21 @@ services:
       NETDISCO_MAX_AGE: ${NETDISCO_MAX_AGE:-2400}
       NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
       NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
+    # inventory: the worker writes the device list there, the runner and Oxidized read it (netops_netbox/device_list.py).
     # Inventory feed snapshots published by `netopsctl sync` (tools/synchronize.py), read as a NetBox Data Source.
     volumes:
       - media:/opt/netbox/netbox/media
       - {type: bind, source: '${NETBOX_EXTRA_CONFIG:-./netbox/extra.py}', target: /etc/netbox/config/extra.py, read_only: true}
       - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
       - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
+      - inventory:/srv/inventory
+      - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
     mem_limit: 1024m
     cpus: 0.75
     healthcheck:
       test: [CMD, pgrep, -P, '1', -f, 'manage.py rqworker']
       interval: 10s
       retries: 6
-volumes: {media: {}}
+volumes: {media: {}, inventory: {}}
 secrets:
   netbox_semaphore_token: {file: '${NETBOX_SECRETS_DIR:-../../state/netbox-secrets}/semaphore-token'}

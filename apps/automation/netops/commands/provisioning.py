@@ -50,6 +50,7 @@ def run(args, devices, device):
                     )
                 )
         case "solarwinds":
+            devices = [d for d in devices if d.source_id]
             raw = load(args.sample) if args.sample else swis.approved_nodes(devices)
             print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")
         case "validate":

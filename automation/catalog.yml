@@ -8,7 +8,7 @@
 review: pending-independent-acceptance
 
 # Device inventory every netops command is started with (`netops --inventory <this> <argv>`).
-inventory: inventory/devices.yml
+inventory: /srv/inventory/devices.yml  # written by NetBox: its active devices (netops_netbox/device_list.py)
 
 # Survey answers a job may take, shared by all jobs. Semaphore shows title/description/required in its launch form;
 # the playbooks re-check every answer against `pattern` (automation/_survey.yml), so the rule lives only here.
@@ -55,6 +55,8 @@ jobs:
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
   # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
   refresh: {access: read, scope: one-polled-switch, output: netdisco-read-time, survey: [asset], argv: [refresh, "{{ asset }}"]}
+  # Have Netdisco start polling the devices NetBox lists and it does not know yet.
+  discover: {access: read, scope: netbox-device-list, output: requested-discoveries, survey: [], argv: [discover], schedule: "*/15 * * * *"}
   facts: {access: read, scope: one-device-netdisco-or-controller-api, output: normalized-facts, survey: [asset], argv: [collect, "{{ asset }}"]}
   mac: {access: read, scope: one-mac, output: location-history, survey: [mac_address], argv: [mac, "{{ mac_address }}"]}
   cameras: {access: read, scope: registered-assets, output: exception-report, survey: [], argv: [cameras, inventory/cameras.yml], schedule: "0 3 * * *"}

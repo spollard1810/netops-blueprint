@@ -1,6 +1,6 @@
 # Static Oxidized settings; edit here (reviewed in Git). The entrypoint appends the device
 # username/password from Docker secrets at start and writes the result to tmpfs.
-# Targets: `netops oxidized-targets` renders /run/oxidized/home/router.db from the reviewed inventory.
+# Targets: oxidized/targets.sh writes /run/oxidized/home/router.db from the device list NetBox maintains.
 # Every switch is read once an hour, so a change made by hand shows in NetBox within the hour. A change pushed
 # from NetBox shows within a minute: the push job asks for an immediate fetch (oxidized-trigger). The encrypted
 # archive gets a commit only when the config or the switch's identity changed, and at least once a day (the

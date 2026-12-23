@@ -1,9 +1,6 @@
-# Reviewed device inventory: the only list of devices any job, Oxidized or Netdisco scope may touch.
-# This copy holds the closed lab on wendigo (lab/devices, netops-mgmt network): four vEOS switches and lab-ios1, an
-# emulated IOS-XE command line (lab/devices/ios), not a switch.
-# Replace it with your reviewed production inventory in your private repository; never merge the two.
-# source_id: SolarWinds NodeID. The lab has no SolarWinds, so these are lab-only placeholders (9000xx).
-# transit_ports: switch-to-switch ports (both spellings); a MAC seen there is never an end host's location.
+# The closed lab (lab/devices/compose.yaml): four vEOS switches and lab-ios1, an emulated IOS-XE command line. Used by
+# the tests and lab/devices/trust.sh only. The running platform takes its devices from NetBox.
+# source_id: placeholders, the lab has no SolarWinds. transit_ports: switch-to-switch ports, both spellings.
 - name: "lab-core1"
   address: "172.31.0.10"
   platform: "eos"

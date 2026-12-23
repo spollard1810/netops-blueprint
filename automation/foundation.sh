@@ -71,7 +71,7 @@ case $1 in
         state/lab/semaphore-users.json
     fi
     if [ -s state/lab/lab_admin_password ]; then
-      echo 'Lab switches (ssh -J <this host> USER@ADDRESS; addresses in inventory/devices.yml):'
+      echo 'Lab switches (ssh -J <this host> USER@ADDRESS; addresses in lab/devices/inventory.yml):'
       printf '  %-10s %s\n' admin "$(secret state/lab/lab_admin_password)" netops-ro "$(secret state/lab/lab_ro_password)" \
         netops-rw "$(secret state/lab/lab_rw_password)" 'SNMP ro' "$(secret state/lab/lab_snmp_community)"
     fi

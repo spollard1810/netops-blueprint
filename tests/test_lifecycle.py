@@ -102,13 +102,10 @@ class Enrollment(unittest.TestCase):
             provision.register(ORDER, MODEL, change.digest(plan))
         self.assertTrue(all(not call.args for call in client.call_args_list))
 
-    def test_no_unmapped_operational_devices(self):
+    def test_a_ticket_cannot_take_over_a_listed_address(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CHG-4100.yml"
             spec = load(ROOT / path.name)
-            path.write_text(yaml.safe_dump([dict(spec["device"], source_id=None)]))
-            with self.assertRaisesRegex(ValueError, "pending"):
-                inventory(path)
             spec["device"]["address"] = DEVICES[0].address
             path.write_text(yaml.safe_dump(spec))
             with self.assertRaisesRegex(ValueError, "ownership"):

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lab only: record the SSH host keys of the switches in inventory/devices.yml right after they first booted
+# Lab only: record the SSH host keys of the switches in lab/devices/inventory.yml right after they first booted
 # (trust on first use is acceptable only here: we just created these switches on a closed network).
 # Run on the platform host from the repository root after `docker compose -f lab/devices/compose.yaml up`:
 #   sh lab/devices/trust.sh        # asks for an OpenBao token (hidden) to update the job logins' known_hosts
@@ -7,8 +7,8 @@
 # replaces known_hosts in OpenBao devices/read + devices/write, and restarts Oxidized so it reads the new file.
 set -eu
 cd "$(dirname "$0")/../.."
-addresses=$(sed -n 's/^ *address: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' inventory/devices.yml)
-[ -n "$addresses" ] || { echo 'no addresses in inventory/devices.yml' >&2; exit 1; }
+addresses=$(sed -n 's/^ *address: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' lab/devices/inventory.yml)
+[ -n "$addresses" ] || { echo 'no addresses in lab/devices/inventory.yml' >&2; exit 1; }
 umask 077
 mkdir -p state/lab state/oxidized/secrets
 scan=$(mktemp)

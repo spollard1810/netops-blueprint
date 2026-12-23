@@ -16,7 +16,7 @@
     secrets_plan: false
     job_env: {}
     policy_path: "inventory/sites/{{ site_id | default('') }}.yml"
-    scope_args: [netops, --inventory, inventory/devices.yml]
+    scope_args: [netops, --inventory, /srv/inventory/devices.yml]
   tasks:
     - name: Require a reviewed scope and separate read/write launches
       ansible.builtin.assert:
