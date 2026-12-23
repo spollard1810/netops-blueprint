@@ -63,7 +63,7 @@ flowchart LR
 | **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
-| **SolarWinds** (existing, external) | — | Monitoring; NodeID candidates | Grants admission | `automation/reconcile.yml`, `inventory/reconcile.yml` |
+| **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)); `automation/reconcile.yml` |
 
 A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. There are two
 reviewed paths to a device write.

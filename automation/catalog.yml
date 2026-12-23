@@ -46,6 +46,11 @@ jobs:
   config_diff: {access: read, scope: two-device-revisions, output: change-counts-only, survey: [asset, before_rev, after_rev], argv: [config-diff, "{{ asset }}", "{{ before_rev }}", "{{ after_rev }}"]}
   site_image: {access: write, scope: one-site, target: netbox-image-attachment, approval: plan-sha256, survey: [site_id, approval], argv: [site-image, "topology/{{ site_id }}"]}
   solarwinds: {access: read, scope: approved-node-ids, output: inventory-proposal, survey: [], argv: [solarwinds]}
+  # SolarWinds is the discovery source: what its import account can see is put into NetBox (docs/connectors.md). It
+  # creates and links, never deletes. `onboard_check` reports the same without writing. The reviewed files are
+  # inventory/onboarding.yml and inventory/mappings/solarwinds.yml.
+  onboard_check: {access: read, scope: visible-orion-nodes, output: import-report, survey: [], argv: [onboard, solarwinds]}
+  onboard: {access: write, scope: visible-orion-nodes, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, solarwinds, --apply], schedule: "20 * * * *"}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only, survey: [], playbook: automation/bootstrap.yml}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
   # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
