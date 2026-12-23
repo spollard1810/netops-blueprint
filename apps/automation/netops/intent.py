@@ -96,5 +96,10 @@ def push(device, raw, approval=None, *, verify=False, render=None):
         "backup": revision,
         "send": sections.render(result["changes"]),
         "rollback": sections.render(result["rollback"]),
-        "write": {"asset": device.name, "platform": device.platform, "changes": result["changes"]},
+        "write": {
+            "asset": device.name,
+            "platform": device.platform,
+            "changes": result["changes"],
+            "rollback": result["rollback"],
+        },
     }

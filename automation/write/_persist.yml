@@ -5,6 +5,7 @@
 # persist_save true: after the verified read-back, save running to startup with the vendor module
 #   (`write memory` / `copy running-config startup-config`), then require running and startup to match, then ask
 #   Oxidized to fetch the switch now so NetBox's config views show the change within a minute.
+# persist_rollback true: after a failed push was rolled back, require running to equal startup again.
 # The comparison is the vendor module's own (diff_against: startup) in check mode: read-only, two show commands.
 # Its diff holds configuration, so nothing here is logged.
 - name: Save the running configuration to startup
@@ -71,6 +72,9 @@
     persist_unsaved_msg: >-
       running configuration has unsaved changes (someone else, or an earlier failed save); have the device owner
       review and save or discard them, then replan
+    persist_rollback_msg: >-
+      the push failed and the rollback did not restore the switch: running still differs from startup. Nothing was
+      saved. Compare running with startup on the switch, or reload it to return to the saved configuration
     persist_compared: >-
       {{ [persist_ios, persist_nxos, persist_eos, persist_aoscx, persist_aos]
          | rejectattr('skipped', 'defined') | list }}
@@ -79,7 +83,9 @@
       - persist_compared | length == 1
       - not persist_compared[0].changed
       - persist_compared[0].diff | default({}) | length == 0
-    fail_msg: "{{ persist_saved_msg if persist_save | default(false) else persist_unsaved_msg }}"
+    fail_msg: >-
+      {{ persist_saved_msg if persist_save | default(false)
+         else persist_rollback_msg if persist_rollback | default(false) else persist_unsaved_msg }}
     success_msg: "{{ 'saved to startup' if persist_save | default(false) else 'no unsaved changes' }}"
 
 # oxidized-trigger (deploy/compose/oxidized/trigger.Caddyfile) only accepts "fetch switch X now". The change is

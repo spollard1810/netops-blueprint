@@ -40,7 +40,8 @@ NEGATE_WITH = [
 
 def blocks(text):
     """Top-level blocks of an IOS-style configuration: [first line, indented children...]. Comment lines (`!`)
-    and `end` are dropped; a banner keeps its body up to its terminator (EOF, or the delimiter character)."""
+    and `end` are dropped; a banner keeps its body up to its terminator (EOF, or the delimiter character).
+    Lines the switch groups or splits only for printing are put into one form (`_one_form`)."""
     lines, out, index = text.splitlines(), [], 0
     while index < len(lines):
         line = lines[index].rstrip()
@@ -59,7 +60,23 @@ def blocks(text):
             if (body.strip() == "EOF") if end == "EOF" else (end in body):
                 break
         out.append(block)
-    return out
+    return [form for block in out for form in _one_form(block)]
+
+
+def _one_form(block):
+    """`vlan 20,30` (VLANs with default names share a line) becomes one block per VLAN, and an IOS trunk list
+    continued on `switchport trunk allowed vlan add ...` lines becomes one line."""
+    group = re.fullmatch(r"vlan (\d[\d,-]*[,-]\d+)", block[0])
+    if group:
+        return [[f"vlan {vid}", *block[1:]] for vid in vlan_ids(group[1])]
+    out = []
+    for line in block:
+        more = re.fullmatch(r"\s+switchport trunk allowed vlan add (\S+)", line)
+        if more and re.match(r"\s+switchport trunk allowed vlan \d", out[-1]):
+            out[-1] += "," + more[1]
+        else:
+            out.append(line)
+    return [out]
 
 
 def _banner_end(line):
@@ -96,6 +113,17 @@ def owned(text, standard, names=None):
             lines = [re.sub(pattern, "", line).rstrip() for line in lines]
         found[name] = [line for line in lines if line.strip()]
     return {name: found[name] for name in standard["order"] if name in found}
+
+
+def vlan_ids(text):
+    """The reverse of `vlan_list`: `10-11,20` -> [10, 11, 20]; `none` -> []."""
+    out = []
+    for part in text.split(","):
+        if part in ("none", ""):
+            continue
+        low, _, high = part.partition("-")
+        out += range(int(low), int(high or low) + 1)
+    return out
 
 
 def vlan_list(vids, platform="eos"):
@@ -195,6 +223,15 @@ def plan(platform, standard, running_config, intended_config):
     names = standard.get("push", [])
     if not names:
         raise ValueError(f"the {platform} standard pushes no blocks")
+    if (
+        platform == "ios"
+        and "vlans" in names
+        and not re.search(r"^vtp mode (?:transparent|off)\s*$", running_config, re.M)
+    ):
+        raise ValueError(
+            "the switch is a VTP server or client, so its running-config does not list its VLANs and a push "
+            "could not check them: set `vtp mode transparent` first"
+        )
     running = owned(running_config, standard, names)
     intended = owned(intended_config, standard, names)
     refuse_unmatched(platform, standard, running, intended)

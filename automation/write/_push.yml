@@ -1,0 +1,37 @@
+---
+# Send the planned lines, read the switch back and require it to match NetBox; on any failure send the planned
+# rollback and require running to equal startup again, then fail. Runs on the target; saving is the caller's step.
+- name: Send the reviewed lines and require the switch to match NetBox
+  block:
+    - name: Send the reviewed lines
+      ansible.builtin.include_tasks: _send.yml
+      vars:
+        send_changes: "{{ write.changes }}"
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Let netops compare the switch with NetBox again
+      ansible.builtin.include_tasks: _gate.yml
+      vars:
+        gate_flags: [--verify]
+  rescue:
+    - name: Keep the reason
+      ansible.builtin.set_fact:
+        push_failure: >-
+          {{ ([ansible_failed_result.msg | default('')]
+              + (ansible_failed_result.results | default([]) | selectattr('failed', 'defined')
+                 | selectattr('failed') | map(attribute='msg') | list)) | select | join('; ') }}
+    # The failed session may still sit in a configuration mode.
+    - name: Open a new session
+      ansible.builtin.meta: reset_connection
+    - name: Send the planned rollback
+      ansible.builtin.include_tasks: _send.yml
+      vars:
+        send_changes: "{{ write.rollback }}"
+        send_all: true
+    - name: Require the switch to be as it was before the push
+      ansible.builtin.include_tasks: _persist.yml
+      vars:
+        persist_rollback: true
+    - name: Report the failed push
+      ansible.builtin.fail:
+        msg: "Push failed and was rolled back; running equals startup and nothing was saved. {{ push_failure }}"

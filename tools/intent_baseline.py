@@ -72,17 +72,6 @@ def observed(device):
     return _call(os.environ["GITEA_INTERNAL"], f"token {token}", "GET", path, raw=True)
 
 
-def vids(text):
-    """`10-11,20` -> [10, 11, 20]; `none` -> []."""
-    out = []
-    for part in text.split(","):
-        if part in ("none", ""):
-            continue
-        low, _, high = part.partition("-")
-        out += range(int(low), int(high or low) + 1)
-    return out
-
-
 def parse(owned):
     """{vlans: {vid: name}, ports: {name: {description, enabled, mode, untagged, tagged}}} from owned blocks."""
     vlans, ports = {}, {}
@@ -109,12 +98,14 @@ def parse(owned):
         if settings.get("mode") == "trunk":
             allowed = settings.get("trunk allowed vlan")
             value["mode"] = "tagged" if allowed is not None else "tagged-all"
-            value["tagged"] = vids(allowed) if allowed is not None else []
+            value["tagged"] = sections.vlan_ids(allowed) if allowed is not None else []
             value["untagged"] = (
                 int(settings["trunk native vlan"]) if "trunk native vlan" in settings else None
             )
-        elif "access vlan" in settings:
-            value["mode"], value["untagged"] = "access", int(settings["access vlan"])
+        elif "access vlan" in settings or settings.get("mode") == "access":
+            # IOS prints `switchport mode access` alone for an access port in VLAN 1 (NetBox: no untagged VLAN).
+            value["mode"] = "access"
+            value["untagged"] = int(settings["access vlan"]) if "access vlan" in settings else None
         ports[block[0].split()[1]] = value
     return {"vlans": vlans, "ports": ports}
 
