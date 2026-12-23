@@ -279,7 +279,7 @@ class NoSecrets(unittest.TestCase):
                 if SECRET_KEYS.search(key) and key not in SECRET_ALLOWED:
                     # Only field names (secrets.yml) or Jinja references, never a value.
                     self.assertTrue(
-                        "{{" in value or re.fullmatch(r"[a-z_]+(@file)?", value),
+                        "{{" in value or re.fullmatch(r"[a-z_]+(@file|@optional)?", value),
                         f"{path.name}: {where}",
                     )
         for word in ("password", "secret_id", "token"):

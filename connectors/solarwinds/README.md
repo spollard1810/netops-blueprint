@@ -29,7 +29,7 @@ Checked against the SolarWinds SDK documentation (2025.2 schema). Your server ma
 **Endpoint:** `https://<server>:17774/SolarWinds/InformationService/v3/Json/`. Port 17774 is used from release 2023.1;
 earlier releases used 17778, which is deprecated.
 
-**Query:** `POST .../Json/Query` with HTTP Basic authentication and this body. The answer is `{"results": [...]}`.
+**Query:** `POST .../Json/Query` with the login and this body. The answer is `{"results": [...]}`.
 
 ```json
 {"query": "SELECT NodeID, Caption FROM Orion.Nodes WHERE NodeID > @cursor", "parameters": {"cursor": 0}}
@@ -52,6 +52,13 @@ Read one through the node's `CustomProperties` relationship:
 SELECT N.NodeID, N.CustomProperties.City FROM Orion.Nodes N
 ```
 
+**Login:** store one of the two in OpenBao at `solarwinds/read`.
+
+| You have | Fields | Notes |
+|---|---|---|
+| Username and password | `url`, `username`, `password` | works on every version; a domain account is `DOMAIN\user` |
+| API key | `url`, `api_key` | needs SolarWinds Platform 2026.4.1 or later; sent as a bearer token. The SDK documents bearer tokens as a "JWT obtained from an API token": if your server refuses the key itself, use a username and password |
+
 **Account:** reading `Orion.Nodes` needs no management right (`manageNodes` is only for create, update and delete).
 Use a dedicated account without it, and set its account limitations to the nodes the import may see.
 
@@ -65,7 +72,6 @@ Sources:
 
 | Message | Cause |
 |---|---|
-| `upstream returned HTTP 401` or `403` | wrong login, or the account may not use the API |
 | `not_in_source` lists a property | the mapping names a custom property this server does not have; check the spelling |
 | `inventory changed; rerun` | nodes were added or removed while reading; run it again |
 | fewer devices than expected | account limitations hide nodes silently; compare with an administrator's view |

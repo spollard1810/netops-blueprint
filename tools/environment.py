@@ -96,7 +96,7 @@ def describe(cfg):
         "jobs": {
             path: {
                 "path": f"{mount}/{path}",
-                "fields": sorted({f.removesuffix("@file") for f in fields.values()}),
+                "fields": sorted({f.partition("@")[0] for f in fields.values()}),
             }
             for path, fields in doc["paths"].items()
         },

@@ -85,12 +85,17 @@ def simulator(*, monitoring=None, appliance=False):
     host, port = ("10.42.0.1", 19443) if appliance else ("127.0.0.1", 0)
     state = Orion()
     password = secrets.token_urlsafe(24)
-    expected = "Basic " + base64.b64encode(f"lab:{password}".encode()).decode()
+    key_value = secrets.token_urlsafe(24)
+    state.key = key_value
+    accepted = (
+        "Basic " + base64.b64encode(f"lab:{password}".encode()).decode(),
+        "Bearer " + key_value,
+    )
     prefix = "/SolarWinds/InformationService/v3/Json/"
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.headers.get("Authorization") != expected:
+            if self.headers.get("Authorization") not in accepted:
                 return self.send_error(401)
             if not self.path.startswith(prefix):
                 return self.send_error(404)

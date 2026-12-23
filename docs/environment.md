@@ -22,7 +22,7 @@ bao kv put -mount=netops sources/monitor username=... password=...
 
 Run `bao` inside the container (`docker compose ... exec openbao bao ...`) with an operator token that has the
 `netops-editor` policy (create/update, never read back). Field names per path are listed in `automation/secrets.yml`;
-`@file` fields hold file content (keys, known_hosts) and reach jobs as private temp files.
+`@file` fields hold file content (keys, known_hosts) and reach jobs as private temp files. An `@optional` field may be missing: store only the ones you have, for example an API key or a username and password.
 
 ## Who can read what
 
