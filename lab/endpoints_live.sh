@@ -20,7 +20,7 @@ chmod 700 "$work/askpass"
 
 port() { # port shutdown | no shutdown
   printf 'configure\ninterface Ethernet2\n%s\nend\n' "$1" |
-    SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$work/askpass" ssh -o StrictHostKeyChecking=yes \
+    SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$work/askpass" ssh -Tq -o StrictHostKeyChecking=yes \
       -o UserKnownHostsFile=state/lab/switch_known_hosts -o PreferredAuthentications=password,keyboard-interactive \
       "admin@$switch" > /dev/null
 }

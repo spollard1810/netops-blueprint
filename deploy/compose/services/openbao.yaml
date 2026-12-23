@@ -16,6 +16,7 @@ services:
     volumes:
       - ./openbao/config.hcl:/openbao/config/config.hcl:ro
       - openbao:/openbao/file
+      - openbao-audit:/openbao/logs
     networks: [secrets]
     healthcheck:
       # Healthy when the server answers, sealed or not (sealed = 503, uninitialized = 501).
@@ -23,7 +24,7 @@ services:
       interval: 10s
       start_period: 20s
       retries: 6
-volumes: {openbao: {}}
+volumes: {openbao: {}, openbao-audit: {}}
 networks:
   secrets:
     internal: true

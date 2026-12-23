@@ -16,3 +16,11 @@ listener "tcp" {
   x_forwarded_for_authorized_addrs  = "172.16.0.0/12"
   x_forwarded_for_reject_not_present = false
 }
+# Every login and every secret read, with secrets and tokens hashed. Read it: sh automation/openbao.sh audit
+# OpenBao refuses requests it cannot log, so a full disk stops secret access.
+audit "file" "log" {
+  description = "who used which secret"
+  options {
+    file_path = "/openbao/logs/audit.log"
+  }
+}
