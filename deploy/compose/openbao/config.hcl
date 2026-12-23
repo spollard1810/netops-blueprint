@@ -12,8 +12,8 @@ storage "raft" {
 listener "tcp" {
   address     = "0.0.0.0:8200"
   tls_disable = true
-  # Caddy forwards the client address; trust it only from the private Docker ranges.
-  x_forwarded_for_authorized_addrs  = "172.16.0.0/12"
+  # Caddy forwards the client address; trust it only from private addresses (Docker may be moved to any of them).
+  x_forwarded_for_authorized_addrs  = "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
   x_forwarded_for_reject_not_present = false
 }
 # Every login and every secret read, with secrets and tokens hashed. Read it: sh automation/openbao.sh audit

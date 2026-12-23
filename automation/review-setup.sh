@@ -27,6 +27,14 @@ if [ ! -s "$reader_token" ]; then
     --token-name "observed-read-$(date +%s)" --scopes read:repository --raw > "$reader_token"
   echo "created $reader and saved its token to $reader_token"
 fi
+# Oxidized's write key for that repository. An empty file is the "not published" placeholder Compose needs before.
+key=state/oxidized/secrets/observed-key
+if [ ! -s "$key" ]; then
+  mkdir -p "$(dirname "$key")"
+  rm -f "$key" "$key.pub"
+  ssh-keygen -q -t ed25519 -N '' -C oxidized-observed -f "$key"
+  echo "created $key"
+fi
 secrets=$(mktemp)
 trap 'rm -f "$secrets"' EXIT
 printf 'GITEA_TOKEN=%s\nNETBOX_TOKEN=%s\n' "$(cat state/foundation/admin/gitea-token-admin)" \

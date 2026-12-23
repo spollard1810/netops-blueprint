@@ -57,12 +57,30 @@ NOT_WRITTEN = {
 def services():
     """Containers. On a first run also every random password (state/foundation/compose.env)."""
     if not settings.path.exists():
-        script("foundation.sh", "init", timeout=5400)
+        _start("init")
         return
     address = os.environ.get("EDGE_LAN_ADDRESS")
     if address and not settings.get("EDGE_LAN_ADDRESS"):
         settings.set(EDGE_LAN_ADDRESS=address)
-    script("foundation.sh", "up", timeout=5400)
+    _start("up")
+
+
+def _start(verb):
+    try:
+        script("foundation.sh", verb, timeout=5400)
+    except Stopped as problem:
+        # Compose only says which service is unhealthy; the reason is in that service's log.
+        rows = compose(
+            "ps", "-a", "--format", "{{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}", check=False
+        )
+        for row in rows.splitlines():
+            name, state, health, code = row.split("\t")
+            if health == "unhealthy" or state == "restarting" or (state == "exited" and code != "0"):
+                last = compose(
+                    "logs", "--no-color", "--no-log-prefix", "--tail", "12", name, check=False
+                )
+                problem = Stopped(f"{problem}\n\nThe service {name} says:\n{last}")
+        raise problem from None
 
 
 def _gitea_user(name, *flags):
@@ -340,7 +358,7 @@ def backups():
     profiles = settings.get("COMPOSE_PROFILES").split(",")
     if "oxidized" not in profiles:
         settings.set(COMPOSE_PROFILES=",".join([*profiles, "oxidized"]))
-    script("foundation.sh", "up", timeout=3600)
+    _start("up")
 
 
 STAGES = (

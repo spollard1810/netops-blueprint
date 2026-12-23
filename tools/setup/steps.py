@@ -994,8 +994,8 @@ class Keys(Step):
         Vault().bao("token", "revoke", "-self")
         Vault.file.unlink()
         return Result(
-            "Deleted. After a restart: sh automation/openbao.sh unseal. To change a login later you need a new "
-            "administrator login, made with 3 keys: sh automation/openbao.sh admin."
+            "Deleted. After every restart of this server, 3 people unlock it: sh automation/openbao.sh unseal. "
+            "To change a login later, make an administrator token with 3 keys: sh automation/openbao.sh admin."
         )
 
 

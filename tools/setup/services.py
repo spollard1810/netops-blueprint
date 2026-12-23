@@ -141,15 +141,13 @@ class Vault:
 
     file = ADMIN / "openbao-init.json"
 
-    def __init__(self, token=None):
-        self._token = token
-
     def token(self):
-        if self._token:
-            return self._token
+        if token := os.environ.get("BAO_TOKEN"):
+            return token
         if not self.file.is_file():
             raise Stopped(
-                "The first OpenBao login was handed over; an OpenBao administrator token is needed"
+                "The unlock keys were handed over, so logins can only be changed with a new administrator token. "
+                "Make one with 3 keys: sh automation/openbao.sh admin. Then: BAO_TOKEN=<token> sh setup.sh onboard"
             )
         return json.loads(self.file.read_text())["root_token"]
 

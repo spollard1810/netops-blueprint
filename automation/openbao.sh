@@ -5,6 +5,9 @@
 #                             Hand each share to a different person; nothing is written to disk.
 #   unseal                    after every restart: asks for shares until unsealed (input hidden)
 #   status                    seal state
+#   admin                     make a new administrator token from 3 key shares (input hidden) and print it once. Needed to
+#                             change logins or policies after setup deleted the first one. Revoke it afterwards.
+#   revoke                    end the token you enter
 #   policies                  (root or admin token) enable KV v2 + AppRole and (re)write the policies and roles
 #                             generated from automation/secrets.yml: netops-read, netops-write, collector, editor
 #   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
@@ -49,6 +52,21 @@ case ${1:-} in
     done
     echo 'Unsealed.' ;;
   status) bao status || true ;;
+  admin)
+    bao operator generate-root -cancel >/dev/null 2>&1 || true
+    started=$(bao operator generate-root -init -format=json)
+    part() { python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1]) or "")' "$1"; }
+    otp=$(echo "$started" | part otp) nonce=$(echo "$started" | part nonce) encoded=
+    while [ -z "$encoded" ]; do
+      printf 'Key share: ' >&2
+      stty -echo 2>/dev/null || true; read -r share; stty echo 2>/dev/null || true; echo >&2
+      encoded=$(printf '%s' "$share" | dc exec -T openbao bao operator generate-root -format=json -nonce="$nonce" - | part encoded_token)
+    done
+    bao operator generate-root -decode="$encoded" -otp="$otp"
+    echo 'This token can do everything. When you are done with it: sh automation/openbao.sh revoke' >&2 ;;
+  revoke)
+    ask_token
+    authed token revoke -self ;;
   policies)
     ask_token
     mount=$(py mount)
@@ -143,5 +161,5 @@ for row in rows:
     # shellcheck disable=SC2016 # expanded inside the container
     dc exec -T openbao sh -c 'mv /openbao/logs/audit.log "/openbao/logs/audit-$(date -u +%Y%m%dT%H%M%SZ).log" && kill -HUP 1'
     echo 'New audit file started.' ;;
-  *) sed -n '2,22p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,25p' "$0" >&2; exit 2 ;;
 esac

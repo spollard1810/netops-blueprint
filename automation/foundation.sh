@@ -5,6 +5,7 @@
 #           create the Semaphore API token used by automation/semaphore-objects.sh
 #   status  list services; fail if an enabled one is not running and healthy
 #   stop    stop containers (volumes stay)
+#   down    remove containers and networks (volumes stay), for example to move Docker to other addresses
 #   park    stop everything except Gitea and the PostgreSQL it uses (Git stays reachable on 127.0.0.1:3000)
 #   logins  print every web UI address with its first login, and the lab logins (reads state/: private terminal only)
 #   admin gitea|netbox   create the first administrator interactively
@@ -19,10 +20,10 @@ state=state/foundation
 file=$state/compose.env
 admin=$state/admin
 case ${1:-} in
-  init|up|status|stop|park|logins) [ "$#" = 1 ] || exit 2 ;;
+  init|up|status|stop|down|park|logins) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
   okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -54,6 +55,11 @@ enabled() { echo ",$profiles," | grep -q ",$1,"; }
 
 case $1 in
   stop) dc stop; exit ;;
+  down)
+    dc down
+    mgmt=$(setting MGMT_NETWORK)
+    docker network rm "${mgmt:-netops-mgmt}" > /dev/null 2>&1 || echo "Kept the network ${mgmt:-netops-mgmt}: something else uses it."
+    exit ;;
   logins)
     secret() { if [ -s "$1" ]; then tr -d '\r\n' < "$1"; else printf '(none: %s)' "$1"; fi; }
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
