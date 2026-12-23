@@ -66,7 +66,7 @@ EOF
     answers
     on 'cloud-init status --wait > /dev/null; . /etc/os-release; echo "$PRETTY_NAME, $(nproc) CPUs, $(free -g | awk "/Mem/{print \$2}") GB"' ;;
   ssh) on "$@" ;;
-  put) git archive HEAD -- . ':!inventory/onboarding.yml' ':!automation/access.yml' | on 'mkdir -p netops && tar -xf - -C netops' ;;
+  put) git archive HEAD -- . ':!inventory/onboarding.yml' ':!automation/access.yml' | on 'mkdir -p netops && tar -xmf - -C netops' ;;
   reboot)
     on sudo systemctl reboot 2> /dev/null || true
     sleep 15

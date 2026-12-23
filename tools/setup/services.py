@@ -30,7 +30,9 @@ class Stopped(RuntimeError):
 def save(path, text, mode=0o600):
     """Write a private file in place: some are bind-mounted into containers and must keep their inode."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w", newline="\n") as out:
+    with os.fdopen(
+        os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w", newline="\n"
+    ) as out:
         out.write(text)
     path.chmod(mode)
 
@@ -146,7 +148,9 @@ class Vault:
         if self._token:
             return self._token
         if not self.file.is_file():
-            raise Stopped("The first OpenBao login was handed over; an OpenBao administrator token is needed")
+            raise Stopped(
+                "The first OpenBao login was handed over; an OpenBao administrator token is needed"
+            )
         return json.loads(self.file.read_text())["root_token"]
 
     def status(self):
@@ -160,7 +164,8 @@ class Vault:
         status = self.status()
         if not status.get("initialized"):
             answer = inside(
-                *("openbao", "bao", "operator", "init", "-key-shares=5", "-key-threshold=3"), "-format=json"
+                *("openbao", "bao", "operator", "init", "-key-shares=5", "-key-threshold=3"),
+                "-format=json",
             )
             save(self.file, answer)
             status = self.status()
@@ -202,7 +207,9 @@ class Http:
         if missing and reply.status_code == 404:
             return None
         if not 200 <= reply.status_code < 300:
-            raise Stopped(f"{self.name}: {method} {path} answered {reply.status_code}: {reply.text[:300]}")
+            raise Stopped(
+                f"{self.name}: {method} {path} answered {reply.status_code}: {reply.text[:300]}"
+            )
         return reply.json() if reply.content else None
 
 
@@ -219,7 +226,9 @@ class Jobs:
     """Semaphore: start a job as its schedule would and read what it printed."""
 
     def __init__(self):
-        self.http = Http("http://127.0.0.1:3001/api", "Bearer " + stored("semaphore-token"), "Semaphore")
+        self.http = Http(
+            "http://127.0.0.1:3001/api", "Bearer " + stored("semaphore-token"), "Semaphore"
+        )
 
     def project(self, name):
         return next(p["id"] for p in self.http.call("GET", "/projects") if p["name"] == name)
@@ -249,9 +258,7 @@ class Jobs:
     def run(self, project, job, timeout=1200, **answers):
         """The job's output lines; Stopped with its last lines when it fails."""
         base = f"/project/{self.project(project)}"
-        template = next(
-            t["id"] for t in self.http.call("GET", base + "/templates") if t["name"] == job
-        )
+        template = next(t["id"] for t in self.http.call("GET", base + "/templates") if t["name"] == job)
         body = {"template_id": template, "message": "onboarding"}
         if answers:
             body["environment"] = json.dumps(answers)
@@ -262,7 +269,9 @@ class Jobs:
             if status in ("success", "error", "stopped"):
                 break
             if time.monotonic() > deadline:
-                raise Stopped(f"job {job} is still running after {timeout // 60} minutes; see Semaphore")
+                raise Stopped(
+                    f"job {job} is still running after {timeout // 60} minutes; see Semaphore"
+                )
             time.sleep(2)
         lines = [row["output"] for row in self.http.call("GET", f"{base}/tasks/{task}/output") or []]
         if status != "success":
@@ -301,9 +310,7 @@ def publish(files, title, say=lambda text: None, timeout=1500):
         if now is None:
             changes.append({"operation": "create", "path": path, "content": content})
         elif base64.b64decode(now["content"]) != text.encode():
-            changes.append(
-                {"operation": "update", "path": path, "content": content, "sha": now["sha"]}
-            )
+            changes.append({"operation": "update", "path": path, "content": content, "sha": now["sha"]})
     if not changes:
         return False
     branch = "setup-" + secrets.token_hex(4)
@@ -322,7 +329,9 @@ def publish(files, title, say=lambda text: None, timeout=1500):
         found = api.call("GET", f"{repo}/commits/{pull['head']['sha']}/status")["statuses"] or []
         state = next((s["status"] for s in found if s["context"] == CHECK), "pending")
     if state != "success":
-        raise Stopped(f"The checks of pull request {pull['number']} failed; open it in Gitea to see why")
+        raise Stopped(
+            f"The checks of pull request {pull['number']} failed; open it in Gitea to see why"
+        )
     api.call(
         "POST",
         f"{repo}/pulls/{pull['number']}/merge",

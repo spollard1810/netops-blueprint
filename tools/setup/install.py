@@ -5,8 +5,8 @@ matters: a stage uses what the ones above it made.
 """
 
 import os
-import shutil
 import secrets as random
+import shutil
 import subprocess
 
 import pyrage
@@ -43,7 +43,14 @@ TFVARS = STATE / "gitops" / "setup.tfvars.json"
 WRITES = {"dcim", "ipam", "circuits", "tenancy", "vpn", "wireless", "extras"}
 NOT_WRITTEN = {
     f"extras.{name}"
-    for name in ("configtemplate", "configcontext", "configcontextprofile", "script", "eventrule", "webhook")
+    for name in (
+        "configtemplate",
+        "configcontext",
+        "configcontextprofile",
+        "script",
+        "eventrule",
+        "webhook",
+    )
 }
 
 
@@ -135,7 +142,14 @@ def _netbox_works():
 def inventory():
     """NetBox: administrator, and one login each for jobs that read and jobs that write."""
     inside(
-        *("netbox", "/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "shell", "-c", NETBOX_ADMIN),
+        *(
+            "netbox",
+            "/opt/netbox/venv/bin/python",
+            "/opt/netbox/netbox/manage.py",
+            "shell",
+            "-c",
+            NETBOX_ADMIN,
+        ),
         env={"PASSWORD": password("netbox-admin")},
     )
     if not _netbox_works():
@@ -189,7 +203,18 @@ def keys():
         save(ADMIN / "archive-age.pub", str(identity.to_public()) + "\n")
     OXIDIZED.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not (OXIDIZED / "git-key").exists():
-        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "config-archive", "-f", OXIDIZED / "git-key")
+        run(
+            "ssh-keygen",
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "config-archive",
+            "-f",
+            OXIDIZED / "git-key",
+        )
     # Compose needs every file; empty means "not set yet" to Oxidized.
     for name in ("device-user", "device-password", "observed-key", "known-hosts"):
         if not (OXIDIZED / name).exists():
@@ -271,7 +296,9 @@ def jobs():
     if not ready.exists():
         store, semaphore = Vault(), Jobs()
         for role, project in (("read", "NetOps"), ("write", "NetOps write")):
-            secret = store.bao("write", "-f", "-field=secret_id", f"auth/approle/role/netops-{role}/secret-id")
+            secret = store.bao(
+                "write", "-f", "-field=secret_id", f"auth/approle/role/netops-{role}/secret-id"
+            )
             semaphore.set_login(project, stored("gitea-token-read"), secret.strip())
         save(ready, "stored in Semaphore\n")
 
@@ -282,7 +309,9 @@ def netbox_objects():
     env = {
         "NETBOX_URL": "http://netbox:8080",
         "NETBOX_TOKEN": stored("netbox-token"),
-        "SEMAPHORE_URL": f"https://{address}:8003" if address else "https://semaphore.netops.internal:8443",
+        "SEMAPHORE_URL": f"https://{address}:8003"
+        if address
+        else "https://semaphore.netops.internal:8443",
         "OBSERVED_URL": (f"https://{address}:8002" if address else "https://gitea.netops.internal:8443")
         + "/network/observed-state",
     }
@@ -338,8 +367,12 @@ def install():
         try:
             stage()
         except subprocess.TimeoutExpired as slow:
-            raise Stopped(f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again") from None
+            raise Stopped(
+                f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again"
+            ) from None
     address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
     print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
     print("Every address and login: sh automation/foundation.sh logins")
-    print(f"To avoid the browser's certificate warning, trust {FOUNDATION / 'caddy-root.crt'} on your PC.")
+    print(
+        f"To avoid the browser's certificate warning, trust {FOUNDATION / 'caddy-root.crt'} on your PC."
+    )

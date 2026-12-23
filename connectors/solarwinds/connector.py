@@ -11,6 +11,7 @@ from netops_inventory.onboard import FIELDS
 from netops_inventory.source import Refusal, endpoint, request
 
 ROOT = "/SolarWinds/InformationService/v3/Json/"
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 SECRET = re.compile("community|credential|password|secret|snmpv3", re.I)
 
 
@@ -96,11 +97,22 @@ def custom_properties(query):
     return sorted(row["Field"] for row in rows)
 
 
+# Fields of every node that can say what or where it is, offered next to the custom properties when mapping.
+COLUMNS = ("Caption", "SysName", "DNS", "IPAddress", "MachineType", "Vendor", "Location")
+
+
+def everything(query):
+    """(rows, field names) with every field a mapping may use, to choose from and to preview without asking again."""
+    custom = [f"custom.{name}" for name in custom_properties(query)]
+    paths = [*COLUMNS, *(p for p in custom if NAME.fullmatch(p[7:]) and not SECRET.search(p))]
+    return collect_nodes(query, paths), paths
+
+
 def column(path):
     """SWQL for one mapped field of a node; `custom.X` is the custom property X."""
     parts = path.split(".")
     # Names go into the query text; only values can be bound as parameters.
-    if not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", part) for part in parts):
+    if not all(NAME.fullmatch(part) for part in parts):
         raise ValueError(f"invalid SolarWinds field name {path!r}")
     if SECRET.search(path):
         raise ValueError(f"SolarWinds field {path} can hold a secret and is never read")

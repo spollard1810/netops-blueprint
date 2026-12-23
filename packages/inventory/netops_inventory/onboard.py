@@ -57,7 +57,9 @@ def start_with(path):
     if names is None:
         return None
     if not isinstance(names, list) or not names:
-        raise ValueError(f"{path}: start_with is a list of device names; remove the line for all devices")
+        raise ValueError(
+            f"{path}: start_with is a list of device names; remove the line for all devices"
+        )
     return {slug(str(name)) for name in names}
 
 
