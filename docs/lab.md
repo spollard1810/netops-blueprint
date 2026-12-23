@@ -67,7 +67,8 @@ and VLANs end to end (docs/intent-push.md): the baseline branch previews nothing
 turning `lab-sw1` Ethernet4 into a trunk previews exactly those lines per switch, Plan push prints them with a SHA256
 and Push writes, reads back and saves them; routed links and OSPF stay untouched. A stale digest, a hand edit between
 Plan and Push, unsaved changes, a port missing on either side and a `?` in a line are refused; edits outside a branch
-are refused for everyone. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
+are refused for everyone. `sh lab/endpoints_live.sh` (about 35 minutes) plugs a test machine into `lab-sw1`, moves it to
+`lab-sw2` and unplugs it, and waits for NetBox to show each step. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
 Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS
 reports `EOS version ...`.
 
