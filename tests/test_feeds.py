@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from connectors.solarwinds import connector as swis
 from lab.appliance import fixtures
 from netops.feeds import fetch, validate
-from netops_inventory import clearpass, swis
+from netops_inventory import clearpass
 
 
 class TestFeeds(unittest.TestCase):

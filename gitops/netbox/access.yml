@@ -34,6 +34,7 @@ view: &view
     - netbox_branching.branch
     - netbox_branching.changediff
     - netbox_branching.branchevent
+    - netops_netbox.endpoint
 render: &render
   name: NetOps - render config
   description: Render Config on the device page

@@ -1,0 +1,5 @@
+[
+  {"node.mac": "00:40:8c:00:00:01", "node.switch": "192.0.2.1", "node.port": "GigabitEthernet1/0/3", "node.vlan": "30", "node.time_last": "2026-01-01T12:00:00+00:00", "node_ip.ip": "198.51.100.31", "node_ip.dns": "dock-camera.example.net", "node_nbt.nbname": null},
+  {"node.mac": "00:50:56:00:00:02", "node.switch": "192.0.2.1", "node.port": "GigabitEthernet1/0/4", "node.vlan": "10", "node.time_last": "2026-01-01T12:00:00+00:00", "node_ip.ip": "198.51.100.12", "node_ip.dns": null, "node_nbt.nbname": "DESK-12"},
+  {"node.mac": "00:50:56:00:00:03", "node.switch": "192.0.2.8", "node.port": "GigabitEthernet1/0/9", "node.vlan": "0", "node.time_last": "2026-01-01T12:00:00+00:00", "node_ip.ip": null, "node_ip.dns": null, "node_nbt.nbname": null}
+]

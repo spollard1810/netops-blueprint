@@ -1,0 +1,153 @@
+"""Write observed endpoints to NetBox: only rows that changed, in bulk, in one transaction.
+
+A move is recorded in NetBox's change log (old and new port). Coming, going, VLAN, IP and name updates are not: they
+would fill the log without helping anyone find a device.
+"""
+
+import uuid
+
+from core.choices import ObjectChangeActionChoices
+from dcim.models import Device, Interface
+from django.db import connection, transaction
+from django.utils import timezone
+from netbox.search.backends import search_backend
+
+from netops_inventory import endpoints
+
+from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
+
+BATCH = 1000
+LOCK = 0x6E65746F  # one run at a time, whoever starts it
+USER_NAME = "netdisco-sync"
+STORED = (
+    "id",
+    "mac",
+    "switch",
+    "port",
+    "vlan",
+    "ip",
+    "hostname",
+    "status",
+    "kind",
+    "asset_id",
+    "device_id",
+    "interface_id",
+)
+WRITTEN = (
+    "status",
+    "kind",
+    "switch",
+    "port",
+    "device",
+    "interface",
+    "vlan",
+    "ip",
+    "hostname",
+    "asset",
+    "since",
+    "moved",
+    "missing_since",
+    "last_updated",
+)
+
+
+def cameras():
+    """{mac: device id} of the cameras NetBox knows (custom field cam_mac, docs/onboarding.md)."""
+    rows = Device.objects.filter(custom_field_data__cam_mac__isnull=False).values_list(
+        "pk", "custom_field_data"
+    )
+    return {mac: pk for pk, data in rows if (mac := endpoints.normalize(data.get("cam_mac")))}
+
+
+def _known():
+    result = {}
+    for row in Endpoint.objects.values(*STORED):
+        row["mac"] = endpoints.normalize(row["mac"])
+        row["ip"] = str(row["ip"].ip) if row["ip"] else None
+        result[row["mac"]] = row
+    return result
+
+
+def _links(located):
+    """NetBox devices and interfaces for the reported names; absent ones stay unlinked."""
+    names = {s["switch"] for s in located.values()}
+    devices = dict(Device.objects.filter(name__in=names).values_list("name", "pk"))
+    ports = {
+        (device, name): pk
+        for device, name, pk in Interface.objects.filter(device__in=devices.values()).values_list(
+            "device_id", "name", "pk"
+        )
+    }
+    return {
+        mac: (devices.get(s["switch"]), ports.get((devices.get(s["switch"]), s["port"])))
+        for mac, s in located.items()
+    }
+
+
+@transaction.atomic
+def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
+    """Store where every MAC is now; return how many rows each kind of change touched."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+    now = now or timezone.now()
+    located = endpoints.locate(sightings, set(uplinks), set(own))
+    known = _known()
+    result = endpoints.compare(known, located, set(polled))
+    links, assets = _links(located), cameras()
+
+    touched = {mac for macs in result.values() for mac in macs}
+    for mac, before in known.items():
+        link = links.get(mac, (before["device_id"], before["interface_id"]))
+        # A switch, port or camera added to NetBox later, or a camera whose record went away.
+        if mac not in touched and (
+            (before["device_id"], before["interface_id"]) != link
+            or before["asset_id"] != assets.get(mac)
+        ):
+            result["changed"].append(mac)
+
+    def fill(endpoint, mac):
+        endpoint.asset_id = assets.get(mac)
+        endpoint.kind = EndpointKindChoices.CAMERA if mac in assets else EndpointKindChoices.OTHER
+        endpoint.last_updated = now
+        if mac not in located:
+            return endpoint
+        sighting = located[mac]
+        endpoint.status, endpoint.missing_since = EndpointStatusChoices.ACTIVE, None
+        endpoint.switch, endpoint.port = sighting["switch"], sighting["port"]
+        endpoint.device_id, endpoint.interface_id = links[mac]
+        endpoint.vlan = sighting.get("vlan")
+        # Keep the last known address and name when this run has none.
+        endpoint.ip = sighting.get("ip") or endpoint.ip
+        endpoint.hostname = sighting.get("hostname") or endpoint.hostname
+        return endpoint
+
+    new = [
+        fill(Endpoint(mac=mac, formats=endpoints.formats(mac), first_seen=now, since=now), mac)
+        for mac in result["new"]
+    ]
+    Endpoint.objects.bulk_create(new, batch_size=BATCH)
+
+    stored = Endpoint.objects.in_bulk(
+        [known[mac]["id"] for mac in (*result["moved"], *result["changed"])]
+    )
+    moves, updates, request = [], [], uuid.uuid4()
+    for mac in result["moved"]:
+        endpoint = stored[known[mac]["id"]]
+        endpoint.snapshot()
+        fill(endpoint, mac)
+        endpoint.since = endpoint.moved = now
+        change = endpoint.to_objectchange(ObjectChangeActionChoices.ACTION_UPDATE)
+        change.user_name, change.request_id = USER_NAME, request
+        moves.append(change)
+        updates.append(endpoint)
+    updates.extend(fill(stored[known[mac]["id"]], mac) for mac in result["changed"])
+    Endpoint.objects.bulk_update(updates, WRITTEN, batch_size=BATCH)
+    if moves:
+        type(moves[0]).objects.bulk_create(moves, batch_size=BATCH)
+    Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["missing"]]).update(
+        status=EndpointStatusChoices.MISSING, missing_since=now, last_updated=now
+    )
+    # Bulk writes send no signals, so refresh the search index for these rows here.
+    search_backend.cache(new, remove_existing=False)
+    search_backend.cache(updates)
+    return {kind: len(macs) for kind, macs in result.items()}

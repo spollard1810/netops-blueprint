@@ -4,7 +4,7 @@ import re
 from dataclasses import asdict, replace
 from ipaddress import ip_address
 
-from netops_inventory.swis import Client
+from connectors.solarwinds.connector import Client
 
 from . import change, provision
 

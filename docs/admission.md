@@ -7,7 +7,7 @@
 1. Run `automation/bootstrap.yml` with `operation=intake` and only the existing read-only SolarWinds credential. Or use an authorized export. The command below reads the export offline; use `--swis` instead of the filename for all **visible** Orion.Nodes. Keyset pages of 500 and before/after counts catch incomplete runs, not concurrent same-count replacements. Inventory across multiple Orion instances must be separated by source namespace. Use a consistent export for the initial review. Keep results in restricted job output or ignored `artifacts/`, not as a switch inventory.
 
    ```bash
-   python -m netops_inventory.intake examples/swis.json --approved examples/inventory.yml
+   python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml
    ```
 
 2. First intake has no `--approved`. Compare subsequent exports against `inventory/devices.yml`. A `known-mapping` means only matching NodeID and IP. New, changed, conflicting, missing and unaddressed nodes require owner review. No DNS guessing, scope expansion, automatic retirement or implicit SSH. Machine type and caption are hints. Match the serial, exact type, site, management IP, VRF/tenant, stack membership and owner against NetBox and a second trusted source. Check duplicate IPs per routing domain, not across all tenants. The reference inventory assumes a single unambiguous address space; split inventories when VRFs overlap.

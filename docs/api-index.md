@@ -6,10 +6,11 @@ Run the test commands below from an activated locked checkout with `python -m un
 
 | Symptom | Edit here | Targeted tests |
 |---|---|---|
+| A source's field landed in the wrong place, or is empty | `inventory/mappings/<source>.yml` ([connectors.md](connectors.md)), no code | `tests.test_onboard tests.test_connectors` |
 | Device writes: NetBox intent push (ports, VLANs), hostname, MAC notifications (Python gate emits Ansible vars; Ansible modules write) | `A/change.py` (shared gate, `NETWORK_OS`), `A/intent.py` + `A/sections.py` (`intent`), `A/provision.py` (`identity`), `A/bootstrap.py` (`execute`); playbooks `automation/write/{intent,hostname,mac-notification}.yml` and shared `_target/_observe/_gate.yml`; collections in `automation/collections.yml` | `tests.test_intent tests.test_workflows tests.test_lifecycle tests.test_bootstrap` |
 | Single-file operator settings and feed sources | `tools/environment.py`, `tools/synchronize.py`, `examples/appliance/environment.yml` | `tests.test_environment tests.test_feeds` |
 | Offline approval-scoped import waves (`netopsctl site-plan SCOPE INVENTORY RAW_EXPORT OUTPUT_DIR`) | `tools/site_policy.py` | `tests.test_reconciliation` |
-| SWIS login, URL, SWQL paging, node reads | `I/swis.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`); `I/intake.py` validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
+| SWIS login, URL, SWQL paging, node reads | `connectors/solarwinds/connector.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`), field names in its `mapping.yml`; `intake.py` there validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
 | ClearPass OAuth2, endpoints, count or MAC format | `I/clearpass.py` | `tests.test_feeds` |
 | AXIS XML, Digest or approved bearer endpoint | `I/axis.py`; `I/cameras.py` correlates observations, not transport | `tests.test_feeds tests.test_observations tests.test_onboarding` |
 | Panorama-independent PAN-OS XML, Prisma ION REST | `I/panos.py`, `I/ion.py` respectively | `tests.test_workflows` |

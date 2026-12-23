@@ -5,6 +5,7 @@
 !automation/collections.yml
 !packages/inventory/pyproject.toml
 !packages/inventory/netops_inventory
+!connectors
 !apps/automation/pyproject.toml
 !apps/automation/netops
 **/__pycache__

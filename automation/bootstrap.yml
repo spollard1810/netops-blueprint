@@ -37,7 +37,7 @@
       when: operation == 'intake'
       ansible.builtin.command:
         chdir: "{{ root }}"
-        argv: [python, -m, netops_inventory.intake, --swis]
+        argv: [python, -m, connectors.solarwinds.intake, --swis]
       environment: "{{ job_env }}"
       register: candidates
       changed_when: false

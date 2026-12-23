@@ -8,9 +8,11 @@ from unittest.mock import patch
 
 import yaml
 
+from connectors.solarwinds import connector as swis
+from connectors.solarwinds import intake
 from lab.swis import simulator
 from netops import change, config_diff, provision, solarwinds
-from netops_inventory import intake, source, swis
+from netops_inventory import source
 from netops_inventory.model import inventory, load
 
 ROOT = Path("examples")

@@ -7,7 +7,7 @@ dc() { docker compose -p "$LAB_PROJECT" -f deploy/compose/compose.yaml -f lab/is
 python3 lab/routers.py collect
 root=/tmp/netops-acceptance
 dc exec -T netbox mkdir -p "$root"
-for path in apps/automation/netops packages/inventory/netops_inventory catalog examples tests/netbox_acceptance.py lab/generated/observed.json; do
+for path in apps/automation/netops packages/inventory/netops_inventory connectors catalog examples tests/netbox_acceptance.py lab/generated/observed.json; do
     dc cp "$path" "netbox:$root/"
 done
 dc exec -T -e PYTHONPATH="$root" -e DISPOSABLE_NETBOX=1 -e LIVE_FRR=1 netbox \

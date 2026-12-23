@@ -7,9 +7,10 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
+from connectors.solarwinds import connector as swis
 from lab.swis import simulator
 from netops import provision, site_map, solarwinds
-from netops_inventory import source, swis
+from netops_inventory import source
 
 
 def exercise(root, devices, api):

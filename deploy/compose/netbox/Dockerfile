@@ -14,6 +14,9 @@ COPY deploy/compose/netbox/plugin-requirements.txt /tmp/plugin-requirements.txt
 COPY deploy/compose/netbox/plugins.py /etc/netbox/config/plugins.py
 COPY deploy/compose/netbox/netops_netbox /opt/netbox/netbox/netops_netbox
 COPY apps/automation/netops/sections.py /opt/netbox/netbox/netops_netbox/sections.py
+# Shared code of the background endpoint sync (netops_netbox/jobs.py).
+COPY packages/inventory/netops_inventory /opt/netbox/netbox/netops_inventory
+COPY connectors /opt/netbox/netbox/connectors
 COPY deploy/compose/netbox/scripts/netops.py /opt/netbox/netbox/scripts/netops.py
 RUN uv pip install --no-cache --python /opt/netbox/venv/bin/python --require-hashes --no-deps \
       -r /tmp/plugin-requirements.txt \

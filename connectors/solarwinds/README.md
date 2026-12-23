@@ -1,0 +1,71 @@
+# SolarWinds import (SWIS)
+
+SolarWinds is the discovery source. A node the import account can see is in scope: limit that account in SolarWinds and
+the import follows. There is no second approval queue. Configuration pushes keep their own approval
+([intent-push.md](../../docs/intent-push.md)).
+
+## What becomes what in NetBox
+
+[mapping.yml](mapping.yml) decides this; put your changes in `inventory/mappings/solarwinds.yml`
+([how](../../docs/connectors.md)).
+
+| NetBox | Default source | If nothing matches |
+|---|---|---|
+| Region | custom property `Region` | left empty |
+| Site | custom property `Site`, then `City` | site `Unplaced`, and the device is noted |
+| Building, floor, room (nested locations) | custom properties of the same name | that level is skipped |
+| Device name | `SysName`, then `Caption`, up to the first dot | held back |
+| Platform and role | patterns on `MachineType` | held back as an unsupported model |
+| Management IP | `IPAddress` | held back |
+
+- `HARBOR`, `harbor ` and `Harbor` are one site. Truly different spellings go under `values:` in your mapping file.
+- An address outside `inventory/onboarding.yml` is held back and never sent a login: SolarWinds can hold an old or reused IP.
+- Held-back devices are listed with the reason and never contacted.
+
+## SWIS reference
+
+Checked against the SolarWinds SDK documentation (2025.2 schema). Your server may be a different version.
+
+**Endpoint:** `https://<server>:17774/SolarWinds/InformationService/v3/Json/`. Port 17774 is used from release 2023.1;
+earlier releases used 17778, which is deprecated.
+
+**Query:** `POST .../Json/Query` with HTTP Basic authentication and this body. The answer is `{"results": [...]}`.
+
+```json
+{"query": "SELECT NodeID, Caption FROM Orion.Nodes WHERE NodeID > @cursor", "parameters": {"cursor": 0}}
+```
+
+**`Orion.Nodes` fields the import may read:** `NodeID`, `Caption`, `SysName`, `DNS`, `IPAddress`, `Vendor`,
+`MachineType`, `SysObjectID`, `Location`, `IOSVersion`, `Status`.
+
+It never reads `Community` or `RWCommunity`: those fields hold SNMP secrets and the schema lets any account read them.
+
+**Custom properties** are defined by your own SolarWinds administrators, so their names are not in the vendor schema. List them:
+
+```sql
+SELECT Field, Description FROM Orion.CustomProperty WHERE Table='NodesCustomProperties'
+```
+
+Read one through the node's `CustomProperties` relationship:
+
+```sql
+SELECT N.NodeID, N.CustomProperties.City FROM Orion.Nodes N
+```
+
+**Account:** reading `Orion.Nodes` needs no management right (`manageNodes` is only for create, update and delete).
+Use a dedicated account without it, and set its account limitations to the nodes the import may see.
+
+Sources:
+[REST](https://solarwinds.github.io/OrionSDK/docs/rest/),
+[Orion.Nodes](https://solarwinds.github.io/OrionSDK/2025.2/schema/Orion.Nodes.html),
+[custom properties](https://solarwinds.github.io/OrionSDK/docs/managing-custom-properties/),
+[account limitations](https://documentation.solarwinds.com/en/success_center/orionplatform/content/core-creating-account-limitations-sw809.htm).
+
+## Common errors
+
+| Message | Cause |
+|---|---|
+| `upstream returned HTTP 401` or `403` | wrong login, or the account may not use the API |
+| `not_in_source` lists a property | the mapping names a custom property this server does not have; check the spelling |
+| `inventory changed; rerun` | nodes were added or removed while reading; run it again |
+| fewer devices than expected | account limitations hide nodes silently; compare with an administrator's view |

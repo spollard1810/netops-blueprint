@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 import secrets
 import ssl
 import subprocess
@@ -15,7 +16,7 @@ from pathlib import Path
 class Orion:
     def __init__(self):
         self.nodes = json.loads(
-            (Path(__file__).resolve().parents[1] / "examples/swis.json").read_text()
+            (Path(__file__).resolve().parents[1] / "connectors/solarwinds/sample.json").read_text()
         )
         self.settings = []
         self.pollers = []
@@ -32,12 +33,23 @@ class Orion:
             ]
         if "FROM Orion.Pollers " in sql:
             return [r for r in self.pollers if r["NetObject"] == p["target"]]
+        if "FROM Orion.CustomProperty " in sql:
+            return [
+                {"Field": name}
+                for name in {name for node in self.nodes for name in node.get("custom", {})}
+            ]
         if "FROM Orion.Nodes" not in sql:
             raise ValueError("unsupported query")
         if "COUNT(NodeID)" in sql:
             return [{"Total": len(self.nodes)}]
         if "NodeID > @cursor" in sql:
-            return [n for n in self.nodes if n["NodeID"] > p["cursor"]][:500]
+            custom = re.findall(r"N\.CustomProperties\.(\w+) AS (\w+)", sql)
+            return [
+                {k: v for k, v in n.items() if k != "custom"}
+                | {alias: n.get("custom", {}).get(name) for name, alias in custom}
+                for n in self.nodes
+                if n["NodeID"] > p["cursor"]
+            ][:500]
         if "NodeID IN (" in sql:
             return [n for n in self.nodes if n["NodeID"] in p.values()]
         if "IPAddress=@ip OR Caption=@caption OR NodeID=@id" in sql:
