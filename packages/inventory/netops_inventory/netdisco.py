@@ -99,7 +99,7 @@ def sightings(keys, devices, sample=None, *, fleet=False):
     grouped = {key: [] for key in keys}
     if not grouped:
         return grouped
-    switches = {d.address: d for d in devices}
+    switches = {d.address: d for d in devices if d.address}
     wireless = {d.address for d in devices if d.platform in {"aruba-wlc", "aruba-ap"}}
     transit = {(d.address, port) for d in devices for port in d.transit_ports}
     now = datetime.now(UTC)
@@ -175,7 +175,7 @@ def sightings(keys, devices, sample=None, *, fleet=False):
 
 def port_power(rows, devices, sample=None):
     """Netdisco polls the switch over SNMP. Power belongs to a port, never to a MAC."""
-    allowed = {d.address for d in devices}
+    allowed = {d.address for d in devices if d.address}
     ports = {
         (r["last"]["switch"], r["last"]["port"])
         for r in rows
@@ -207,7 +207,7 @@ def history(value, devices, sample=None):
 
 
 def neighbors(devices, sample=None):
-    names = {d.address: d.name for d in devices}
+    names = {d.address: d.name for d in devices if d.address}
     transit = {(d.address, p) for d in devices for p in d.transit_ports}
     addresses = list(names)
     rows = (

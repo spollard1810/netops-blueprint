@@ -6,13 +6,12 @@ import os
 import re
 import secrets
 import ssl
-import subprocess
 import sys
-import tempfile
-import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+
+from lab.https import server
 
 
 class Orion:
@@ -130,53 +129,17 @@ def simulator(*, monitoring=None, appliance=False):
         "Basic " + base64.b64encode(f"lab:{password}".encode()).decode(),
         "Bearer " + key_value,
     )
-    with (
-        tempfile.TemporaryDirectory() as temp,
-        HTTPServer((host, port), handler(state, accepted, monitoring)) as server,
-    ):
-        cert = Path(temp) / "lab.pem"
-        key = Path(temp) / "lab.key"
-        subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-days",
-                "1",
-                "-subj",
-                "/CN=localhost",
-                "-addext",
-                f"subjectAltName=IP:{host}",
-                "-keyout",
-                str(key),
-                "-out",
-                str(cert),
-            ],
-            check=True,
-            capture_output=True,
+    with server(handler(state, accepted, monitoring), host, port) as (url, certificate):
+        yield (
+            state,
+            {
+                "SWIS_URL": url,
+                "SWIS_USER": "lab",
+                "SWIS_PASSWORD": password,
+                "REQUESTS_CA_BUNDLE": certificate,
+                "NO_PROXY": "127.0.0.1",
+            },
         )
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(cert, key)
-        server.socket = ctx.wrap_socket(server.socket, server_side=True)
-        worker = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
-        worker.start()
-        try:
-            yield (
-                state,
-                {
-                    "SWIS_URL": f"https://{host}:{server.server_port}",
-                    "SWIS_USER": "lab",
-                    "SWIS_PASSWORD": password,
-                    "REQUESTS_CA_BUNDLE": str(cert),
-                    "NO_PROXY": "127.0.0.1",
-                },
-            )
-        finally:
-            server.shutdown()
-            worker.join()
 
 
 def main():
@@ -193,11 +156,11 @@ def main():
             return super().query(sql, p)
 
     accepted = ("Basic " + base64.b64encode(login.encode()).decode(),)
-    server = HTTPServer(("0.0.0.0", 17774), handler(Live(), accepted))
+    listener = HTTPServer(("0.0.0.0", 17774), handler(Live(), accepted))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-    server.serve_forever()
+    listener.socket = context.wrap_socket(listener.socket, server_side=True)
+    listener.serve_forever()
 
 
 if __name__ == "__main__":

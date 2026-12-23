@@ -13,7 +13,8 @@ Run the test commands below from an activated locked checkout with `python -m un
 | SWIS login, URL, SWQL paging, node reads | `connectors/solarwinds/connector.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`), field names in its `mapping.yml`; `intake.py` there validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
 | ClearPass OAuth2, endpoints, count or MAC format | `I/clearpass.py` | `tests.test_feeds` |
 | AXIS XML, Digest or approved bearer endpoint | `I/axis.py`; `I/cameras.py` correlates observations, not transport | `tests.test_feeds tests.test_observations tests.test_onboarding` |
-| Panorama-independent PAN-OS XML, Prisma ION REST | `I/panos.py`, `I/ion.py` respectively | `tests.test_workflows` |
+| Panorama-independent PAN-OS XML | `I/panos.py` | `tests.test_workflows` |
+| ION routers: login, sites, interfaces, circuits, BGP and VPN status | `connectors/ion/connector.py`, field names in its `mapping.yml`; what NetBox gets: `A/router_details.py` | `tests.test_ion`, `lab/ion_check.py` |
 | Switch facts (Netdisco DB), switch archive (Oxidized targets and `archive-store`), configuration profiles | `I/netdisco.py` (`device_facts`), `A/oxidized.py`, `A/collectors.py`; profiles in `A/profiles.py`; Oxidized image `deploy/compose/oxidized/` | `tests.test_collection tests.test_workflows tests.test_bootstrap` |
 | Netdisco SQL and queue API | `I/netdisco.py`, `A/refresh.py` | `tests.test_observations tests.test_bootstrap` |
 | NetBox standard REST or Diode sink | `A/netbox.py`, `A/diode.py`; custom views and camera field ownership in `A/diagnostics.py`, `A/camera_sync.py` | `tests.test_workflows tests.test_diagnostics tests.test_recorder_targets` |

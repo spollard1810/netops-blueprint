@@ -71,7 +71,10 @@ def _address(value, allowed):
 
 
 def _device(record, allowed):
-    address, problem = _address(record["address"], allowed)
+    if record["platform"] in PLATFORMS and PLATFORMS[record["platform"]].cloud:
+        address, problem = None, None
+    else:
+        address, problem = _address(record["address"], allowed)
     blocking = [problem] if problem else []
     name = slug(record["name"])
     if not name:

@@ -15,6 +15,7 @@ class Platform:
         ""  # ansible_network_os for the writer playbooks (automation/write/); "" = no writes
     )
     oxidized: str = ""  # Oxidized model for configuration archives; "" = no switch archive
+    cloud: bool = False  # reached only through the vendor's cloud: needs no management address here
 
     @property
     def switch(self) -> bool:
@@ -30,7 +31,7 @@ PLATFORMS = {
     "aruba-ap": Platform("Aruba"),
     "eos": Platform("Arista", "arista.eos.eos", "eos"),
     "panos": Platform("Palo Alto Networks"),
-    "ion": Platform("Palo Alto Networks"),
+    "ion": Platform("Palo Alto Networks", cloud=True),
 }
 # Device roles that may receive switch archives and writes.
 SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})
@@ -77,7 +78,7 @@ class Device:
             identifier(value)
         if self.platform not in PLATFORMS:
             raise ValueError(f"{self.name}: unknown platform")
-        if (
+        if not (self.address == "" and PLATFORMS[self.platform].cloud) and (
             not isinstance(self.address, str)
             or "%" in self.address
             or str(ip_address(self.address)) != self.address

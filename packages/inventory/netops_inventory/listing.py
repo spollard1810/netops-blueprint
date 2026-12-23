@@ -17,19 +17,20 @@ def entry(row, allowed):
     """
     if row["status"] != "active":
         return None, f"status is {row['status']}"
-    if not row["address"]:
-        return None, "no primary IP"
-    if not any(ip_address(row["address"]) in network for network in allowed):
-        return None, "primary IP outside management_networks"
     if row["platform"] not in PLATFORMS:
         return None, f"platform {row['platform'] or 'missing'} is not supported"
+    if not PLATFORMS[row["platform"]].cloud:
+        if not row["address"]:
+            return None, "no primary IP"
+        if not any(ip_address(row["address"]) in network for network in allowed):
+            return None, "primary IP outside management_networks"
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", row["name"] or ""):
         return None, "name must be lowercase letters, digits, - or _"
     number = (row["source"] or "").rpartition(":")[2]
     try:
         device = Device(
             name=row["name"],
-            address=row["address"],
+            address=row["address"] or "",
             platform=row["platform"],
             site=row["site"],
             role=row["role"],

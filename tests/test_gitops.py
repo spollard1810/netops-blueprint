@@ -141,8 +141,9 @@ class JobCatalog(unittest.TestCase):
 
     def test_every_job_that_writes_is_in_the_write_project(self):
         # gitops/semaphore/main.tf puts a job with any other `approval` where every operator may start it.
+        # A login ending in /write can only be read there.
         for job, meta in CATALOG.items():
-            if meta["access"] == "write":
+            if meta["access"] == "write" or any(p.endswith("/write") for p in SECRETS["jobs"][job]):
                 self.assertIn(meta.get("approval"), ("plan-sha256", "reviewed-policy-file"), job)
 
     def test_writers_take_an_approval_and_nothing_else_does(self):

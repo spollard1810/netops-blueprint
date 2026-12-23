@@ -1,0 +1,20 @@
+# The calls this connector makes, each checked against Palo Alto's published API description:
+# https://github.com/PaloAltoNetworks/pan.dev/blob/master/openapi-specs/sdwan/unified/open_api_unified.json
+# When a call or version changes, look it up there and correct the line. tests/test_ion.py compares.
+v2.1/api/profile
+v2.1/api/sites/{}/elements/{}/ospfconfigs
+v2.1/api/sites/{}/elements/{}/snmpagents
+v2.1/api/wannetworks
+v2.10/api/sites/{}/waninterfaces
+v2.3/api/sites/{}/elements/{}/bgppeers/status
+v2.3/api/sites/{}/elements/{}/staticroutes
+v2.3/api/sites/{}/elements/{}/syslogservers
+v3.0/api/sites/{}/elements/{}/bgppeers
+v3.2/api/elements
+v3.2/api/elements/{}
+v3.3/api/sites/{}/lannetworks
+v3.6/api/topology
+v3.9/api/sites/{}/elements/{}/interfaces/{}/status
+v4.13/api/sites
+v4.13/api/sites/{}
+v4.21/api/sites/{}/elements/{}/interfaces

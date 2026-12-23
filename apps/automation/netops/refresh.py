@@ -59,6 +59,7 @@ def discover(devices, limit=50):
             "SELECT host(ip) AS address FROM device UNION SELECT host(alias) FROM device_ip", ()
         )
     }
+    devices = [device for device in devices if device.address]
     listed = {device.address for device in devices}
     new = [device for device in devices if device.address not in known]
     if new:
