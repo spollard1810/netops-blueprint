@@ -1,0 +1,6 @@
+[
+  {"element": {"id": "16500000000000001", "name": "branch-ion-1", "model_name": "ion 3200", "serial_number": "ION0000001", "software_version": "6.4.1-b6", "site_id": "16400000000000001", "connected": true, "role": "SPOKE", "state": "bound"},
+   "site": {"id": "16400000000000001", "name": "Harbor", "element_cluster_role": "SPOKE", "address": {"city": "Harbor City", "country": "US"}}},
+  {"element": {"id": "16500000000000002", "name": "spare-ion", "model_name": "ion 3200", "serial_number": "ION0000002", "software_version": "6.4.1-b6", "site_id": "1", "connected": false, "role": "NONE", "state": "ready"},
+   "site": {}}
+]

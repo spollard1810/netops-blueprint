@@ -6,7 +6,8 @@ the commercial NetBox Changes plugin (`protect_main`). This closes that one gap 
   dcim.Interface   description, enabled, 802.1Q mode, untagged VLAN, tagged VLANs
   ipam.VLAN        any create, change or delete
 
-Outside a branch those are refused with a message, except while Branching merges or reverts a branch (the merge
+Only devices the platform pushes to are covered: a cloud-managed router (Prisma SD-WAN) is changed in its cloud, and
+its interfaces here follow it. Outside a branch those are refused with a message, except while Branching merges or reverts a branch (the merge
 is the approval). Everything else (new interfaces from device sync with empty values, cables, other fields)
 works on main as before.
 """
@@ -15,6 +16,8 @@ from contextvars import ContextVar
 
 from django.db.models.signals import m2m_changed, pre_delete, pre_save
 from utilities.exceptions import AbortRequest
+
+from netops_inventory.model import PLATFORMS
 
 INTERFACE_FIELDS = ("description", "enabled", "mode", "untagged_vlan_id")
 MESSAGE = (
@@ -49,8 +52,13 @@ def _on_main():
     return True
 
 
+def _cloud(interface):
+    platform = interface.device.platform
+    return platform is not None and platform.slug in PLATFORMS and PLATFORMS[platform.slug].cloud
+
+
 def _interface_saved(sender, instance, raw=False, **kwargs):
-    if raw or not _on_main():
+    if raw or _cloud(instance) or not _on_main():
         return
     if instance._state.adding:
         if instance.description or not instance.enabled or instance.mode or instance.untagged_vlan_id:

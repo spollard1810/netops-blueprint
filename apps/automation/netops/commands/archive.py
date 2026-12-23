@@ -3,13 +3,23 @@
 from dataclasses import asdict
 from pathlib import Path
 
+from connectors.ion import connector as ion
 from netops_inventory import source
 
 from .. import backup, change, collectors, config_diff, diode, netbox, oxidized
 from ..catalog import definition
 from . import emit, reviewed
 
-NAMES = ("config-diff", "collect", "backup", "sync", "oxidized-targets", "archive-store")
+NAMES = (
+    "config-diff",
+    "collect",
+    "backup",
+    "sync",
+    "oxidized-targets",
+    "archive-store",
+    "backup-api",
+    "ion-status",
+)
 
 
 def register(job):
@@ -19,6 +29,8 @@ def register(job):
     cmd.add_argument("--output", type=Path)
     job("collect", target=True)
     job("backup", target=True)
+    job("backup-api")
+    job("ion-status", target=True)
     job("oxidized-targets")
     job("archive-store", target=True).add_argument("file", type=Path)
     cmd = job("sync", target=True, write=True)
@@ -32,6 +44,24 @@ def run(args, devices, device):
     match args.cmd:
         case "config-diff":
             emit(config_diff.compare(device, args.before, args.after, args.output))
+        case "ion-status":
+            if device.platform != "ion":
+                raise ValueError("ion-status is for ION routers")
+            emit(ion.status(device))
+        case "backup-api":
+            # Everything Oxidized does not fetch. One failure must not cost the others their backup.
+            result = {}
+            for each in devices:
+                if each.platform in ("panos", "ion"):
+                    try:
+                        facts, config = collectors.collect(each, backup=True)
+                        result[each.name] = backup.save(each, config, facts=facts)
+                    except Exception as error:
+                        result[each.name] = (
+                            f"failed: {str(error) if isinstance(error, ValueError) else type(error).__name__}"
+                        )
+            emit(result)
+            return 2 if any(value.startswith("failed") for value in result.values()) else 0
         case "oxidized-targets":
             print(oxidized.targets(devices), end="")
         case "archive-store":

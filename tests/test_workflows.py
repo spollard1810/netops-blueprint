@@ -98,12 +98,9 @@ class InventoryTests(unittest.TestCase):
             collectors.switch_facts("eos", veos), Facts("vEOS", "LABSW1000001", "4.23.2.1F")
         )
 
-    @patch.dict(
-        os.environ, PANOS_API_KEY="test", ION_URL="https://controller.invalid", ION_TOKEN="test"
-    )
-    @patch("netops_inventory.ion.request")
+    @patch.dict(os.environ, PANOS_API_KEY="test")
     @patch("netops_inventory.panos.request")
-    def test_controller_snapshots(self, request, ion_request):
+    def test_controller_snapshots(self, request):
         from types import SimpleNamespace
 
         request.side_effect = [
@@ -116,22 +113,9 @@ class InventoryTests(unittest.TestCase):
         facts, config = collectors.collect(DEV[5], backup=True)
         self.assertEqual(facts, Facts(**RAW["fw-01"]))
         self.assertIn(b"<devices", config)
-        ion_request.side_effect = [
-            SimpleNamespace(
-                json=lambda: {
-                    "id": "100006",
-                    "model": "ION 3200",
-                    "serial_number": "LAB1006",
-                    "site_id": "20",
-                    "software_version": "6.4.1",
-                }
-            ),
-            SimpleNamespace(json=lambda: {"items": [{"name": "port1"}]}),
-        ]
-        facts, config = collectors.collect(DEV[6], backup=True)
-        self.assertEqual(facts.interfaces, ("port1",))
-        self.assertEqual(json.loads(config)["element"]["serial_number"], "LAB1006")
-        entities = diode.entities([(DEV[6], facts, list(records())[6][2])])
+        entities = diode.entities(
+            [(DEV[6], Facts(**RAW["wan-01"] | {"interfaces": ["port1"]}), list(records())[6][2])]
+        )
         self.assertEqual(len(entities), 2)
         self.assertEqual(entities[0].device.name, "wan-01")
 

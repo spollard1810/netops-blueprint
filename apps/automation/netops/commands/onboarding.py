@@ -8,11 +8,13 @@ from netops_inventory import onboard
 
 from .. import Refused
 from ..netbox import NetBox
-from ..onboarding import Import
+from ..onboarding import Import, every
+from ..router_details import Details
 from . import emit
 
 NAMES = ("onboard",)
-SOURCES = ("solarwinds",)
+# Source -> the custom field that ties a NetBox device to its record there (gitops/netbox/custom-fields.yml).
+SOURCES = {"solarwinds": "orion_key", "ion": "ion_element"}
 
 
 def register(job):
@@ -48,8 +50,32 @@ def _run(args):
     else:
         rows, absent = connector.read(fields)
     placed = onboard.place(connector.records(rows, fields), onboard.networks(args.settings))
+    nb = NetBox(args.apply)
     importer = Import(
-        NetBox(args.apply), args.source, args.library, move=onboard.source_owns_site(args.settings)
+        nb,
+        args.source,
+        args.library,
+        move=onboard.source_owns_site(args.settings),
+        key=SOURCES[args.source],
     )
-    emit({"written": args.apply, "missing_source_fields": absent, **importer.run(placed)})
+    report = {"written": args.apply, "missing_source_fields": absent, **importer.run(placed)}
+    if hasattr(connector, "details") and not args.sample:
+        report["details"] = _details(nb, connector, importer, placed)
+    emit(report)
     return 0
+
+
+def _details(nb, connector, importer, placed):
+    """Interfaces, addresses, networks and circuits of the devices that made it into NetBox."""
+    known = {d["id"]: importer.keys[d["id"]] for d in placed["devices"] if d["id"] in importer.keys}
+    writer = Details(nb, every)
+    failed = {}
+    for number, network, reason in connector.details(known):
+        name = known[number]["name"]
+        try:
+            if reason:
+                raise ValueError(reason)
+            writer.run(known[number], network)
+        except (ValueError, RuntimeError) as error:
+            failed[name] = str(error)
+    return {"changes": writer.changes, "notes": writer.notes, "not_read": failed}

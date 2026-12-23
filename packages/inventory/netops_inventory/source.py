@@ -11,7 +11,11 @@ from .model import Device
 
 
 def endpoint(key: str) -> str:
-    origin = os.environ[key].rstrip("/")
+    return https_origin(key, os.environ[key])
+
+
+def https_origin(key: str, value: str) -> str:
+    origin = value.rstrip("/")
     url = urlsplit(origin)
     if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment:
         raise ValueError(f"{key} must be an HTTPS endpoint without credentials")
@@ -21,15 +25,16 @@ def endpoint(key: str) -> str:
 class Refusal(RuntimeError):
     """The other system answered, but not with data."""
 
-    def __init__(self, status):
+    def __init__(self, status, detail=""):
         super().__init__(f"upstream returned HTTP {status}")
         self.status = status
+        self.detail = detail  # what it said; never shown unless the caller knows it holds no secret
 
 
 def request(method, url, **kwargs):
     response = requests.request(method, url, allow_redirects=False, timeout=(5, 45), **kwargs)
     if not 200 <= response.status_code < 300:
-        raise Refusal(response.status_code)
+        raise Refusal(response.status_code, str(response.text)[:500])
     return response
 
 

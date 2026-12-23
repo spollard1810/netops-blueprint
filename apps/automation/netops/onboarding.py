@@ -15,7 +15,7 @@ from .catalog import models
 MGMT = "mgmt-logical"  # the management interface of a model without a dedicated one, as in netbox.reconcile
 
 
-def _every(nb, path, **params):
+def every(nb, path, **params):
     rows = []
     while True:
         page = nb.api("GET", path, params={**params, "limit": 500, "offset": len(rows)})
@@ -34,7 +34,10 @@ def _id(value):
 
 
 class Import:
-    def __init__(self, nb, source, library, *, move=True):
+    def __init__(self, nb, source, library, *, move=True, key="orion_key"):
+        # `key`: the custom field that ties a NetBox device to its record in the source. orion_key names the source
+        # too (solarwinds:4711); any other field belongs to one source and holds the plain ID.
+        self.field, self.prefix = key, f"{source}:" if key == "orion_key" else ""
         self.nb, self.source, self.library, self.move = nb, source, library, move
         self.created = Counter()
         self.report = {
@@ -45,17 +48,17 @@ class Import:
             "not_in_source": [],
         }
         self.index = {
-            "dcim/regions": {row["slug"]: row for row in _every(nb, "dcim/regions")},
-            "dcim/sites": {row["slug"]: row for row in _every(nb, "dcim/sites")},
+            "dcim/regions": {row["slug"]: row for row in every(nb, "dcim/regions")},
+            "dcim/sites": {row["slug"]: row for row in every(nb, "dcim/sites")},
             "dcim/locations": {
                 (_id(row["site"]), _id(row["parent"]), row["slug"]): row
-                for row in _every(nb, "dcim/locations")
+                for row in every(nb, "dcim/locations")
             },
         }
         self.keys, self.names, self.addresses = {}, defaultdict(list), {}
-        for row in _every(nb, "dcim/devices"):
-            if key := (row.get("custom_fields") or {}).get("orion_key"):
-                self.keys[key] = row
+        for row in every(nb, "dcim/devices"):
+            if value := (row.get("custom_fields") or {}).get(key):
+                self.keys[value] = row
             self.names[(row["name"] or "").lower()].append(row)
             if address := _primary(row):
                 self.addresses[address] = row
@@ -130,7 +133,7 @@ class Import:
         return self.ensure("dcim/platforms", name, {"name": name, "slug": name})
 
     def device(self, device, places):
-        key = f"{self.source}:{device['id']}"
+        key = f"{self.prefix}{device['id']}"
         site, location = places[(device["site"], *device["location"])]
         name, address = device["name"], device["address"]
         found = self.keys.get(key)
@@ -139,20 +142,21 @@ class Import:
             same = self.names[name]
             if len(same) > 1:
                 raise ValueError("several NetBox devices have this name")
-            holder = self.addresses.get(address)
+            holder = self.addresses.get(address) if address else None
             if holder and holder not in same:
                 raise ValueError(f"address belongs to NetBox device {holder['name']}")
             if same:
                 found = same[0]
-                other = (found.get("custom_fields") or {}).get("orion_key")
+                other = (found.get("custom_fields") or {}).get(self.field)
                 if other:
                     raise ValueError(f"NetBox device with this name is linked to {other}")
-                if _primary(found) not in (None, address):
+                if address and _primary(found) not in (None, address):
                     raise ValueError(f"NetBox device with this name has address {_primary(found)}")
                 self.nb.write(
-                    "PATCH", f"dcim/devices/{found['id']}", {"custom_fields": {"orion_key": key}}
+                    "PATCH", f"dcim/devices/{found['id']}", {"custom_fields": {self.field: key}}
                 )
                 self.report["linked"].append(name)
+                self.keys[key] = found
             else:
                 kind, port, templated = self.hardware(device)
                 body = {
@@ -166,22 +170,20 @@ class Import:
                     ),
                     "platform": self.platform(device),
                     "status": "active",
-                    "custom_fields": {
-                        "orion_key": key,
-                        "orion_ip": address,
-                        "orion_model": device["model"],
-                    },
+                    "custom_fields": {self.field: key}
+                    | ({"orion_ip": address, "orion_model": device["model"]} if self.prefix else {}),
                 }
                 if location is not None:
                     body["location"] = location
                 found = self.nb.write("POST", "dcim/devices", body)
                 self.created["devices"] += 1
+                self.keys[key] = found
         else:
             for label, ours, theirs in (
                 ("name", found["name"], name),
                 ("address", _primary(found) or address, address),
             ):
-                if (ours or "").lower() != theirs:
+                if theirs and (ours or "").lower() != theirs:
                     self.report["differences"].append(
                         {"device": found["name"], "what": label, "netbox": ours, self.source: theirs}
                     )
@@ -190,7 +192,7 @@ class Import:
         if not found.get("platform"):
             self.nb.write("PATCH", f"dcim/devices/{found['id']}", {"platform": self.platform(device)})
         # Also finishes a device whose earlier run stopped half way.
-        if _primary(found) is None:
+        if address and _primary(found) is None:
             self.address(found, address, port, templated)
 
     def place(self, found, device, site, location):
@@ -262,10 +264,10 @@ class Import:
                 self.report["held_back"].append(
                     {"id": device["id"], "name": device["name"], "reasons": reasons}
                 )
-        seen = {f"{self.source}:{device['id']}" for device in placed["devices"]}
+        seen = {f"{self.prefix}{device['id']}" for device in placed["devices"]}
         self.report["not_in_source"] = sorted(
             row["name"]
             for key, row in self.keys.items()
-            if key.startswith(self.source + ":") and key not in seen
+            if key.startswith(self.prefix) and key not in seen
         )
         return {"read": len(placed["devices"]), "created": dict(self.created), **self.report}

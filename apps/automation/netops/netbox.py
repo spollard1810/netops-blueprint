@@ -3,7 +3,7 @@
 import os
 import re
 
-from netops_inventory.source import endpoint, request
+from netops_inventory.source import Refusal, endpoint, request
 
 from .catalog import components
 
@@ -23,7 +23,12 @@ class NetBox:
         self.loaded_types = set()
 
     def api(self, method, path, **kwargs):
-        return request(method, self.url + path + "/", headers=self.headers, **kwargs).json()
+        try:
+            return request(method, self.url + path + "/", headers=self.headers, **kwargs).json()
+        except Refusal as answer:
+            # NetBox names the field and the reason; a 401 or 403 has nothing useful in it.
+            reason = answer.detail if answer.status == 400 else f"HTTP {answer.status}"
+            raise RuntimeError(f"NetBox {method} {path}: {reason}") from None
 
     def one(self, path, **query):
         if any(isinstance(v, int) and v < 0 for v in query.values()):

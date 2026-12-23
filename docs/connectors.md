@@ -58,6 +58,8 @@ netops --inventory /srv/inventory/devices.yml onboard solarwinds           # rep
 netops --inventory /srv/inventory/devices.yml onboard solarwinds --apply   # write (job onboard, hourly once schedules are on)
 ```
 
+`onboard ion` does the same for ION routers, with their interfaces, networks and circuits ([ion](../connectors/ion/README.md)).
+
 Copy `examples/onboarding.yml` to `inventory/onboarding.yml` first. The import creates missing regions, sites, locations
 and devices, and links a device NetBox already has. It deletes nothing. A problem with one device never stops the others,
 and is tried again on the next run.

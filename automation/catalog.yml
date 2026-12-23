@@ -51,6 +51,10 @@ jobs:
   # inventory/onboarding.yml and inventory/mappings/solarwinds.yml.
   onboard_check: {access: read, scope: visible-orion-nodes, output: import-report, survey: [], argv: [onboard, solarwinds]}
   onboard: {access: write, scope: visible-orion-nodes, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, solarwinds, --apply], schedule: "20 * * * *"}
+  # The same for ION routers from Prisma SD-WAN, with their interfaces, addresses, LAN networks and WAN circuits.
+  onboard_ion_check: {access: read, scope: tenant-service-group, output: import-report, survey: [], argv: [onboard, ion]}
+  onboard_ion: {access: write, scope: tenant-service-group, target: netbox-sites-devices-circuits, approval: reviewed-policy-file, survey: [], argv: [onboard, ion, --apply], schedule: "35 * * * *"}
+  ion_status: {access: read, scope: one-ion-router, output: connection-bgp-vpn, survey: [asset], argv: [ion-status, "{{ asset }}"]}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only, survey: [], playbook: automation/bootstrap.yml}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
   # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
@@ -68,7 +72,9 @@ jobs:
   nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison, survey: [], argv: [nvr-check, inventory/cameras.yml], schedule: "15 3 * * *"}
   nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory, survey: [recorder], argv: [nvr-pull, inventory/cameras.yml, "{{ recorder }}"]}
   topology: {access: read, scope: known-links, output: link-proposal, survey: [], argv: [neighbors], schedule: "30 3 * * *"}
-  backup: {access: archive, scope: one-panos-or-ion-device, output: encrypted-git-commit, survey: [asset], argv: [backup, "{{ asset }}"]}
+  backup: {access: archive, scope: one-panos-or-ion-device, output: encrypted-git-commit, approval: reviewed-policy-file, survey: [asset], argv: [backup, "{{ asset }}"]}
+  # Daily encrypted backup of every device with a vendor API (PAN-OS, ION); Oxidized backs up the switches.
+  backup_api: {access: archive, scope: listed-panos-and-ion-devices, output: encrypted-git-commits, approval: reviewed-policy-file, survey: [], argv: [backup-api], schedule: "10 2 * * *"}
   sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}", --sink, netbox]}
   # Same, with the model/serial/firmware Oxidized proved at its last fetch instead of Netdisco's (switches whose SNMP
   # reports no software version, e.g. the vEOS lab).
