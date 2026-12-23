@@ -3,6 +3,7 @@
 # Run on the platform host from the repository root:
 #   sh lab/onboard_live.sh          # about 25 minutes, most of it booting the switch and waiting for normal schedules
 #   KEEP=1 sh lab/onboard_live.sh   # leave the new switch and its records in place
+#   SNMPV3=1 sh lab/onboard_live.sh # the new switch answers SNMPv3 only, with the user Netdisco is set up with
 #
 # A new vEOS switch, lab-sw3, is started; nothing knows it. A simulated SolarWinds (lab/swis.py) lists it. The jobs
 # `onboard` and `discover` are started once each, as their schedules would. Everything after that must happen by itself.
@@ -82,6 +83,21 @@ printf 'header = "Authorization: Bearer %s"\n' "$(cat "$admin/netbox-token")" > 
 # The switch: lab-sw2's configuration under another name, one end host on Ethernet2.
 sed -e "s/lab-sw2/$name/g" -e "s/172\.31\.0\.12/$address/g" -e 's/192\.168\.12\./192.168.13./g' \
   -e 's/192\.168\.255\.7/192.168.255.17/; s/192\.168\.255\.5/192.168.255.15/' lab/devices/configs/lab-sw2.cfg > "$work/$name.cfg"
+if [ -n "${SNMPV3:-}" ]; then
+  # The v3 login of this installation (docs/platform.md, SNMP), and no community.
+  sed -n 's/^NETDISCO_WITH_CONFIGURATION=//p' state/foundation/compose.env | python3 -c '
+import json, sys
+login = next(a for a in json.load(sys.stdin)["device_auth"] if a.get("user"))
+auth, priv = login["auth"], login["priv"]
+# vEOS refuses a user in a startup configuration that sets no engine ID.
+print("snmp-server engineID local 80007571045254003100")
+print("snmp-server group netops v3 priv")
+print("snmp-server user %s netops v3 auth %s %s priv %s %s" % (login["user"], auth["proto"].lower(), auth["pass"], priv["proto"].lower(), priv["pass"]))
+' > "$work/snmp"
+  sed -i -e "/^snmp-server community/{r $work/snmp
+d}" "$work/$name.cfg"
+  ! grep -q '^snmp-server community' "$work/$name.cfg"
+fi
 chmod 755 "$work"; chmod 644 "$work/$name.cfg"
 # shellcheck disable=SC2046 # one word per mount
 docker run -d --name "$name" --hostname "$name" --device /dev/kvm -i --memory 2560m --network netops-mgmt --ip "$address" \

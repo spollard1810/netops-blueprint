@@ -210,3 +210,36 @@ Generated bootstrap logins live only on the host in `state/foundation/admin/` (m
 Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `state/oxidized/secrets/`
 holds the read-only device login, known hosts and an `observed-key` file
 (empty until `review-setup.sh` writes the observed-state deploy key).
+
+## SNMP
+
+Netdisco reads the switches over SNMP: neighbors, MAC and ARP tables, ports. Use SNMPv3 with authentication and
+encryption; a v2c community works too, also next to v3 during a change. Both are set in `state/foundation/compose.env`,
+then `sh automation/foundation.sh up`:
+
+```sh
+NETDISCO_RO_COMMUNITY=                       # v2c, empty when every switch has v3
+NETDISCO_WITH_CONFIGURATION={"discover_no":[],"discover_only":["10.0.0.0/24"],"device_auth":[{"tag":"snmpv3","user":"netops-snmp","auth":{"proto":"SHA","pass":"..."},"priv":{"proto":"AES","pass":"..."}}]}
+```
+
+`discover_only` must list the same networks as `management_networks` in `inventory/onboarding.yml`.
+
+On the switches, with the server's address in the access list:
+
+```text
+! Cisco IOS XE
+ip access-list standard NETOPS-SNMP
+ permit host SERVER
+snmp-server view NETOPS iso included
+snmp-server group NETOPS v3 priv read NETOPS access NETOPS-SNMP
+snmp-server group NETOPS v3 priv context vlan- match prefix read NETOPS access NETOPS-SNMP
+snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes 128 PRIV-PASSWORD
+
+! Arista EOS
+snmp-server group NETOPS v3 priv
+snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes PRIV-PASSWORD
+```
+
+The second Cisco group line lets SNMPv3 read the MAC table of each VLAN; without it a switch is polled but its
+endpoints stay empty. LLDP or CDP must be on between the switches, or their uplinks look like ports with many devices.
+The Arista lines are tested in the lab (`SNMPV3=1 sh lab/onboard_live.sh`), the Cisco lines are not: check one switch first.
