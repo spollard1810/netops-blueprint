@@ -1,0 +1,32 @@
+---
+# Send configuration changes netops planned (netops.sections: [{parents, lines}]) to the target, one module call per
+# parent block, in order: new VLANs, then ports, then removed VLANs.
+# send_changes: the list. Stops at the first block the switch rejects.
+# send_all true (rollback): keep going and never fail here; the caller checks the result on the switch.
+- name: Send on EOS (eos_config)
+  when: write.platform == 'eos'
+  arista.eos.eos_config:
+    parents: "{{ item.parents if item.parents else omit }}"
+    lines: "{{ item.lines }}"
+    match: none
+  diff: true
+  loop: "{{ send_changes }}"
+  loop_control:
+    label: "{{ (item.parents + ['(top level)'])[0] }}"
+    break_when: [not (send_all | default(false)), send_result is failed]
+  register: send_result
+  ignore_errors: "{{ send_all | default(false) }}"
+
+- name: Send on IOS (ios_config)
+  when: write.platform == 'ios'
+  cisco.ios.ios_config:
+    parents: "{{ item.parents if item.parents else omit }}"
+    lines: "{{ item.lines }}"
+    match: none
+  diff: true
+  loop: "{{ send_changes }}"
+  loop_control:
+    label: "{{ (item.parents + ['(top level)'])[0] }}"
+    break_when: [not (send_all | default(false)), send_result is failed]
+  register: send_result
+  ignore_errors: "{{ send_all | default(false) }}"

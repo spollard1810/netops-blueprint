@@ -22,7 +22,7 @@ Each platform standard lists the blocks NetBox pushes (`push:` in `standards/pla
 | Block | NetBox data | Switch lines (EOS / IOS) |
 |---|---|---|
 | `vlans` | IPAM > VLANs assigned to the device's **site** (VLAN 1 is never listed) | `vlan <id>` + `name <name>` |
-| `interfaces` | Every Ethernet port of the device (`Ethernet*`; IOS: `GigabitEthernet*`, `TenGigabitEthernet*`, ...) | see below |
+| `interfaces` | Every Ethernet port of the device (`Ethernet*`; IOS: `GigabitEthernet*`, `TenGigabitEthernet*`, ... without the management port `GigabitEthernet0/0`) | see below |
 
 | Port field in NetBox | Line |
 |---|---|
@@ -70,7 +70,16 @@ Which running-config lines a block owns: `owns` (block header) and `children` (l
    other path (switch lists, configs) gets 404. If the request fails, the job says so and the views follow at
    Oxidized's next hourly fetch.
 
+**If a push fails** (the switch rejects a line, or does not match afterwards), the job stops sending, sends the
+planned rollback and requires running to equal startup again. The output then says "Push failed and was rolled back"
+with the switch's answer. Nothing is saved, so startup always holds the last good configuration. EOS applies each
+block as a whole; IOS applies line by line, so there the rollback also removes the half-applied block. A push that
+cuts the path between Semaphore and the switch (its uplink's VLANs, for example) cannot be rolled back by the job:
+reload the switch to return to startup.
+
 A push refuses, with the reason in its output, when:
+- an IOS switch is a VTP server or client: its running-config then hides its VLANs, so nothing could be checked. Set
+  `vtp mode transparent` (or `off`) first;
 - a port exists on the switch but not in NetBox, or the reverse (fix NetBox; it never adds or removes a port);
 - a line would contain `?` or non-ASCII characters (the CLI would misread it);
 - NetBox's serial for the device differs from the switch's (sync the device first);
@@ -114,6 +123,6 @@ guard.py`). Prove it on the lab: Branch preview of an untouched switch must send
 |---|---|
 | Owned lines and the exact changes (hier_config) | `apps/automation/netops/sections.py` (also copied into NetBox) |
 | Push gate: plan, digest, archive, verify | `apps/automation/netops/intent.py`, `netops intent` |
-| Push job | `automation/write/intent.yml` (catalog job `intent`) |
+| Push job | `automation/write/intent.yml` (catalog job `intent`); send, check and rollback: `_push.yml`, `_send.yml` |
 | Branch-only edits, preview, buttons, Semaphore client | `deploy/compose/netbox/netops_netbox/` |
 | Scripts behind the buttons | `deploy/compose/netbox/scripts/netops.py` |

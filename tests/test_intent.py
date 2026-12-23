@@ -286,8 +286,8 @@ class Baseline(unittest.TestCase):
         self.assertEqual(rendered, owned_text(RUNNING))
 
     def test_allowed_lists_expand(self):
-        self.assertEqual(intent_baseline.vids("10-11,20,30-32"), [10, 11, 20, 30, 31, 32])
-        self.assertEqual(intent_baseline.vids("none"), [])
+        self.assertEqual(sections.vlan_ids("10-11,20,30-32"), [10, 11, 20, 30, 31, 32])
+        self.assertEqual(sections.vlan_ids("none"), [])
 
 
 class Configlets(unittest.TestCase):

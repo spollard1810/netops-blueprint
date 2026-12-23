@@ -2,7 +2,8 @@
 
 ## Lab networks (vEOS switches and end hosts)
 
-Four Arista vEOS 4.23 switches and four Linux end hosts run as containers (`lab/devices/`; switches under QEMU/KVM).
+Four Arista vEOS 4.23 switches and four Linux end hosts run as containers (`lab/devices/`; switches under QEMU/KVM),
+plus one emulated Cisco command line ([below](#emulated-cisco-switch-lab-ios1)).
 Two sites, four host networks, routed access: every switch-to-switch link is a routed /31 running OSPF area 0 and
 each VLAN lives on one switch, which is its gateway. (vEOS under QEMU files 802.1Q-tagged frames under VLAN 1, so
 VLAN trunks between lab switches do not work; real hardware is not affected.)
@@ -69,6 +70,37 @@ Plan and Push, unsaved changes, a port missing on either side and a `?` in a lin
 are refused for everyone. Known lab limits: vEOS 4.23 answers SNMP sysDescr with the
 Linux kernel line, so Netdisco records no OS version and the Netdisco-based `facts`/`sync` jobs fail closed; real EOS
 reports `EOS version ...`.
+
+## Emulated Cisco switch (`lab-ios1`)
+
+`lab-ios1` (172.31.0.14, site `lab-cisco`, model C9300-24T) is **not a switch and contains no Cisco software**. It is
+a small Python program (`lab/devices/ios/emulator.py`) that speaks the IOS-XE command line over SSH and keeps a real
+running and startup configuration. It exists so the Cisco path (templates, Plan push, Push, rollback, Oxidized,
+baseline) runs in the lab without a Cisco image.
+
+| It does | It does not |
+|---|---|
+| Prompts, abbreviations, `?`, paging, `\| include/section`, `do` | Forward traffic, have links, answer SNMP (Netdisco sees nothing) |
+| Apply configuration line by line; a rejected line leaves the earlier ones in place | Know every command: anything not in its rules is refused, never silently accepted |
+| Print like IOS: defaults hidden, `vlan 20,30` on one line, long trunk lists continued with `add`, no VLANs in the configuration of a VTP server | Prove what a real C9300 prints. It is written from documentation; lines marked `ASSUMED` in the code need a comparison |
+| Lose unsaved changes on restart, keep saved ones (`docker restart lab-ios1`) | Replace the canary on one real switch before the first production push |
+
+Logins are the lab's (`netops-ro` cannot configure or save, `netops-rw` and `admin` can):
+`ssh netops-rw@172.31.0.14` from wendigo. Factory-reset: remove the container and its volume `netops-lab_lab-ios1`.
+Its configuration meets the standard except for the SNMP location, on purpose.
+
+**Check another target the same way.** `lab/devices/ios/contract.py` holds what the platform relies on (what is printed
+after each change, what is refused). It runs on the emulator in the unit tests and over SSH against any lab target: a
+clean-room image, Cisco Modeling Labs, a DevNet sandbox or a spare C9300. It needs one unused port, removes what it
+adds and never saves. Every `FAIL` is a difference to fix in the emulator or the configlets:
+
+```sh
+docker run --rm -it --network netops-mgmt --entrypoint python3 netops/ios-emulator:1 \
+  /usr/local/lib/contract.py ADDRESS USER GigabitEthernet1/0/20
+```
+
+Add a command to the emulator: write a function with `@rule("<mode>", "<words and <parameters>>")` next to the similar
+ones, and a case in `contract.py` when the platform relies on how it prints.
 
 Cisco IOU images need a host-bound `iourc` license file; add an IOU service only after it is provided.
 

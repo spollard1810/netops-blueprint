@@ -6,6 +6,9 @@
 # lines are all unchanged since the plan. It archives the old configuration; the vendor module sends only those
 # lines; the switch is read back and must match NetBox; then running is saved to startup and startup must match
 # (_persist.yml). A switch with unsaved changes is refused at plan and push.
+# If the switch rejects a line or does not match afterwards, the job stops sending, sends the planned rollback and
+# requires running to equal startup again (IOS applies lines one by one, so a rejected line leaves earlier ones in
+# place). A push that cuts the job's own path to the switch cannot be rolled back by the job: reload the switch.
 - name: Plan or push NetBox intent
   hosts: localhost
   connection: local
@@ -69,40 +72,15 @@
             that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
             fail_msg: configuration drift during backup; plan again
 
-    # One module call per parent block, in the planned order (new VLANs, then ports, then removed VLANs). Plans
-    # stop before this: netops already printed the exact lines, and the read-only login cannot open a config session.
-    - name: Send the reviewed lines
+    # Plans stop before this: netops already printed the exact lines, and the read-only login cannot open a
+    # config session.
+    - name: Send the reviewed lines and require the switch to match NetBox
+      ansible.builtin.include_tasks: _push.yml
       when: apply
-      diff: true
-      block:
-        - name: Send on EOS (eos_config)
-          when: write.platform == 'eos'
-          arista.eos.eos_config:
-            parents: "{{ item.parents if item.parents else omit }}"
-            lines: "{{ item.lines }}"
-            match: none
-          loop: "{{ write.changes }}"
-          loop_control:
-            label: "{{ (item.parents + ['(top level)'])[0] }}"
-        - name: Send on IOS (ios_config)
-          when: write.platform == 'ios'
-          cisco.ios.ios_config:
-            parents: "{{ item.parents if item.parents else omit }}"
-            lines: "{{ item.lines }}"
-            match: none
-          loop: "{{ write.changes }}"
-          loop_control:
-            label: "{{ (item.parents + ['(top level)'])[0] }}"
 
-    - name: Read back and require the switch to match NetBox
+    - name: Save and report
       when: apply
       block:
-        - name: Capture the device state
-          ansible.builtin.include_tasks: _observe.yml
-        - name: Let netops compare the switch with NetBox again
-          ansible.builtin.include_tasks: _gate.yml
-          vars:
-            gate_flags: [--verify]
         - name: Save the verified change to startup
           ansible.builtin.include_tasks: _persist.yml
           vars:

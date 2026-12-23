@@ -7,10 +7,11 @@ standard:
     hostname: {configlet: standards/configlets/ios/hostname.j2, owns: '^hostname '}
     dns: {configlet: standards/configlets/ios/dns.j2, owns: '^ip name-server '}
     vlans: {configlet: standards/configlets/ios/vlans.j2, owns: '^vlan \d', children: '^\s+name '}
-    # Physical ports only (the configlet's `physical` prefixes must select the same ports).
+    # Physical ports only (the configlet's `physical` prefixes must select the same ports), without the dedicated
+    # management port (GigabitEthernet0/0 on Catalyst 9000/3850, FastEthernet0 on 2960; NetBox: Management only).
     interfaces:
       configlet: standards/configlets/ios/interfaces.j2
-      owns: '^interface (?:FastEthernet|GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|FortyGigabitEthernet|HundredGigE)\d+(?:/\d+)*$'
+      owns: '^interface (?!(?:GigabitEthernet0/0|FastEthernet0)$)(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|FortyGigabitEthernet|HundredGigE)\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
     aaa: {configlet: standards/configlets/ios/aaa.j2, owns: '^tacacs server '}
     logging: {configlet: standards/configlets/ios/logging.j2, owns: '^logging host '}

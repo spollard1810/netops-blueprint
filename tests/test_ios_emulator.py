@@ -1,0 +1,187 @@
+"""Cisco pushes against the emulated IOS-XE command line (lab/devices/ios): what NetBox renders is sent line by line
+to a stateful CLI and read back, like automation/write/intent.yml does with a switch."""
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+from test_intent import port, render
+
+from lab.devices.ios import contract
+from lab.devices.ios.emulator import Shell, Switch, Terminal
+from netops import collectors, observed, oxidized, sections
+from tools import intent_baseline
+
+ROOT = Path(__file__).resolve().parents[1]
+SEED = (ROOT / "lab/devices/configs/lab-ios1.cfg").read_text(encoding="utf-8")
+STANDARD = yaml.safe_load((ROOT / "standards/platforms/ios.yml").read_text(encoding="utf-8"))[
+    "standard"
+]
+
+
+def send(shell, changes):
+    """What ios_config does with netops's changes; returns the first refusal, or None."""
+    shell.run("configure terminal")
+    for change in changes:
+        for line in change["parents"] + change["lines"]:
+            answer = shell.run(line)
+            if re.search(r"(?m)^% ?(?:Invalid|Incomplete|Ambiguous)|^%You must", answer):
+                shell.run("end")
+                return answer
+    shell.run("end")
+    return None
+
+
+class Push(unittest.TestCase):
+    def setUp(self):
+        self.shell = Shell(Switch(SEED))
+        self.now = intent_baseline.parse(sections.owned(self.running(), STANDARD, STANDARD["push"]))
+
+    def running(self):
+        return self.shell.run("show running-config")
+
+    def netbox(self):
+        """The configuration NetBox renders for the values in self.now."""
+        ports = [
+            port(n, v["description"], v["enabled"], v["mode"], v["untagged"], v["tagged"])
+            for n, v in self.now["ports"].items()
+        ]
+        return render("ios", "vlans", vlans=self.now["vlans"].items()) + render(
+            "ios", "interfaces", ports
+        )
+
+    def plan(self):
+        return sections.plan("ios", STANDARD, self.running(), self.netbox())
+
+    def test_the_imported_baseline_sends_nothing(self):
+        self.assertEqual(self.plan()["changes"], [])
+        self.assertNotIn("GigabitEthernet0/0", self.now["ports"], "the management port is never pushed")
+        self.assertEqual(self.now["ports"]["GigabitEthernet1/0/3"]["mode"], "access")
+        self.assertEqual(len(self.now["ports"]["GigabitEthernet1/0/23"]["tagged"]), 18)
+
+    def test_a_push_converges_and_its_rollback_restores_the_switch(self):
+        before = contract.configuration(self.running())
+        self.now["vlans"] |= {40: "cameras", 131: "VLAN0131"}
+        del self.now["vlans"][20]
+        ports = self.now["ports"]
+        ports["GigabitEthernet1/0/2"] |= {"description": "", "untagged": 40}
+        ports["GigabitEthernet1/0/3"] |= {"untagged": 131}
+        ports["GigabitEthernet1/0/4"] |= {"enabled": True, "mode": "tagged", "tagged": [10, 40]}
+        ports["GigabitEthernet1/0/23"]["tagged"] = [v for v in range(101, 131)]
+        plan = self.plan()
+        self.assertIsNone(send(self.shell, plan["changes"]))
+        self.assertEqual(self.plan()["changes"], [], self.running())
+        self.assertIn(" switchport trunk allowed vlan 101-130\n", self.running())
+        self.assertIsNone(send(self.shell, plan["rollback"]))
+        self.assertEqual(contract.configuration(self.running()), before)
+
+    def test_a_rejected_line_leaves_half_a_change_and_the_rollback_removes_it(self):
+        before = contract.configuration(self.running())
+        self.now["vlans"] |= {40: "cameras", 41: "two words"}
+        plan = self.plan()
+        self.assertIn("% Invalid input", send(self.shell, plan["changes"]))
+        self.assertIn("vlan 40\n name cameras\n", self.running(), "IOS keeps what it accepted")
+        send(self.shell, plan["rollback"])
+        self.assertEqual(contract.configuration(self.running()), before)
+
+    def test_a_vtp_server_is_refused_because_its_configuration_hides_the_vlans(self):
+        self.shell.run("configure terminal")
+        self.shell.run("vtp mode server")
+        self.shell.run("end")
+        self.assertNotIn("\nvlan 10\n", self.running())
+        with self.assertRaisesRegex(ValueError, "vtp mode transparent"):
+            self.plan()
+
+
+class Archive(unittest.TestCase):
+    def test_every_reader_identifies_the_same_hardware(self):
+        shell = Shell(Switch(SEED, serial="EMU1"))
+        version, inventory = shell.run("show version"), shell.run("show inventory")
+        facts = collectors.switch_facts("ios", version)
+        self.assertEqual((facts.model, facts.serial, facts.version), ("C9300-24T", "EMU1", "17.12.04"))
+        header = version.splitlines()[0] + "\n" + inventory
+        self.assertEqual(oxidized.parse("ios", header, ""), facts)
+
+    def test_secrets_in_the_lab_configuration_would_be_caught_before_publishing(self):
+        self.assertTrue(observed.leftover_secrets(SEED))
+
+
+class CommandLine(unittest.TestCase):
+    def setUp(self):
+        self.switch = Switch(SEED)
+        self.shell = Shell(self.switch)
+
+    def test_contract(self):
+        for name, problem in contract.check(self.shell.run, "GigabitEthernet1/0/20"):
+            with self.subTest(name):
+                self.assertIsNone(problem)
+
+    def test_the_seed_is_what_the_switch_prints(self):
+        self.assertEqual(contract.configuration(self.switch.text()), contract.configuration(SEED))
+
+    def test_unsaved_changes_are_lost_on_restart_and_saved_ones_are_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory, "startup-config")
+            store.write_text(SEED)
+            shell = Shell(Switch(SEED, store=store))
+            for line in ("conf t", "hostname saved", "end", "copy running-config startup-config", ""):
+                shell.run(line)
+            for line in ("conf t", "hostname unsaved", "end"):
+                shell.run(line)
+            self.assertEqual(shell.prompt, "unsaved#")
+            self.assertEqual(Switch(store.read_text()).hostname, "saved")
+
+    def test_a_read_only_account_reads_everything_and_changes_nothing(self):
+        shell = Shell(self.switch, "netops-ro", write=False)
+        for command in ("configure terminal", "write memory", "copy running-config startup-config"):
+            self.assertIn("Command authorization failed", shell.run(command))
+        self.assertEqual(shell.prompt, "lab-ios1#")
+        self.assertIn("hostname lab-ios1", shell.run("show running-config"))
+
+    def test_abbreviations_errors_and_filters(self):
+        run = self.shell.run
+        self.assertEqual(run("sh run | sec ^hostname"), "hostname lab-ios1\n")
+        self.assertIn("Ambiguous", run("sh v"))
+        run("conf t")
+        run("int gi 1/0/20")
+        self.assertEqual(self.shell.prompt, "lab-ios1(config-if)#")
+        caret, message = run("switchport acess vlan 10").splitlines()
+        self.assertEqual(caret.index("^"), len("lab-ios1(config-if)#switchport "))
+        self.assertIn("% Invalid input", message)
+        self.assertIn("% Invalid input", run("interface GigabitEthernet9/0/1"))
+        self.assertIn("Creating vlan 77", run("sw acc vl 77"))
+        run("exit")
+        run("no int vlan 10")
+        self.assertIn("77", run("do show vlan brief | include Gi1/0/20"))
+        self.assertNotIn("interface Vlan10", run("do sh run"))
+
+    def test_access_lists_print_sequence_numbers(self):
+        for line in ("conf t", "ip access-list standard SNMP-ACL", "no 20", "permit host 192.0.2.9"):
+            self.assertEqual(self.shell.run(line).count("%"), 0)
+        shown = self.shell.run("do show running-config | section access-list")
+        self.assertEqual(
+            shown,
+            "ip access-list standard SNMP-ACL\n 10 permit 192.0.2.50\n 30 deny   any log\n"
+            " 40 permit 192.0.2.9\n",
+        )
+
+    def test_a_terminal_pages_until_told_not_to_and_answers_the_save_prompt(self):
+        out = []
+        terminal = Terminal(self.shell, out.append)
+        terminal.feed("show running-config\r")
+        self.assertTrue("".join(out).endswith(" --More-- "))
+        terminal.feed("q")
+        self.assertTrue("".join(out).endswith("lab-ios1#"))
+        out.clear()
+        terminal.feed("terminal length 0\rshow running-config\r")
+        self.assertNotIn("--More--", "".join(out))
+        out.clear()
+        terminal.feed("copy running-config startup-config\r\r")
+        self.assertIn("Destination filename [startup-config]? ", "".join(out))
+        self.assertTrue("".join(out).endswith("[OK]\r\nlab-ios1#"))
+
+
+if __name__ == "__main__":
+    unittest.main()

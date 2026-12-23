@@ -1,4 +1,5 @@
-# Closed test lab: four Arista vEOS switches in two sites and four Linux end hosts, all as containers.
+# Closed test lab: four Arista vEOS switches in two sites, four Linux end hosts and one emulated Cisco IOS-XE command
+# line (lab-ios1, site lab-cisco, management only), all as containers.
 # Lab only: never point this at production addresses or reuse these accounts anywhere else.
 # Topology, addresses and what each device is for: docs/lab.md ("Lab networks").
 #
@@ -115,6 +116,21 @@ services:
       - {type: bind, source: ./configs/lab-br1.cfg, target: /etc/veos/startup-config, read_only: true}
       - lab-br1:/var/lib/veos
     networks: {mgmt: {ipv4_address: 172.31.0.13}, wire: {ipv4_address: 172.31.255.13}}
+  # Not a switch: an emulated IOS-XE command line for testing plans, pushes and backups (ios/emulator.py).
+  lab-ios1:
+    build: ./ios
+    image: netops/ios-emulator:1
+    container_name: lab-ios1
+    hostname: lab-ios1
+    init: true
+    restart: unless-stopped
+    mem_limit: 128m
+    secrets: [lab_admin_password, lab_ro_password, lab_rw_password]
+    environment: {MODEL: C9300-24T, SERIAL: EMU00000001, VERSION: 17.12.04}
+    volumes:
+      - {type: bind, source: ./configs/lab-ios1.cfg, target: /etc/ios/startup-config, read_only: true}
+      - lab-ios1:/var/lib/ios
+    networks: {mgmt: {ipv4_address: 172.31.0.14}}
   lab-host-user1:
     <<: *host
     container_name: lab-host-user1
@@ -144,6 +160,7 @@ volumes:
   lab-sw1: {}
   lab-sw2: {}
   lab-br1: {}
+  lab-ios1: {}
 secrets:
   lab_admin_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_admin_password'}
   lab_ro_password: {file: '${LAB_SECRETS:?set LAB_SECRETS}/lab_ro_password'}
