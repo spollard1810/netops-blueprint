@@ -55,7 +55,8 @@ def read(path, devices, library):
         raise ValueError("expected approved management interface")
     for other in devices:
         if other.name == device.name:
-            if asdict(other) != asdict(device) | {"source_id": str(order.node_id)}:
+            ports = {"transit_ports": other.transit_ports}  # documented cabling, not part of a ticket
+            if asdict(other) != asdict(device) | ports | {"source_id": str(order.node_id)}:
                 raise ValueError("existing inventory requires an exact reviewed NodeID and identity")
         elif (
             other.address == device.address
@@ -227,8 +228,8 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Check a staged ticket offline")
     parser.add_argument("ticket", type=Path)
-    parser.add_argument("--inventory", required=True, type=Path)
+    parser.add_argument("--inventory", type=Path, help="also check that name and address are free")
     args = parser.parse_args()
     if isinstance(load(args.ticket).get("device"), dict):
-        read(args.ticket, inventory(args.inventory), Path("catalog"))
+        read(args.ticket, inventory(args.inventory) if args.inventory else [], Path("catalog"))
         print("Validated admission request", args.ticket.stem)

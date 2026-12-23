@@ -16,7 +16,9 @@ RUN apt-get update -qq \
       ca-certificates git openssh-client tini procps \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1001 --gid 0 --home-dir /home/semaphore --create-home semaphore \
- && install -d -o 1001 -g 0 -m 0770 /var/lib/semaphore /tmp/semaphore /etc/semaphore
+ && install -d -o 1001 -g 0 -m 0770 /var/lib/semaphore /tmp/semaphore /etc/semaphore \
+ # Same owner and mode as in the NetBox image: whichever container starts first creates the shared volume.
+ && install -d -m 2775 -g root /srv/inventory
 COPY --from=semaphore /usr/local/bin/semaphore /usr/local/bin/semaphore
 COPY --from=semaphore /usr/local/bin/runner-wrapper /usr/local/bin/runner-wrapper
 COPY --from=uv /uv /usr/local/bin/uv

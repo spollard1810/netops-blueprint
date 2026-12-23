@@ -11,4 +11,5 @@
 !deploy/compose/oxidized/entrypoint.sh
 !deploy/compose/oxidized/archive-hook.sh
 !deploy/compose/oxidized/sanitize.rb
+!deploy/compose/oxidized/targets.sh
 **/__pycache__

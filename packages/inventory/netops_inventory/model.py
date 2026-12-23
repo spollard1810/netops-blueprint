@@ -68,7 +68,7 @@ class Device:
     site: str
     role: str
     model: str
-    source_id: str | None  # Only a staged provisioning request may lack a NodeID.
+    source_id: str | None  # SolarWinds NodeID; None for a device SolarWinds does not know
     element_id: str = ""
     transit_ports: tuple[str, ...] = ()
 
@@ -121,8 +121,6 @@ def inventory(path: Path) -> list[Device]:
     devices = [Device(**record) for record in load(path)]
     if not devices:
         raise ValueError("empty inventory")
-    if any(d.source_id is None for d in devices):
-        raise ValueError("pending SolarWinds registration cannot enter operational inventory")
     for field in ("name", "address", "source_id", "element_id"):
         values = [getattr(d, field) for d in devices if getattr(d, field)]
         if len(set(values)) != len(values):

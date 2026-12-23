@@ -145,7 +145,7 @@ check_domain() {
     python -m netops.provision examples/CHG-4100.yml --inventory examples/inventory.yml
     for file in changes/CHG-*.yml; do
         [ -f "$file" ] || continue
-        python -m netops.provision "$file" --inventory inventory/devices.yml
+        python -m netops.provision "$file"
     done
     python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
     python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
@@ -154,19 +154,11 @@ check_domain() {
     python -m connectors check solarwinds --sample > /dev/null
     python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml > "$work/candidates.json"
     ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
-    for policy in inventory/sites/*.yml; do
-        [ -f "$policy" ] || continue
-        netops --inventory inventory/devices.yml site-check "$policy"
-    done
     netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > "$work/links.yml"
     netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
     diff -u examples/topology.mmd "$work/topology.mmd"
     python -m netops_inventory.setup check-nvrs examples/cameras.yml --devices examples/inventory.yml
-    if [ -f inventory/devices.yml ]; then
-        python -m netops_inventory.setup check-nvrs --devices inventory/devices.yml
-    else
-        python -m netops_inventory.setup check-nvrs
-    fi
+    python -m netops_inventory.setup check-nvrs
 }
 
 run() {

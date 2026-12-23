@@ -53,8 +53,9 @@ python -m connectors check solarwinds            # the real server, read-only
 ## Import devices into NetBox
 
 ```bash
-netops --inventory inventory/devices.yml onboard solarwinds           # report only (job onboard_check)
-netops --inventory inventory/devices.yml onboard solarwinds --apply   # write (job onboard, hourly once schedules are on)
+# in the runner: docker compose exec runner bash, in a checkout
+netops --inventory /srv/inventory/devices.yml onboard solarwinds           # report only (job onboard_check)
+netops --inventory /srv/inventory/devices.yml onboard solarwinds --apply   # write (job onboard, hourly once schedules are on)
 ```
 
 Copy `examples/onboarding.yml` to `inventory/onboarding.yml` first. The import creates missing regions, sites, locations
@@ -70,6 +71,22 @@ and is tried again on the next run.
 
 A model the [catalog](../catalog/) knows exactly brings its ports. Any other gets a device type with the source's text as
 its name and no ports.
+
+## Which devices are contacted
+
+NetBox is the device list. Every 3 minutes its worker writes the active devices with a supported platform and a primary
+IP inside `management_networks` to a file the jobs and Oxidized read. Nobody edits that file. **Operations > Jobs >
+Device list** in NetBox shows how many are listed and why each other device is left out.
+
+| After a device appears in NetBox | What happens by itself |
+|---|---|
+| within 3 minutes | it is on the list |
+| within about 5 minutes | Oxidized records its SSH host key and starts hourly backups (`new_host_keys: refuse` turns recording off) |
+| within 15 minutes, once schedules are on | the job `discover` asks Netdisco to read it; MAC addresses, neighbors and facts follow on Netdisco's schedule |
+| never | a configuration change: that needs a merged branch, a plan, a push, and a host key a person added to OpenBao |
+
+To stop contacting a device, change its status in NetBox and delete it in Netdisco (`discover` reports devices only
+Netdisco knows). After replacing a switch: `docker compose exec oxidized targets forget ADDRESS`.
 
 ## Our names
 

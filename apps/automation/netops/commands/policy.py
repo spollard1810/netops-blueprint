@@ -9,7 +9,15 @@ from .. import bootstrap, change, maintenance, profiles, qualification, refresh
 from ..catalog import definition
 from . import emit
 
-NAMES = ("hardware-matrix", "profile-preview", "impact", "site-check", "bootstrap", "refresh")
+NAMES = (
+    "hardware-matrix",
+    "profile-preview",
+    "impact",
+    "site-check",
+    "bootstrap",
+    "refresh",
+    "discover",
+)
 
 
 def register(job):
@@ -33,6 +41,7 @@ def register(job):
     cmd.add_argument("policy", type=Path, nargs="?")
     cmd.add_argument("--site")
     cmd.add_argument("--reason", choices=["event", "gateway"])
+    job("discover")
 
 
 def run(args, devices, device):
@@ -57,6 +66,8 @@ def run(args, devices, device):
             if policy["site"] != args.policy.stem:
                 raise ValueError("site must match filename")
             emit({"site": policy["site"], "members": len(policy["switches"])})
+        case "discover":
+            emit(refresh.discover(devices))
         case "refresh" if args.policy is None:
             if args.site or args.reason:
                 raise ValueError("--site and --reason need a site policy")

@@ -18,7 +18,7 @@ from netops_inventory.model import Facts, inventory
 from tools import gitea
 
 ROOT = Path(__file__).resolve().parents[1]
-LAB = {d.name: d for d in inventory(ROOT / "inventory/devices.yml")}
+LAB = {d.name: d for d in inventory(ROOT / "lab/devices/inventory.yml")}
 FACTS = Facts("vEOS", "LABSW1000001", "4.23.2.1F")
 # A vEOS running configuration as Oxidized hands it over after its EOS secret filters (oxidized-sanitize eos).
 SANITIZED = """! Command: show running-config

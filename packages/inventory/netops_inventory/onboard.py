@@ -25,9 +25,13 @@ def slug(value):
 def _settings(path):
     settings = load(path)
     if not isinstance(settings, dict) or not (
-        {"management_networks"} <= set(settings) <= {"management_networks", "site_owner"}
+        {"management_networks"}
+        <= set(settings)
+        <= {"management_networks", "site_owner", "new_host_keys"}
     ):
-        raise ValueError(f"{path}: expected management_networks and optionally site_owner")
+        raise ValueError(
+            f"{path}: expected management_networks, optionally site_owner and new_host_keys"
+        )
     return settings
 
 
@@ -37,6 +41,14 @@ def source_owns_site(path):
     if owner not in ("source", "netbox"):
         raise ValueError(f"{path}: site_owner must be source or netbox")
     return owner == "source"
+
+
+def records_host_keys(path):
+    """Whether backups may record a new switch's SSH key on first contact (`new_host_keys: record`, the default)."""
+    choice = _settings(path).get("new_host_keys", "record")
+    if choice not in ("record", "refuse"):
+        raise ValueError(f"{path}: new_host_keys must be record or refuse")
+    return choice == "record"
 
 
 def networks(path):

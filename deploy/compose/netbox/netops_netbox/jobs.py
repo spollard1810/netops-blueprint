@@ -1,6 +1,7 @@
-"""Keep NetOps > Endpoints current: every few minutes the NetBox worker reads what Netdisco knows and stores what changed.
+"""Background jobs of the NetBox worker, every few minutes: Endpoint sync keeps NetOps > Endpoints current from what
+Netdisco knows; Device list writes which devices the other services may contact (device_list.py).
 
-No service of its own and no switch contact. Runs are listed under Operations > Jobs; without NETDISCO_DSN it does nothing.
+No service of its own and no switch contact. Runs are listed under Operations > Jobs; without NETDISCO_DSN the endpoint sync does nothing.
 """
 
 import os
@@ -9,7 +10,7 @@ from importlib import import_module
 from dcim.models import Device
 from netbox.jobs import JobRunner, system_job
 
-from . import sync
+from . import device_list, sync
 from .models import Endpoint
 
 SOURCE = "netdisco"
@@ -67,3 +68,20 @@ class EndpointSync(JobRunner):
             self.logger.info("NETDISCO_DSN is not set; nothing to do")
             return
         self.logger.info(", ".join(f"{count} {kind}" for kind, count in run().items()))
+
+
+@system_job(interval=MINUTES)
+class DeviceList(JobRunner):
+    class Meta:
+        name = "Device list"
+
+    def run(self, *args, **kwargs):
+        if not device_list.SETTINGS.exists():
+            self.logger.warning(
+                "inventory/onboarding.yml is missing, so no device may be contacted; copy examples/onboarding.yml"
+            )
+            return
+        count, left_out, changed = device_list.write()
+        self.logger.info(f"{count} devices, {'list updated' if changed else 'unchanged'}")
+        for name, reason in sorted(left_out.items()):
+            self.logger.info(f"left out {name}: {reason}")

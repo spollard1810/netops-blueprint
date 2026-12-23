@@ -17,6 +17,8 @@ COPY apps/automation/netops/sections.py /opt/netbox/netbox/netops_netbox/section
 # Shared code of the background endpoint sync (netops_netbox/jobs.py).
 COPY packages/inventory/netops_inventory /opt/netbox/netbox/netops_inventory
 COPY connectors /opt/netbox/netbox/connectors
+# The device list (netops_netbox/device_list.py): a new volume takes over this directory's owner and mode.
+RUN install -d -m 2775 -g root /srv/inventory
 COPY deploy/compose/netbox/scripts/netops.py /opt/netbox/netbox/scripts/netops.py
 RUN uv pip install --no-cache --python /opt/netbox/venv/bin/python --require-hashes --no-deps \
       -r /tmp/plugin-requirements.txt \

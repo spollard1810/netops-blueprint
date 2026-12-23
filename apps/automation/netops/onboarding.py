@@ -125,6 +125,10 @@ class Import:
             False,
         )
 
+    def platform(self, device):
+        name = device["platform"]
+        return self.ensure("dcim/platforms", name, {"name": name, "slug": name})
+
     def device(self, device, places):
         key = f"{self.source}:{device['id']}"
         site, location = places[(device["site"], *device["location"])]
@@ -160,11 +164,7 @@ class Import:
                         device["role"],
                         {"name": device["role"], "slug": device["role"]},
                     ),
-                    "platform": self.ensure(
-                        "dcim/platforms",
-                        device["platform"],
-                        {"name": device["platform"], "slug": device["platform"]},
-                    ),
+                    "platform": self.platform(device),
                     "status": "active",
                     "custom_fields": {
                         "orion_key": key,
@@ -186,6 +186,9 @@ class Import:
                         {"device": found["name"], "what": label, "netbox": ours, self.source: theirs}
                     )
             self.place(found, device, site, location)
+        # Without a platform it would never be polled or backed up. A platform somebody set stays.
+        if not found.get("platform"):
+            self.nb.write("PATCH", f"dcim/devices/{found['id']}", {"platform": self.platform(device)})
         # Also finishes a device whose earlier run stopped half way.
         if _primary(found) is None:
             self.address(found, address, port, templated)

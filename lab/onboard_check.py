@@ -138,16 +138,18 @@ expect(
     (report["linked"], old.cf["orion_key"]),
     (["sw-4"], "solarwinds:4"),
 )
+expect("and gets the platform it lacked", old.platform.slug, "ios")
 expect("and gets its management address", str(old.primary_ip4.address), "192.0.2.4/32")
 report = run(
     one,
     two,
     server,
     node(4, Site="Harbor"),
-    node(9, IPAddress="192.0.2.4"),
+    node(9) | {"IPAddress": "192.0.2.4"},
     node(5) | {"SysName": "sw-2"},
 )
 reasons = {row["id"]: row["reasons"] for row in report["held_back"]}
+expect("two nodes with one address", reasons["9"], ["address used by several devices"])
 expect("two nodes with one name", reasons["5"], ["name used by several devices"])
 Device.objects.filter(name="sw-2").update(custom_field_data={})
 report = run(one, server, node(7) | {"SysName": "sw-2"})
@@ -192,4 +194,44 @@ expect(
     ),
     (1, 3, 2),
 )
+
+# What the import created becomes the device list for the other services.
+import json  # noqa: E402
+import tempfile  # noqa: E402
+
+from netops_netbox import device_list  # noqa: E402
+
+from netops_inventory.model import inventory  # noqa: E402
+
+folder = Path(tempfile.mkdtemp())
+device_list.FILE, device_list.SETTINGS = folder / "devices.yml", folder / "onboarding.yml"
+device_list.SETTINGS.write_text("management_networks: [192.0.2.0/29]\n")
+Device.objects.filter(name="sw-2").update(status="offline")
+count, left_out, changed = device_list.write()
+listed = {d.name: d for d in inventory(device_list.FILE)}
+expect(
+    "active devices inside the networks are listed", (sorted(listed), changed), (["sw-1", "sw-4"], True)
+)
+expect(
+    "with what the jobs need",
+    (listed["sw-1"].address, listed["sw-1"].platform, listed["sw-1"].source_id),
+    ("192.0.2.1", "ios", "1"),
+)
+expect(
+    "the others have a reason",
+    left_out,
+    {"sw-2": "status is offline", "sw-8": "primary IP outside management_networks"},
+)
+expect("an unchanged list is not rewritten", device_list.write()[2], False)
+from dcim.models import Cable, Interface  # noqa: E402
+
+near = Interface.objects.filter(device__name="sw-1", mgmt_only=False).order_by("name").first()
+far = Interface.objects.create(device=old, name="Gi9", type="1000base-t")
+Cable(a_terminations=[near], b_terminations=[far]).save()
+device_list.write()
+rows = {
+    row["name"]: row["transit_ports"]
+    for row in json.loads("".join(device_list.FILE.read_text().splitlines(True)[1:]))
+}
+expect("documented links between network devices are transit ports", rows["sw-1"], [near.name])
 print("ALL PASSED")

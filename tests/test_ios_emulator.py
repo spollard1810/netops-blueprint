@@ -105,7 +105,7 @@ class Archive(unittest.TestCase):
         self.assertEqual((facts.model, facts.serial, facts.version), ("C9300-24T", "EMU1", "17.12.04"))
         header = version.splitlines()[0] + "\n" + hardware
         self.assertEqual(oxidized.parse("ios", header, ""), facts)
-        device = next(d for d in inventory(ROOT / "inventory/devices.yml") if d.name == "lab-ios1")
+        device = next(d for d in inventory(ROOT / "lab/devices/inventory.yml") if d.name == "lab-ios1")
         self.assertEqual(definition(ROOT / "catalog", device, facts)["part_number"], "C9300-24T")
 
     def test_secrets_in_the_lab_configuration_would_be_caught_before_publishing(self):

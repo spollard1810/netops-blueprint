@@ -1,14 +1,14 @@
 # Oxidized fetches switch configurations read-only and hands each result to `netops archive-store`,
 # the single writer of the encrypted archive and, with OBSERVED_REMOTE set, of the observed-state repository
 # (managed lines only, plain text: change review and NetBox config diff). Targets come only from the
-# Git-reviewed inventory file.
+# device list NetBox writes (active devices inside management_networks); a change is picked up within minutes.
 # Plaintext lives on tmpfs only; credentials come from Docker secret files, the public age
 # recipients (AGE_RECIPIENTS) and the archive remote (BACKUP_REMOTE) from the environment.
 #   Secret files (one value each, default directory ./oxidized/secrets, git-ignored):
 #     device-user, device-password   read-only device login
 #     git-key                        repository-scoped deploy key for BACKUP_REMOTE
 #     observed-key                   repository-scoped deploy key for OBSERVED_REMOTE (empty file: not published)
-#     known-hosts                    host keys of the switches and of the Git server
+#     known-hosts                    host keys of the Git server, and of switches whose key you verified yourself
 services:
   oxidized:
     extends: {file: services/base.yaml, service: runtime}
@@ -32,12 +32,15 @@ services:
       OBSERVED_REMOTE: ${OBSERVED_REMOTE:-}
     secrets: [oxidized_device_user, oxidized_device_password, oxidized_git_key, oxidized_observed_key, oxidized_known_hosts]
     volumes:
-      - {type: bind, source: '${NETOPS_INVENTORY:-../../inventory/devices.yml}', target: /run/inventory/devices.yml, read_only: true, bind: {create_host_path: false}}
+      - inventory:/srv/inventory:ro
+      - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
+      # SSH host keys recorded on first contact (oxidized/targets.sh).
+      - oxidized-keys:/var/lib/oxidized-keys
       - {type: bind, source: ../../catalog, target: /run/catalog, read_only: true, bind: {create_host_path: false}}
       # Which lines the configuration standard owns per platform (standard/<device>.cfg in the observed state).
       - {type: bind, source: ../../standards, target: /run/standards, read_only: true, bind: {create_host_path: false}}
     healthcheck:
-      test: [CMD-SHELL, 'test -s /run/oxidized/home/pid']
+      test: [CMD-SHELL, 'test -s /run/oxidized/home/pid || test -e /run/oxidized/home/waiting']
       interval: 30s
       start_period: 30s
       retries: 3
@@ -65,6 +68,7 @@ services:
       interval: 30s
       start_period: 10s
       retries: 3
+volumes: {inventory: {}, oxidized-keys: {}}
 secrets:
   oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}
   oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}

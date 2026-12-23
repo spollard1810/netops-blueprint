@@ -28,7 +28,7 @@ from pathlib import Path
 from netops import intent, sections
 from netops_inventory.model import inventory
 
-INVENTORY = Path("inventory/devices.yml")
+INVENTORY = Path("/srv/inventory/devices.yml")
 
 
 def _call(base, auth, method, path, body=None, headers=None, raw=False):

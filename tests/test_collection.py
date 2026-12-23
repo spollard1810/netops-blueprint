@@ -287,5 +287,24 @@ class NetdiscoFactsTests(unittest.TestCase):
         query.assert_not_called()
 
 
+class UnknownModel(unittest.TestCase):
+    """A model the catalog lacks is still backed up, once its hostname proves the switch is the right one."""
+
+    def store(self, hostname):
+        device = replace(DEV["leaf-01"], model="Arista from SolarWinds")
+        text = OUTPUT["leaf-01"].replace("hostname leaf-01", f"hostname {hostname}")
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("netops.oxidized.backup.save", return_value="rev"),
+        ):
+            return oxidized.store(device, written(device.name, text, self), LIBRARY)
+
+    def test_right_and_wrong_hostname(self):
+        self.assertEqual(self.store("leaf-01"), "rev")
+        self.assertEqual(self.store("LEAF-01.example.net"), "rev")
+        with self.assertRaisesRegex(ValueError, "another hostname"):
+            self.store("leaf-02")
+
+
 if __name__ == "__main__":
     unittest.main()

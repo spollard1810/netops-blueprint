@@ -1,9 +1,9 @@
-"""Connector between Git-reviewed inventory and Oxidized (switch configuration archive).
+"""Connector between the device list and Oxidized (switch configuration archive).
 
 Oxidized only fetches and stores; the encrypted archive stays written by `backup.save`.
-Targets come exclusively from the reviewed inventory file. `store` fails closed: when the
+Targets come exclusively from the device list NetBox writes. `store` fails closed: when the
 hardware identity cannot be parsed from Oxidized's model comment header, or does not match the
-inventory's approved catalog model, nothing is committed. With OBSERVED_REMOTE set it then publishes
+device's catalog model (a model the catalog lacks: its hostname in NetBox), nothing is committed. With OBSERVED_REMOTE set it then publishes
 the managed lines in plain text (netops.observed) for NetBox's config views, branch preview and config diff.
 Oxidized fetches every switch hourly; with NETOPS_ARCHIVE_STATE set (the container's tmpfs) an unchanged fetch
 makes no archive commit, except once a day so the receipt that proves the switch's identity stays current
@@ -19,9 +19,10 @@ from hashlib import sha256
 from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, Device, Facts
+from netops_inventory.onboard import slug
 
 from . import backup, collectors, observed
-from .catalog import definition
+from .catalog import definition, known
 
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
@@ -121,10 +122,12 @@ def store(device: Device, path: Path, library: Path) -> str:
     text = path.read_bytes().decode("utf-8")
     header, body = split(text)
     facts = parse(device.platform, header, body)
-    definition(library, device, facts)
-    if not re.search(r"(?im)^hostname\s+\S+", body) or re.search(
-        r"(?im)^(?:%|invalid input|access denied)|--more--", body
-    ):
+    hostname = re.search(r"(?im)^hostname\s+\"?([^\s\"]+)", body)
+    if known(library, device):
+        definition(library, device, facts)
+    elif hostname and slug(hostname[1].split(".")[0]) != slug(device.name):
+        raise ValueError("the switch at this address has another hostname")
+    if not hostname or re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", body):
         raise ValueError("running configuration missing, paged or rejected")
     revision = archive(device, body, facts, os.environ.get("NETOPS_ARCHIVE_STATE"))
     if os.environ.get("OBSERVED_REMOTE"):

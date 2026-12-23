@@ -10,15 +10,9 @@ secrets=/run/secrets run=/run/oxidized home=/run/oxidized/home
 # commits nothing. tmpfs: after a restart every switch is archived once more.
 install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized /var/lib/oxidized/configs \
   /var/lib/oxidized/archive-state
-netops --inventory /run/inventory/devices.yml --library /run/catalog oxidized-targets > "$home/router.db"
-# Device logins are needed only once the reviewed inventory has targets; an empty secret file means
-# "not configured yet". The archive key and host keys are always required.
-required="git_key known_hosts"
-[ ! -s "$home/router.db" ] || required="device_user device_password $required"
-for name in $required; do
+for name in git_key known_hosts; do
   [ -s "$secrets/oxidized_$name" ] || { echo "missing secret oxidized_$name" >&2; exit 1; }
 done
-[ -s "$home/router.db" ] || echo "no reviewed targets in inventory/devices.yml; Oxidized idles" >&2
 install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_git_key" "$run/git_key"
 # Optional observed-state repository (configs with secrets stripped): its own deploy key, empty file = off.
 observed=()
@@ -29,6 +23,8 @@ if [ -n "${OBSERVED_REMOTE:-}" ]; then
     NETOPS_STANDARDS_DIR /run/standards)
 fi
 install -o oxidized -g oxidized -m 0600 "$secrets/oxidized_known_hosts" "$home/.ssh/known_hosts"
+touch /var/lib/oxidized-keys/known_hosts "$home/router.db"
+cat /var/lib/oxidized-keys/known_hosts >> "$home/.ssh/known_hosts"
 # JSON strings are valid YAML scalars, so secrets need no manual quoting.
 yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
 {
@@ -43,4 +39,17 @@ yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
     PATH /usr/local/bin:/usr/bin:/bin "${observed[@]}"
 } > "$run/hook.env"
 chown oxidized:oxidized "$home/config" "$home/router.db" "$run/hook.env"
+# Oxidized does not start without a target, so wait here until NetBox lists one (healthcheck: `waiting`).
+targets once || true
+while [ ! -s "$home/router.db" ]; do
+  [ -e "$home/waiting" ] || echo "NetBox lists no switch to back up yet (Operations > Jobs > Device list says why)" >&2
+  touch "$home/waiting"
+  sleep 60
+  targets once || true
+done
+for name in device_user device_password; do
+  [ -s "$secrets/oxidized_$name" ] || { echo "missing secret oxidized_$name" >&2; exit 1; }
+done
+rm -f "$home/waiting"
+targets watch &
 exec gosu oxidized env HOME="$home" OXIDIZED_HOME="$home" oxidized
