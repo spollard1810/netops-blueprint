@@ -17,6 +17,7 @@ from django.conf import settings
 
 QUEUED = ("waiting", "starting", "waiting_confirmation")
 RUNNING = (*QUEUED, "running")
+COLOR = re.compile(r"\x1b\[[0-9;]*m")
 DIGEST = re.compile(r'"sha256": "([0-9a-f]{64})"')
 
 
@@ -70,7 +71,10 @@ def run(project, template, answers, message, timeout=900):
         # Nobody waits for it any more, so it must not start later.
         _call("POST", f"/project/{pid}/tasks/{task['id']}/stop", {"force": True})
         status = f"cancelled: not started within {timeout} s, other jobs were running"
-    output = [line["output"] for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output")]
+    output = [
+        COLOR.sub("", line["output"])
+        for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output")
+    ]
     public = _config()["semaphore_url"].rstrip("/")
     return {
         "status": status,

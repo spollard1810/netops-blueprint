@@ -45,9 +45,9 @@ TASKS = (
 )
 
 
-def app_url(request, app):
-    """Where this person opens another web page of the platform: the same way they opened NetBox."""
-    here = urlsplit(request.build_absolute_uri("/"))
+def app_url(host, app):
+    """Where somebody who opened NetBox as `host` (name or address, with port) opens another page of the platform."""
+    here = urlsplit(f"https://{host}")
     if here.hostname.startswith("netbox."):
         port = f":{here.port}" if here.port else ""
         return f"https://{app}.{here.hostname.removeprefix('netbox.')}{port}"
@@ -132,6 +132,6 @@ class HomeView(ConditionalLoginRequiredMixin, View):
                 "may_branch": user.has_perm("netbox_branching.add_branch"),
                 "firmware": firmware[:15],
                 "unread": devices.filter(serial="").count(),
-                "apps": {app: app_url(request, app) for app in PORTS},
+                "apps": {app: app_url(request.get_host(), app) for app in PORTS},
             },
         )
