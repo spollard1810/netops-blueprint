@@ -25,7 +25,7 @@ No job migration, Okta or prior database is required. Later: `sh automation/foun
 | After PoC acceptance | Private GitHub Enterprise, after a reviewed [cutover](docs/migration.md#github-enterprise-cutover) | Keep current application logins; follow the destination Git host's access policy |
 | Optional later project | Same private operational repository | Evaluate [Okta federation](docs/identity.md) separately |
 
-This public repository is **reference material only**. Never use it as a Semaphore repository, deployment source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
+**Keep your copy private.** A public copy of this repository is reference material only: never use that one as a Semaphore repository, deployment source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
 
 **Device lifecycle · 0.4.0:** [Register a planned device, provision a switch hostname, enroll in SolarWinds, compare encrypted backups and publish Netdisco observations](docs/operations.md#device-lifecycle). Rehearse with `sh lab/lifecycle.sh` on a clean Linux builder. The included SWIS simulator is not a licensed SolarWinds instance.
 

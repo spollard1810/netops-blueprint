@@ -24,7 +24,7 @@
 # local user. This file assigns roles; it never creates, renames or disables a person's account.
 # Account names are matched case-insensitively.
 people:
-  # Lab test identities on wendigo (closed lab). Replace with real people before production use.
+  # Lab test identities (closed lab). Replace with real people before production use.
   lab-alice: {operator: lab-alice, privileged: lab-alice-adm}
   lab-bob: {operator: lab-bob, privileged: lab-bob-adm}
 viewers: []

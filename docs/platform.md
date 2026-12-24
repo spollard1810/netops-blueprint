@@ -198,7 +198,7 @@ ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal s
 ```
 
 `ADDRESS` is `EDGE_LAN_ADDRESS` or `EDGE_TAILNET_ADDRESS`, or `127.0.0.1` with a tunnel:
-`ssh -N -L 8443:127.0.0.1:8443 wendigo`.
+`ssh -N -L 8443:127.0.0.1:8443 SERVER`.
 
 No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TAILNET_ADDRESS`
 (the browser warns about the certificate until `caddy-root.crt` is trusted):

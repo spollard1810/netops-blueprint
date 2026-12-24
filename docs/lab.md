@@ -87,7 +87,7 @@ baseline) runs in the lab without a Cisco image.
 | Lose unsaved changes on restart, keep saved ones (`docker restart lab-ios1`) | Replace the canary on one real switch before the first production push |
 
 Logins are the lab's (`netops-ro` cannot configure or save, `netops-rw` and `admin` can):
-`ssh netops-rw@172.31.0.14` from wendigo. Factory-reset: remove the container and its volume `netops-lab_lab-ios1`.
+`ssh netops-rw@172.31.0.14` from the lab host. Factory-reset: remove the container and its volume `netops-lab_lab-ios1`.
 Its configuration meets the standard except for the SNMP location, on purpose.
 
 **Check another target the same way.** `lab/devices/ios/contract.py` holds what the platform relies on (what is printed

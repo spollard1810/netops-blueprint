@@ -1,6 +1,7 @@
 # Company-wide standard values: NetBox config context "Standard - global" (every device, lowest weight).
 # Narrower contexts (site, model) override single keys; lists are replaced, not merged.
-# Lab values (closed lab on wendigo). Replace with the real standard in the private repository.
+# Example values (documentation addresses). Replace every one with your real standard before you use the comparison:
+# until then each switch is reported as different from it. Nothing is changed on a switch because of that.
 snmp:
   contact: network-lab
   # SNMP-ACL: the only hosts that may poll SNMP (configlets */snmp_acl.j2). Host addresses, in this order.
