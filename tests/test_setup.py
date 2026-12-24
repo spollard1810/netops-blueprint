@@ -11,7 +11,7 @@ from unittest.mock import patch
 from connectors.solarwinds import connector
 from lab.swis import simulator
 from netops_inventory import onboard, source
-from tools.setup import services, steps, upkeep
+from tools.setup import push_login, services, steps, upkeep
 
 STEP = {step.id: step for step in steps.STEPS}
 
@@ -195,10 +195,10 @@ class Setup(unittest.TestCase):
         self.assertEqual(steps.documents(steps.MAPPING)["fields"], {})
 
     def test_what_ssh_says_is_not_mixed_up_with_what_the_switch_prints(self):
-        config = "== show running-config\nhostname sw1\ninterface Vlan10\n no ip unreachables\n"
-        good = "== show version\nCisco IOS\n" + config
+        config = "hostname sw1\ninterface Vlan10\n no ip unreachables\n"
+        good = {"show version": "Cisco IOS\n", "show running-config": config}
         banner = "Unauthorized access is refused. Permission denied to strangers. Do not resolve.\n"
-        self.assertEqual(steps.read_ssh(good + "== ssh said\n" + banner), ("", "sw1"))
+        self.assertEqual(steps.read_ssh(good, banner), ("", "sw1"))
         for said, answer in (
             ("netops@192.0.2.1: Permission denied (password).\n", "refused the login"),
             ("ssh: connect to host 192.0.2.1 port 22: Connection timed out\n", "no SSH connection"),
@@ -209,12 +209,24 @@ class Setup(unittest.TestCase):
             ),
             (banner, "may not read the configuration"),
         ):
-            empty = "== show version\n== show running-config\n== ssh said\n"
-            self.assertIn(answer, steps.read_ssh(empty + said)[0])
-        limited = "== show inventory\n% Authorization failed.\n" + good
-        self.assertEqual(
-            steps.read_ssh(limited + "== ssh said\n")[0], "signed in, but may not run: show inventory"
-        )
+            self.assertIn(answer, steps.read_ssh(dict.fromkeys(good, ""), said)[0])
+        limited = good | {"show inventory": "% Authorization failed.\n"}
+        self.assertEqual(steps.read_ssh(limited, "")[0], "signed in, but may not run: show inventory")
+
+    def test_a_login_for_pushes_is_judged_by_what_the_switch_says(self):
+        for answers, said, reason in (
+            ({"show privilege": "Current privilege level is 15\n"}, "", ""),
+            ({"show privilege": "Current privilege level is 1\n"}, "", "privilege 1"),
+            (
+                {"show privilege": ""},
+                "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @",
+                "another host key",
+            ),
+            ({"show privilege": ""}, "x@192.0.2.1: Permission denied (password).", "refused the login"),
+        ):
+            with patch.object(push_login, "ssh_answers", return_value=(answers, said)):
+                found = push_login.problem("192.0.2.1", "u", "p", "")
+                self.assertTrue(found == "" if not reason else reason in found, found)
 
     @unittest.skipUnless(os.name == "posix", "runs the shell script")
     def test_the_login_test_runs_every_command_with_the_old_methods_allowed(self):

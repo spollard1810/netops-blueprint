@@ -39,13 +39,19 @@ def okta(verb, check=True):
     return sh("sh", "setup.sh", "okta", verb, check=check)
 
 
-def stand_in(clients):
+def stand_in(clients, modern=True):
     """Okta, with a certificate of a company authority this server trusts the Ubuntu way."""
     WORK.mkdir(exist_ok=True)
     (WORK / "config.json").write_text(json.dumps({"issuer": f"https://{OKTA}", "clients": clients}))
     (WORK / "login").write_text("jdoe@example.com")
-    if not (WORK / "tls.crt").exists():
-        ca = ("-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30")
+    if not (WORK / ("modern" if modern else "old")).exists():
+        for mark in ("modern", "old"):
+            (WORK / mark).unlink(missing_ok=True)
+        (WORK / ("modern" if modern else "old")).touch()
+        ca = (
+            *("-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30"),
+            *(("-addext", "keyUsage=critical,keyCertSign,cRLSign") if modern else ()),
+        )
         sh(
             "openssl",
             "req",
@@ -134,13 +140,19 @@ def sign_in(app, login):
     page = session.get(
         web(app) + {"netbox": "/login/", "gitea": "/user/login", "semaphore": "/api/auth/login"}[app]
     )
-    path = {
-        "netbox": "/oauth/login/okta-openidconnect/",
-        "gitea": "/user/oauth2/okta",
-        "semaphore": "/api/auth/oidc/okta/login",
-    }[app]
     expect(f"{app}: the login page offers Okta", "okta" in page.text.lower())
-    return session, session.get(web(app) + path)
+    if app == "netbox":  # its button is a form
+        form = re.search(
+            r'<form action="(/oauth/[^"]+)".*?name="csrfmiddlewaretoken" value="([^"]+)"',
+            page.text,
+            re.S,
+        )
+        return session, session.post(
+            web(app) + form[1], data={"csrfmiddlewaretoken": form[2]}, headers={"Referer": page.url}
+        )
+    return session, session.get(
+        web(app) + {"gitea": "/user/oauth2/okta", "semaphore": "/api/auth/oidc/okta/login"}[app]
+    )
 
 
 def main():
@@ -160,6 +172,7 @@ def main():
         200,
     )
 
+    (STATE / "okta.yml").unlink(missing_ok=True)
     okta("sheet")
     sheet = (STATE / "okta-request.md").read_text()
     for app in APPS:
@@ -167,7 +180,8 @@ def main():
     expect(
         "the sheet has the name in every address", all(NAME in c["redirect"] for c in clients.values())
     )
-    stand_in({c["id"]: c for c in clients.values()})
+    everyone = {c["id"]: c for c in clients.values()}
+    stand_in(everyone)
     expect(
         "check without answers explains itself", "issuer must look like" in okta("check", check=False)
     )
@@ -178,6 +192,16 @@ def main():
             doc[app] = {"client_id": c["id"], "client_secret": c["secret"]} | changes.get(app, {})
         (STATE / "okta.yml").write_text(yaml.safe_dump(doc))
 
+    answer()
+    stand_in(everyone, modern=False)
+    sh("sh", "automation/foundation.sh", "up")
+    text = okta("check", check=False)
+    expect(
+        "an authority NetBox does not accept is named",
+        "NetBox does not trust the certificate" in text or text,
+    )
+    stand_in(everyone)
+    sh("sh", "automation/foundation.sh", "up")
     answer(gitea={"client_secret": "wrong"})
     text = okta("check", check=False)
     expect("a wrong secret is named", "WRONG Gitea" in text and "ok    NetBox" in text or text)

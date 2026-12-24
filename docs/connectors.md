@@ -59,6 +59,7 @@ netops --inventory /srv/inventory/devices.yml onboard solarwinds --apply   # wri
 ```
 
 `onboard ion` does the same for ION routers, with their interfaces, networks and circuits ([ion](../connectors/ion/README.md)).
+`onboard meraki` brings in what the Meraki dashboard manages ([meraki](../connectors/meraki/README.md)).
 
 Copy `examples/onboarding.yml` to `inventory/onboarding.yml` first. The import creates missing regions, sites, locations
 and devices, and links a device NetBox already has. It deletes nothing. A problem with one device never stops the others,

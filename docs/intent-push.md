@@ -126,6 +126,12 @@ service account `netbox` (`services:` in access.yml); it never holds a device lo
    Plan and Push refuse. On IOS, a port with an access VLAN but no `switchport mode` line gets `switchport mode access`
    with the first push, and a port in a `dynamic` mode must be set to access or trunk on the switch first.
 
+7. The login: `sh setup.sh push-login`. It shows the switches with a baseline and their SSH host keys, tries the login on
+   each, and stores it. Use a separate account with privilege 15 for this. Until then no push can reach a switch. Run it
+   again after more switches got a baseline, and to change the password.
+
+`setup.sh` does 1 to 5.
+
 ## Add a section later
 
 Write its configlet, add it to the platform file (`order`, `blocks.<name>` with `owns` and `children`), add the name

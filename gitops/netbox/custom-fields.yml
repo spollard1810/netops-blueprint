@@ -23,6 +23,8 @@ custom_fields:
   - {name: orion_model, label: orion_model, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   # Prisma SD-WAN element of an ION device; its API calls need it (netops_netbox/device_list.py)
   - {name: ion_element, label: ION element ID, type: text, filter_logic: exact, object_types: [dcim.device]}
+  # Ties a Meraki device to the dashboard (connectors/meraki)
+  - {name: meraki_serial, label: Meraki serial, type: text, filter_logic: exact, object_types: [dcim.device]}
 
   # Camera network diagnostics (netops camera-sync, diagnostics views)
   - {name: cam_recorder, label: Recorder, type: object, related_object_type: dcim.device, filter_logic: exact, object_types: [dcim.device], group_name: Camera network diagnostics}

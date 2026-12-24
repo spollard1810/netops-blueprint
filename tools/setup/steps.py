@@ -617,6 +617,7 @@ umask 077
 d=$(mktemp -d)
 printf '#!/bin/sh\nprintf "%%s\\n" "$LOGIN_PASSWORD"\n' > "$d/ask"
 chmod 700 "$d/ask"
+printf '%s\n' "${KNOWN:-}" > "$d/known" # keys already known: a switch that shows another one is refused
 while read -r command; do
   echo "== $command"
   SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$d/ask" timeout 40 ssh -T -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$d/known" \
@@ -652,6 +653,11 @@ def try_snmp(address, login, per_vlan=False):
 def try_ssh(address, user, secret, platform=""):
     """(what is wrong or "", hostname from the configuration)"""
     commands = (*COMMANDS.get(platform, ("show version",)), "show running-config")
+    return read_ssh(*ssh_answers(address, user, secret, commands))
+
+
+def ssh_answers(address, user, secret, commands, known=""):
+    """({command: what the switch printed}, what ssh itself said)"""
     text = inside(
         *("runner", "sh", "-c", SSH),
         env={
@@ -659,18 +665,18 @@ def try_ssh(address, user, secret, platform=""):
             "LOGIN_USER": user,
             "LOGIN_PASSWORD": secret,
             "COMMANDS": "\n".join(commands),
+            "KNOWN": known,
         },
         check=False,
         timeout=300,
     )
-    return read_ssh(text)
-
-
-def read_ssh(text):
-    """What the output of SSH means. A configuration or banner may contain any word, so only ssh's own lines count."""
     answers, _, said = text.partition("== ssh said\n")
     parts = re.split(r"^== (.+)\n", answers, flags=re.M)
-    answers = dict(zip(parts[1::2], parts[2::2], strict=True))
+    return dict(zip(parts[1::2], parts[2::2], strict=True)), said
+
+
+def read_ssh(answers, said):
+    """What the output of SSH means. A configuration or banner may contain any word, so only ssh's own lines count."""
     config = answers.get("show running-config", "")
     if name := re.search(r"^\s*(?:hostname|switchname) \"?([^\s\"]+)", config, re.M):
         for command, answer in answers.items():
@@ -1073,6 +1079,7 @@ SCHEDULES = {
     "discover": "every 15 minutes: start reading devices that are new in NetBox",
     "onboard": "every hour: bring new SolarWinds devices into NetBox",
     "onboard_ion": "every hour: the same for SD-WAN routers",
+    "onboard_meraki": "every hour: the same for what Meraki manages",
     "backup_api": "every night: back up the SD-WAN routers",
 }
 
@@ -1094,6 +1101,8 @@ class Start(Step):
             names.append("onboard")
         if store.get("ion/read"):
             names += ["onboard_ion", "backup_api"]
+        if store.get("meraki/read"):
+            names.append("onboard_meraki")
         return names
 
     def reference(self, session):

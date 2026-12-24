@@ -27,6 +27,7 @@ from .services import (
     Vault,
     check_state,
     compose,
+    follow,
     git,
     gitea,
     inside,
@@ -377,8 +378,7 @@ def access():
         raise Stopped(
             "This folder has changes that are not committed. Commit or discard them (git status)."
         )
-    git("fetch", "-q", GITEA_REPO, "main")
-    git("merge", "-q", "--ff-only", "FETCH_HEAD")
+    follow()
     reviewed("semaphore-objects.sh")
     _people()
     people = yaml.safe_load((ROOT / "automation" / "access.yml").read_text(encoding="utf-8"))["people"]

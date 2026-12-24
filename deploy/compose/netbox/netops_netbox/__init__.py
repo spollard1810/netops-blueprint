@@ -5,6 +5,7 @@
   sections.py   copied at build from apps/automation/netops/sections.py: owned lines and the exact changes, shared
                 with the push job; its `vlan_list` is the Jinja filter the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
+  compare.py    where NetBox and what Netdisco read disagree, and the cables the devices report
   compliance.py re-runs netbox-config-diff's compliance when the observed configs, the standard or a branch merge
                 change what it compares (no schedule)
   models.py     Endpoint: where each MAC address is plugged in now, with list, tabs, search and API (views.py, ...)

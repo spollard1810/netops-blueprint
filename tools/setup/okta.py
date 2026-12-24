@@ -125,6 +125,28 @@ def check():
     print(f"ok    {issuer} answers")
     if missing := set(SCOPES) - set(config.get("scopes_supported") or SCOPES):
         raise Stopped(f"This authorization server does not offer: {', '.join(sorted(missing))}")
+    # The services connect themselves, from their own network and with their own rules for certificates.
+    ask = "import sys, requests; requests.get(sys.argv[1], timeout=20).json()"
+    said = inside(
+        *(
+            "netbox",
+            "sh",
+            "-c",
+            '/opt/netbox/venv/bin/python -c "$1" "$2" 2>&1 | tail -n 1',
+            "ask",
+            ask,
+        ),
+        issuer + "/.well-known/openid-configuration",
+        check=False,
+    ).strip()
+    if said:
+        reason = said.rsplit("certificate verify failed: ", 1)
+        raise Stopped(
+            f"This server reaches Okta, but NetBox does not trust the certificate it sees: {reason[1][:120]}. If a proxy "
+            "opens the connection, its certificate authority must follow today's rules, or Okta must be exempt from it"
+            if len(reason) == 2
+            else f"This server reaches Okta, but its containers do not: {said[-200:]}"
+        )
     problems = []
     for app, (client, secret) in apps.items():
         wrong = _problem(app, client, secret, authorize, token)

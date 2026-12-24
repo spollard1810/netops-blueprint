@@ -23,6 +23,7 @@ On a PoC host with the `secrets` and `edge` profiles up and `sh automation/openb
 | `netdisco/read`, `netdisco/queue` | `dsn`; `url`, `username`, `password` | read-only Netdisco database login; the queue login only for `refresh`. `sh automation/openbao.sh netdisco-queue` creates and rotates it; Netdisco's queue accepts only administrators, so no person and no other job uses it |
 | `archive/read`, `archive/write` | `remote`, `recipients`, `git_key`, `known_hosts`, `age_identity` (read only) | audits and diffs decrypt (`age_identity`); backups and writers append with a distinct deploy key and public recipients |
 | `ion/read` | `client_id`, `client_secret`, `tsg_id` | Prisma SD-WAN service account with a read-only role ([what it reads](../connectors/ion/README.md)) |
+| `meraki/read` | `api_key` | dashboard key of a read-only administrator ([how](../connectors/meraki/README.md)) |
 | `panos/read`, `updater/read`, `diode/write` | api key, DSN, client id and secret | feed and updater readers; Diode ingestion client |
 | `recorders/<recorder>` | `username`, `password` | one AXIS inventory-API login per recorder in `inventory/cameras.yml`, only for `nvr_pull` |
 

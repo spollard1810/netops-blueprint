@@ -65,7 +65,7 @@ groups:
       - name: NetOps - preview and plan
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [BranchPreview, PlanPush, RefreshEndpoints]}
+        constraints: {name__in: [BranchPreview, PlanPush, RefreshEndpoints, CompareNetwork]}
   netops-privileged:
     description: Approve (merge a branch) and push to switches (automation/access.yml privileged accounts)
     permissions:
@@ -76,7 +76,11 @@ groups:
         description: Merging a branch is the approval of its intent; revert undoes a merge
         actions: [merge, revert]
         object_types: [netbox_branching.branch]
+      - name: NetOps - document cables
+        description: Compare with the network creates cables only for people who may add them
+        actions: [add, change, delete]
+        object_types: [dcim.cable]
       - name: NetOps - plan and push
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [PlanPush, Push, RefreshEndpoints]}
+        constraints: {name__in: [PlanPush, Push, RefreshEndpoints, CompareNetwork]}

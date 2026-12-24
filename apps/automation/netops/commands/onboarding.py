@@ -14,7 +14,7 @@ from . import emit
 
 NAMES = ("onboard",)
 # Source -> the custom field that ties a NetBox device to its record there (gitops/netbox/custom-fields.yml).
-SOURCES = {"solarwinds": "orion_key", "ion": "ion_element"}
+SOURCES = {"solarwinds": "orion_key", "ion": "ion_element", "meraki": "meraki_serial"}
 
 
 def register(job):

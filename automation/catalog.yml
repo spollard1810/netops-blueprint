@@ -56,6 +56,9 @@ jobs:
   # The same for ION routers from Prisma SD-WAN, with their interfaces, addresses, LAN networks and WAN circuits.
   onboard_ion_check: {access: read, scope: tenant-service-group, output: import-report, survey: [], argv: [onboard, ion]}
   onboard_ion: {access: write, scope: tenant-service-group, target: netbox-sites-devices-circuits, approval: reviewed-policy-file, survey: [], argv: [onboard, ion, --apply], schedule: "35 * * * *"}
+  # Switches, access points and routers from the Meraki dashboard.
+  onboard_meraki_check: {access: read, scope: readable-organizations, output: import-report, survey: [], argv: [onboard, meraki]}
+  onboard_meraki: {access: write, scope: readable-organizations, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, meraki, --apply], schedule: "50 * * * *"}
   ion_status: {access: read, scope: one-ion-router, output: connection-bgp-vpn, survey: [asset], argv: [ion-status, "{{ asset }}"]}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only, survey: [], playbook: automation/bootstrap.yml}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}

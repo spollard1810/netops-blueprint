@@ -32,6 +32,7 @@ PLATFORMS = {
     "eos": Platform("Arista", "arista.eos.eos", "eos"),
     "panos": Platform("Palo Alto Networks"),
     "ion": Platform("Palo Alto Networks", cloud=True),
+    "meraki": Platform("Cisco", cloud=True),
 }
 # Device roles that may receive switch archives and writes.
 SWITCH_ROLES = frozenset({"access", "core", "distribution", "leaf", "spine", "router"})

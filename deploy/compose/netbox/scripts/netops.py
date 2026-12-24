@@ -7,6 +7,7 @@
   Push             on main, privileged accounts only: the push job re-plans, requires the same SHA256, sends only those
                    lines, reads the switch back, saves running to startup.
   Refresh endpoints  ask Netdisco to read one switch now and show what is plugged in where. Changes nothing on it.
+  Compare with the network  where NetBox and what Netdisco read disagree; documents reported cables if asked.
 
 Plan and Push run the catalog job `intent` in Semaphore (projects NetOps / NetOps write), Refresh the job `refresh`;
 the history is there too.
@@ -17,8 +18,8 @@ from dcim.models import Device
 from django.conf import settings
 from django.urls import reverse
 from extras.models import Script as ScriptRow
-from extras.scripts import ObjectVar, Script, StringVar
-from netops_netbox import jobs, preview, semaphore
+from extras.scripts import BooleanVar, ObjectVar, Script, StringVar
+from netops_netbox import compare, jobs, preview, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
 SWITCHES = {"platform": ["eos", "ios"]}
@@ -167,6 +168,45 @@ class RefreshEndpoints(Script):
             f"{e.port:<28} {e.mac}  {e.status:<8} VLAN {e.vlan or '-':<5} {e.ip or '-'}  {e.hostname}"
             for e in device.netops_endpoints.order_by("interface___name", "mac")
         )
+
+
+class CompareNetwork(Script):
+    class Meta:
+        name = "Compare with the network"
+        description = "Where NetBox and the devices disagree: serial numbers, ports, neighbors. Can document the cables they report"
+        commit_default = False
+        scheduling_enabled = False
+        job_timeout = LONGEST
+
+    device = ObjectVar(model=Device, required=False, description="Only this device (default: all)")
+    cables = BooleanVar(
+        label="Create the suggested cables",
+        default=False,
+        description="Review them first, then run again with this and Commit changes ticked",
+    )
+
+    def run(self, data, commit):
+        user = self.request.user if self.request else None
+        create = commit and data["cables"]
+        if create and not (user and user.has_perm("dcim.add_cable")):
+            self.log_failure(
+                "You may not create cables; a privileged account can. Nothing was changed."
+            )
+            return ""
+        notes, cables = compare.run(data.get("device"))
+        for device, lines in sorted(notes.items(), key=lambda item: str(item[0] or "")):
+            for line in lines:
+                self.log_warning(line, obj=device)
+        if not any(notes.values()):
+            self.log_success("NetBox and the network agree.")
+        if create:
+            compare.connect(cables)
+            self.log_success(f"{len(cables)} cables documented")
+        elif cables:
+            self.log_info(
+                f"{len(cables)} cables are reported by the devices and not documented yet; see the output"
+            )
+        return "\n".join(f"{a.device} {a.name}  <->  {b.device} {b.name}" for a, b in cables)
 
 
 class Push(Script):

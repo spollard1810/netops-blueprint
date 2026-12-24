@@ -8,6 +8,7 @@
 #   sh setup.sh rollback         back to the last backup, on this server: for an upgrade that went wrong
 #   sh setup.sh address NAME [CERTIFICATE KEY]    open the web pages by this name instead of the server's number
 #   sh setup.sh access           give people the roles automation/access.yml lists, after a change to it was merged
+#   sh setup.sh push-login       the switch login for configuration pushes: tried first, then stored (docs/intent-push.md)
 #   sh setup.sh okta sheet|check|on|off|status    sign in with Okta (docs/okta.md)
 #   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
 #   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
@@ -25,7 +26,7 @@ case $NO_PROXY in "$inside"*) ;; *) NO_PROXY=$inside${NO_PROXY:+,$NO_PROXY} ;; e
 export NO_PROXY no_proxy="$NO_PROXY"
 [ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
-case $action in all|install|check|onboard|upkeep|upgrade|rollback|address|okta|access) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,16p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep|upgrade|rollback|address|okta|access|push-login) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,17p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
@@ -133,7 +134,7 @@ UNIT
 if [ "$action" = upkeep ]; then
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup upkeep
 fi
-case $action in address|okta|access)
+case $action in address|okta|access|push-login)
   [ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$@" ;;
 esac

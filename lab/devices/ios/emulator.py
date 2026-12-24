@@ -1098,6 +1098,10 @@ async def serve(switch, accounts, key, port=22):
     async def session(process):
         user = process.get_extra_info("username")
         shell = Shell(switch, user, write=accounts[user][1])
+        if process.command is not None:  # `ssh switch "show version"`: one answer, no prompt, no paging
+            process.stdout.write(shell.run(process.command))
+            process.exit(0)
+            return
         terminal = Terminal(shell, process.stdout.write)
         while not shell.closed:
             try:

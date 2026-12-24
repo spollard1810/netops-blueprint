@@ -1,0 +1,11 @@
+[
+  {"device": {"name": "HARBOR-AP-01", "serial": "Q2XX-AAAA-0001", "model": "MR46", "productType": "wireless", "networkId": "N_1", "lanIp": "192.0.2.21", "mac": "00:18:0a:00:00:01", "firmware": "wireless-30-7"},
+   "network": {"id": "N_1", "name": "Harbor", "productTypes": ["wireless", "switch"]},
+   "organization": {"id": "1", "name": "Example"}},
+  {"device": {"name": "", "serial": "Q2XX-AAAA-0002", "model": "MS225-24", "productType": "switch", "networkId": "N_1", "lanIp": "192.0.2.22", "mac": "00:18:0a:00:00:02", "firmware": "switch-16-8"},
+   "network": {"id": "N_1", "name": "Harbor", "productTypes": ["wireless", "switch"]},
+   "organization": {"id": "1", "name": "Example"}},
+  {"device": {"name": "Lobby camera", "serial": "Q2XX-AAAA-0003", "model": "MV12", "productType": "camera", "networkId": "N_1", "lanIp": "192.0.2.23", "mac": "00:18:0a:00:00:03", "firmware": "camera-5-2"},
+   "network": {"id": "N_1", "name": "Harbor", "productTypes": ["wireless", "switch"]},
+   "organization": {"id": "1", "name": "Example"}}
+]

@@ -482,5 +482,9 @@ def merge(branch, title, say=lambda text: None, timeout=1500):
 def follow():
     """Move this checkout to Gitea's main; its files already have that content."""
     git("fetch", "-q", GITEA_REPO, "main")
-    git("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD")
+    if git("rev-list", "-n1", "FETCH_HEAD..HEAD"):
+        raise Stopped(
+            "This folder has commits the platform's Git does not have, so it cannot follow it. Bring them there first: "
+            "sh setup.sh install"
+        )
     git("reset", "-q", "--mixed", "FETCH_HEAD")

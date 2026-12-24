@@ -53,6 +53,28 @@ FROM device
 """
 
 
+# What the devices say about themselves and their neighbors, for the comparison with NetBox.
+DISCOVERED = """
+SELECT host(d.ip) AS address, d.name, d.serial,
+       (SELECT array_agg(p.port) FROM device_port p WHERE p.ip = d.ip AND p.up = 'up' AND p.type = 'ethernetCsmacd') AS up
+FROM device d
+"""
+LINKS = """
+SELECT host(p.ip) AS address, p.port, host(p.remote_ip) AS remote, p.remote_port, p.remote_id AS remote_name
+FROM device_port p LEFT JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.port
+WHERE p.remote_ip IS NOT NULL AND p.up = 'up' AND NOT coalesce(q.remote_is_phone, false) AND NOT coalesce(q.remote_is_wap, false)
+"""
+ALIASES = "SELECT host(alias) AS alias, host(ip) AS address FROM device_ip"
+
+
+def discovered():
+    return {
+        "devices": _query(DISCOVERED),
+        "links": _query(LINKS),
+        "aliases": {row["alias"]: row["address"] for row in _query(ALIASES)},
+    }
+
+
 def load_mapping(overrides=None):
     fields = mapping.read(Path(__file__).with_name("mapping.yml"), "netdisco", overrides)
     return fields.require("mac", "switch", "port", "seen")
