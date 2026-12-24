@@ -1,6 +1,6 @@
 """Lab only, on the platform host: python -m lab.starting_live
 
-The starting configuration NetBox writes for lab-sw1, given line by line to an Arista in a configuration session that is thrown
+The starting configuration NetBox writes for lab-sw2, given line by line to an Arista in a configuration session that is thrown
 away: the switch must accept every line. Changes nothing.
 """
 
@@ -12,9 +12,10 @@ from tools.setup.services import STATE, netbox
 
 def main():
     nb = netbox()
-    device = nb.call("GET", "dcim/devices/?name=lab-sw1")["results"][0]
+    device = nb.call("GET", "dcim/devices/?name=lab-sw2")["results"][0]
     template = nb.call("GET", "extras/config-templates/?name=Starting%20configuration")["results"][0]
-    body = {"config_template_id": template["id"], "for_push": True}
+    values = device["config_context"]["start"] | {"gateway": "172.31.0.1"}
+    body = {"config_template_id": template["id"], "for_push": True, "start": values}
     text = nb.call("POST", f"dcim/devices/{device['id']}/render-config/", body)["content"]
     expect(
         "it has the standard and what comes before it",
@@ -22,7 +23,8 @@ def main():
     )
     names = set(re.findall(r"<secret ([^>]+)>", text))
     expect("passwords are names", {"local-admin", "snmp-auth", "tacacs"} <= names)
-    text = re.sub(r"<secret [^>]+>", "Example-12345", text)
+    # The import knows an address, not its network.
+    text = re.sub(r"<secret [^>]+>", "Example-12345", text).replace("/32\n", "/24\n")
     admin = (STATE / "lab/lab_admin_password").read_text().strip()
     lines = [line for line in text.splitlines() if not line.startswith("hostname ")]
     said = ssh("admin", admin, "configure session netops-start", *lines, "abort") or "no answer"

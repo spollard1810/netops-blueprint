@@ -107,7 +107,7 @@ def plan(platform, facts, config, info, listing, rules, step, *, verify=False, s
             undo,
         ]
     work = {
-        "copy": copy,
+        "bring": copy,
         "file": rule["file"],
         "sha512": rule["sha512"].lower(),
         "mode": how,

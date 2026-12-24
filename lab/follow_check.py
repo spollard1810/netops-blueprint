@@ -172,9 +172,14 @@ started = ConfigTemplate.objects.create(
 )
 started.sync(save=True)
 svi = Interface.objects.create(device=switch, name="Vlan99", type="virtual")
-switch.primary_ip4 = IPAddress.objects.create(address="192.0.2.130/25", assigned_object=svi)
+switch.primary_ip4 = IPAddress.objects.create(address="192.0.2.130/32", assigned_object=svi)
 switch.save()
 script = ScriptModule.objects.get(file_path="netops.py").module_scripts["StartingConfiguration"]()
+expect(
+    "an address without its network", script.run({"device": Device.objects.get(pk=switch.pk)}, True), ""
+)
+expect("is refused", "enter it with its mask" in script.messages[-1]["message"], True)
+IPAddress.objects.filter(pk=switch.primary_ip4.pk).update(address="192.0.2.130/25")
 text = script.run({"device": Device.objects.get(pk=switch.pk)}, True)
 for line in (
     "interface Vlan99\n ip address 192.0.2.130 255.255.255.128\n no shutdown\nip default-gateway 192.0.2.129\n",

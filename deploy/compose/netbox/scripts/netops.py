@@ -222,6 +222,12 @@ class StartingConfiguration(Script):
         if device.primary_ip4 is None:
             self.log_failure(f"Give {device} its management address first (primary IPv4).", obj=device)
             return ""
+        if device.primary_ip4.address.prefixlen == 32:
+            self.log_failure(
+                f"{device.primary_ip4} has no network: enter it with its mask, for example /24.",
+                obj=device,
+            )
+            return ""
         template = ConfigTemplate.objects.filter(name="Starting configuration").first()
         if template is None:
             self.log_failure("The template is not here yet: sh setup.sh apply on the server.")

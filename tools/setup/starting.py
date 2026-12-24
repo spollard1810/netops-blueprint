@@ -30,6 +30,10 @@ def main(name):
         raise Stopped("NetBox does not have the template yet: sh setup.sh apply")
     if not devices[0]["primary_ip4"]:
         raise Stopped(f"Give {name} its management address in NetBox first (primary IPv4)")
+    if devices[0]["primary_ip4"]["address"].endswith("/32"):
+        raise Stopped(
+            f"The address of {name} has no network: enter it with its mask in NetBox, for example /24"
+        )
     body = {"config_template_id": templates[0]["id"], "for_push": True}
     text = nb.call("POST", f"dcim/devices/{devices[0]['id']}/render-config/", body)["content"]
     print(filled(text, Vault().get("templates/write")))

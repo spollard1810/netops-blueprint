@@ -19,7 +19,7 @@
   ansible.builtin.meta: reset_connection
 
 - name: Copy the image
-  when: write.copy
+  when: write.bring  # `write.copy` would be a method of every dictionary
   ansible.netcommon.net_put:
     src: "/srv/firmware/{{ write.file }}"
     dest: "{{ '/mnt/flash/' if write.platform == 'eos' else 'flash:/' }}{{ write.file }}"

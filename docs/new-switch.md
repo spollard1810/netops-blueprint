@@ -22,7 +22,7 @@ sh setup.sh template-password tacacs
 ## For each switch
 
 1. **In NetBox:** Devices > Add: name, site, role, type, platform, status *Planned*. The type brings its ports. Add the interface for
-   management if it is not there (`Vlan99`), give it the address and make that the *primary IPv4*.
+   management if it is not there (`Vlan99`), give it the address with the mask of its network (`10.20.0.17/24`) and make that the *primary IPv4*.
 2. **Ports**, in a branch: tick them, *Edit selected*: mode, VLAN, [port template](intent-push.md#port-templates), description. Merge.
    Empty ports are fine too; you can do them later.
 3. **Look at it:** NetOps > Start > **Starting configuration**. Passwords show only their name there.

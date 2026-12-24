@@ -58,10 +58,10 @@ class Firmware(unittest.TestCase):
 
     def test_copy_then_install_then_nothing(self):
         first = self.plan("copy")
-        self.assertEqual((first["write"]["copy"], len(first["changes"][0]["lines"])), (True, 1))
+        self.assertEqual((first["write"]["bring"], len(first["changes"][0]["lines"])), (True, 1))
         self.assertEqual(self.plan("copy", flash=THERE)["changes"], [])
         second = self.plan("install", flash=THERE)
-        self.assertEqual((second["write"]["copy"], second["write"]["mode"]), (False, "install"))
+        self.assertEqual((second["write"]["bring"], second["write"]["mode"]), (False, "install"))
         self.assertIn("goes back to 17.09.05 by itself", second["send"])
         new = Facts("C9300-48P", "SN1", "17.12.04")
         self.assertEqual(self.plan("install", facts=new)["changes"], [])
