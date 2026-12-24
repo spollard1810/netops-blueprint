@@ -848,11 +848,13 @@ class ClearPass(Step):
 
     def reference(self, session):
         server = settings.get("EDGE_LAN_ADDRESS") or "this server"
-        return ("Set this up in ClearPass, Administration > External Servers", ""), [
+        return ("In ClearPass", "Administration > External Servers"), [
             ("Syslog Targets", f"{server}, port 5140, UDP or TCP"),
-            ("Syslog Export Filters > General", "Export Template: Insight Logs, Event Format: CEF"),
-            ("... > Filter and Columns", "Predefined Field Group: Endpoints"),
-            ("... > Selected Columns", "MAC-Address, MAC-Vendor, Device-Category, Device-Name, Status"),
+            ("Syslog Export Filters", "Export Template: Insight Logs"),
+            ("", "Event Format: CEF"),
+            ("", "Predefined Field Group: Endpoints"),
+            ("Selected Columns", "MAC-Address, MAC-Vendor, Status,"),
+            ("", "Device-Category, Device-Name"),
         ]
 
     def fields(self, session):
