@@ -5,9 +5,9 @@ switch after another.
 
 ## Choose the versions
 
-Copy `examples/firmware.yml` to `inventory/firmware.yml` by pull request: beginning of the part number, version, file name, SHA-512
-from the vendor's download page. After `sh setup.sh apply`, NetOps > **Start** marks every model that has another version, and the job
-`firmware_check` lists the switches.
+Add `inventory/firmware.yml` to [`network/settings`](settings.md), as in `examples/firmware.yml`: beginning of the part number, version,
+file name, SHA-512 from the vendor's download page. A few minutes after the merge, NetOps > **Start** marks every model that has another
+version, and the job `firmware_check` lists the switches.
 
 Put the files on the server in `netops/state/firmware/`. The platform downloads none: Cisco and Arista want your login for that.
 
