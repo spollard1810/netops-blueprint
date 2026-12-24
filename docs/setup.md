@@ -79,6 +79,22 @@ sh setup.sh rollback
 It asks first, then puts this server back to its last backup, with the version of that time. What happened since then is
 lost: changes in NetBox and Git, and what was seen on the ports.
 
+## Take it to another company or server through GitHub
+
+The repository you work in holds your networks and access list. `export.sh` makes a clean copy without them, with a history of
+its own:
+
+```sh
+printf '%s\n' 'myserver' 'mycompany' > state/private-words      # once: words that must not get out, one per line
+sh automation/export.sh ../netops-release                        # stops when it finds a key, a token or one of these words
+cd ../netops-release
+git remote add origin https://github.com/YOU/netops.git          # once: an empty private repository
+git push -u origin main
+```
+
+At the other end: `git clone`, then `sh setup.sh`. For a newer version, run `export.sh` and `git push` again; there it is
+`sh setup.sh upgrade`. Vendor switch images are never part of it.
+
 ## It looks after itself
 
 Nothing has to be done after a restart: everything starts, and the secrets store unlocks itself. Every 15 minutes the timer
