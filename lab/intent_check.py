@@ -6,6 +6,7 @@ and that the preview knows a switch's documented uplinks. The rules themselves: 
 
 from core.models import DataFile, DataSource
 from dcim.models import Cable, Device, DeviceRole, DeviceType, Interface, Manufacturer, Platform, Site
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client
 from extras.models import ConfigTemplate, Tag
@@ -17,6 +18,7 @@ from utilities.exceptions import AbortRequest
 if Device.objects.exists():
     raise SystemExit("not an empty NetBox; refusing")
 
+SOURCE = settings.PLUGINS_CONFIG["netops_netbox"]["observed_source"]
 STANDARD = {
     "order": ["interfaces"],
     "push": ["interfaces"],
@@ -99,7 +101,7 @@ expect("documented uplinks", device_list.uplinks([access.pk]), {access.pk: {"Gig
 # As the merge of a branch would leave them.
 Interface.objects.filter(pk=desk.pk).update(description="desk 12")
 Interface.objects.filter(pk=up.pk).update(description="core")
-source = DataSource.objects.create(name="Observed", type="local", source_url="/nowhere")
+source = DataSource.objects.create(name=SOURCE, type="local", source_url="/nowhere")
 DataFile.objects.create(
     source=source,
     path="configs/access-1.cfg",
@@ -109,7 +111,7 @@ DataFile.objects.create(
     last_updated="2026-01-01T00:00Z",
 )
 access.refresh_from_db()
-found = preview.preview(access, "Observed")
+found = preview.preview(access, SOURCE)
 expect(
     "the preview shows the lines",
     found.get("send"),
@@ -117,7 +119,7 @@ expect(
 )
 Interface.objects.filter(pk=up.pk).update(enabled=False)
 access = Device.objects.get(pk=access.pk)
-found = preview.preview(access, "Observed")
+found = preview.preview(access, SOURCE)
 expect(
     "the preview refuses to close the uplink",
     "GigabitEthernet1 may be the way" in found.get("error", ""),

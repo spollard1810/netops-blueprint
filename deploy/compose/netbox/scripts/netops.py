@@ -200,6 +200,8 @@ class CompareNetwork(Script):
         for device, lines in sorted(notes.items(), key=lambda item: str(item[0] or "")):
             for line in lines:
                 self.log_warning(line, obj=device)
+        for device, line in compare.wireless(data.get("device")):
+            self.log_info(f"Wireless bridge: {line}", obj=device)
         if not any(notes.values()):
             self.log_success("NetBox and the network agree.")
         if create:

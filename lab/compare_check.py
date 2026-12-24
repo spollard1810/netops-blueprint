@@ -107,5 +107,22 @@ with patch.object(connector, "discovered", lambda: found):
     compare.connect(cables)
     expect("nothing more to suggest", compare.run()[1], [])
     expect("one device only", list(compare.run(two)[0]), [two])
+links = [
+    {
+        "ends": (("192.0.2.1", "Gi1"), ("192.0.2.2", "Gi2")),
+        "names": ("AP1", "AP2"),
+        "seen": (3, 1),
+        "sure": True,
+    },
+    {
+        "ends": (("192.0.2.2", "Gi3"), ("192.0.2.77", "Gi4")),
+        "names": ("AP3", "AP4"),
+        "seen": (1, 1),
+        "sure": False,
+    },
+]
+with patch.object(connector, "bridges", lambda: links):
+    expect("a wireless bridge", compare.wireless(one), [(one, "sw1 Gi1 - AP1 ~ AP2 - Gi2 sw2")])
+    expect("a doubtful one says so", "check on site" in compare.wireless()[1][1], True)
 expect("a push now knows the uplinks", device_list.uplinks([one.pk])[one.pk], {a1.name, a2.name})
 print("COMPARE PASSED")

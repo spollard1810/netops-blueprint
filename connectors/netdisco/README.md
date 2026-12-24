@@ -32,6 +32,10 @@ themselves like switches do; their ports count as normal ports. A port with an u
 when no better one is known. So is the port of an access point: with a wireless bridge (SW1 - AP1 ~ AP2 - SW2) SW1 sees every
 device of SW2 on AP1's port.
 
+**Wireless bridges** are found from the same tables, without asking the access points: when each switch sees the other one's
+devices on its port to an access point, and no third switch is in between, the two access points are linked through the air.
+NetOps > *Compare with the network* lists them. Where three or more access points share one link, it says it is not sure.
+
 **Status.** *Active*: its switch was read just now and has it. *Missing*: its switch was read and no longer has it. *Switch
 not answering*: nobody knows; the last known port is shown.
 

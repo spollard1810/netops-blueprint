@@ -15,7 +15,7 @@ from netops_inventory import endpoints
 TABLES = """
 CREATE TABLE device (ip inet, name text, last_macsuck timestamp);
 CREATE TABLE device_ip (ip inet, alias inet);
-CREATE TABLE device_port (ip inet, port text, remote_ip inet, mac macaddr, is_uplink boolean, slave_of text, up text);
+CREATE TABLE device_port (ip inet, port text, remote_ip inet, mac macaddr, is_uplink boolean, slave_of text, up text, remote_id text);
 CREATE TABLE device_port_properties (ip inet, port text, remote_is_phone boolean, remote_is_wap boolean);
 CREATE TABLE node (mac macaddr, switch inet, port text, vlan text, active boolean, time_last timestamp);
 CREATE TABLE node_ip (ip inet, mac macaddr, active boolean, time_last timestamp, dns text);
@@ -39,7 +39,7 @@ def main(dsn):
             db.execute(
                 "INSERT INTO device VALUES (%s, %s, now() AT TIME ZONE 'UTC')", (address, address)
             )
-        port = "INSERT INTO device_port VALUES (%s, %s, %s, NULL, %s, %s, 'up')"
+        port = "INSERT INTO device_port (ip, port, remote_ip, mac, is_uplink, slave_of, up) VALUES (%s, %s, %s, NULL, %s, %s, 'up')"
         for switch in (SW1, SW2):
             db.execute(
                 port, (switch, "Gi24", CORE, True, None)
@@ -57,6 +57,10 @@ def main(dsn):
         for switch, address in ((SW1, "198.51.100.11"), (SW2, "198.51.100.12")):
             db.execute(port, (switch, "Gi5", address, True, None))
             db.execute("INSERT INTO device_port_properties VALUES (%s, 'Gi5', false, true)", (switch,))
+        db.execute(
+            "UPDATE device_port SET remote_id = CASE ip WHEN %s THEN 'ap1' ELSE 'ap2' END WHERE port = 'Gi5'",
+            (SW1,),
+        )
         db.execute(
             "UPDATE device SET last_macsuck = last_macsuck + interval '10 seconds' WHERE ip = %s",
             (SW1,),
@@ -80,6 +84,7 @@ def main(dsn):
         seen(DESK, SW2, "Gi6")
         seen(DESK, SW1, "Gi5")
         seen(WIFI, SW1, "Gi5")
+        seen(CAMERA, SW2, "Gi5", active=False)
     os.environ["NETDISCO_DSN"] = dsn
     fields = connector.load_mapping("none")
     topology = connector.topology()
@@ -112,6 +117,11 @@ def main(dsn):
             DESK: (SW2, "Gi6"),  # not where the wireless bridge shows it
             WIFI: (SW1, "Gi5"),
         },
+    )
+    expect(
+        "the wireless bridge is found from both MAC tables",
+        connector.bridges(),
+        [{"ends": ((SW1, "Gi5"), (SW2, "Gi5")), "names": ("ap1", "ap2"), "seen": (1, 1), "sure": True}],
     )
     print("NETDISCO PASSED")
 

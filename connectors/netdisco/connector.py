@@ -6,7 +6,8 @@ Netdisco polls the switches; this never contacts one.
 import os
 from pathlib import Path
 
-from netops_inventory import mapping
+from netops_inventory import endpoints, mapping
+from netops_inventory.bridges import infer
 from netops_inventory.endpoints import FIELDS
 
 # A MAC is current when the switch's latest MAC table read still had it, or when it only went quiet: switches forget a
@@ -48,7 +49,7 @@ SELECT DISTINCT host(ip) AS switch, unnest(ARRAY[port, slave_of]) AS port,
        NOT wap AND (coalesce(known, false) OR crowd) AS uplink
 FROM neighbor WHERE wap OR NOT phone
 """
-OWN = "SELECT DISTINCT mac::text AS mac FROM device_port WHERE mac IS NOT NULL"
+OWN = "SELECT DISTINCT mac::text AS mac, host(ip) AS switch FROM device_port WHERE mac IS NOT NULL"
 SWITCHES = """
 SELECT host(ip) AS address, name, last_macsuck AT TIME ZONE %(zone)s >= now() - make_interval(secs => %(age)s) AS fresh
 FROM device
@@ -65,6 +66,11 @@ LINKS = """
 SELECT host(p.ip) AS address, p.port, host(p.remote_ip) AS remote, p.remote_port, p.remote_id AS remote_name
 FROM device_port p LEFT JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.port
 WHERE p.remote_ip IS NOT NULL AND p.up = 'up' AND NOT coalesce(q.remote_is_phone, false) AND NOT coalesce(q.remote_is_wap, false)
+"""
+ACCESS_POINTS = """
+SELECT host(p.ip) AS switch, p.port, coalesce(p.remote_id, host(p.remote_ip)) AS name
+FROM device_port p JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.port
+WHERE q.remote_is_wap AND p.up = 'up' AND p.remote_ip IS NOT NULL
 """
 ALIASES = "SELECT host(alias) AS alias, host(ip) AS address FROM device_ip"
 
@@ -89,6 +95,19 @@ def discovered():
         "links": _query(LINKS),
         "aliases": {row["alias"]: row["address"] for row in _query(ALIASES)},
     }
+
+
+def bridges():
+    """Wireless links between switches (netops_inventory.bridges), with the names of the two access points."""
+    fields, around = load_mapping(), topology()
+    names = {(row["switch"], row["port"]): row["name"] for row in _query(ACCESS_POINTS)}
+    rows = records(read(fields)[0], fields)
+    own = {row["mac"]: row["switch"] for row in _query(OWN)}
+    located = endpoints.locate(rows, around["uplinks"], set(own), around["doubtful"])
+    return [
+        link | {"names": tuple(names[end] for end in link["ends"])}
+        for link in infer(rows, names, own, located)
+    ]
 
 
 def load_mapping(overrides=None):

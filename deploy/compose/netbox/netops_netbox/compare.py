@@ -120,6 +120,26 @@ def run(device=None):
     return notes, cables
 
 
+def wireless(device=None):
+    """[(device, text)]: switches linked through the air by two access points (netops_inventory.bridges)."""
+    at = {}
+    for item in Device.objects.filter(status="active", primary_ip4__isnull=False).select_related(
+        "primary_ip4"
+    ):
+        at[str(item.primary_ip4.address.ip)] = item
+    out = []
+    for link in import_module("connectors.netdisco.connector").bridges():
+        (a, a_port), (b, b_port) = link["ends"]
+        one, two = at.get(a), at.get(b)
+        if device is not None and device not in (one, two):
+            continue
+        text = f"{one or a} {a_port} - {link['names'][0]} ~ {link['names'][1]} - {b_port} {two or b}"
+        if not link["sure"]:
+            text += " (perhaps through another access point or switch: check on site)"
+        out.append((one or two, text))
+    return out
+
+
 def connect(cables):
     for a, b in cables:
         cable = Cable(a_terminations=[a], b_terminations=[b], status="connected")
