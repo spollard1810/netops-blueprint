@@ -727,6 +727,7 @@ version = "0.5.0"
 source = { editable = "apps/automation" }
 dependencies = [
     { name = "hier-config" },
+    { name = "jinja2" },
     { name = "netops-connectors" },
     { name = "netops-inventory", extra = ["postgres"] },
     { name = "pyrage" },
@@ -749,6 +750,7 @@ requires-dist = [
     { name = "ansible-pylibssh", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==1.4.0" },
     { name = "hier-config", specifier = "==2.3.1" },
     { name = "hvac", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==2.4.0" },
+    { name = "jinja2", specifier = "==3.1.6" },
     { name = "netops-connectors", editable = "connectors" },
     { name = "netops-inventory", extras = ["postgres"], editable = "packages/inventory" },
     { name = "pynetbox", marker = "sys_platform != 'win32' and extra == 'runner'", specifier = "==7.9.0" },

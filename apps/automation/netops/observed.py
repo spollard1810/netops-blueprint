@@ -17,11 +17,16 @@ archive keeps the exact configuration (restores); this repository gets copies pe
 One writer: the Oxidized hook, with its own deploy key.
 """
 
+import io
+import os
 import re
+import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
+
+from netops_inventory.source import endpoint, request
 
 from . import backup, sections
 
@@ -76,6 +81,20 @@ def save(device, sanitized, facts, archive, standards):
     """Commit one fetched configuration's readable copies; returns the observed-state commit."""
     content = files(device, sanitized, facts, archive, standards)
     return publish(backup.archive_remote("OBSERVED_REMOTE"), device, content)
+
+
+def read():
+    """{"configs": {device: text}, "facts": {device: values}} as published last (OBSERVED_URL, OBSERVED_TOKEN)."""
+    url = endpoint("OBSERVED_URL") + "/api/v1/repos/network/observed-state/archive/main.tar.gz"
+    answer = request("GET", url, headers={"Authorization": "token " + os.environ["OBSERVED_TOKEN"]})
+    result = {"configs": {}, "facts": {}}
+    with tarfile.open(fileobj=io.BytesIO(answer.content)) as archive:
+        for member in archive:
+            kind, _, name = member.name.partition("/")[2].partition("/")
+            if kind in result and member.isfile():
+                text = archive.extractfile(member).read().decode("utf-8")
+                result[kind][Path(name).stem] = yaml.safe_load(text) if kind == "facts" else text
+    return result
 
 
 def publish(remote, device, content):

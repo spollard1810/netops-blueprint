@@ -9,6 +9,8 @@ The camera jobs are on [their own page](cameras.md#jobs).
 |---|---|
 | `onboard`, `onboard_ion`, `onboard_meraki` | the imports from SolarWinds, Prisma SD-WAN and Meraki; run every hour |
 | `onboard_check`, `onboard_ion_check`, `onboard_meraki_check` | what the import would do, and every device left out with the reason |
+| `hardware` | fills in what an import cannot know, from the switch itself: exact model, serial number, firmware and ports. Runs every hour, changes nothing somebody entered, and lists where NetBox and the switch disagree |
+| `template`, `template_check` | behind the forms **New template** and **Check templates** ([standard](standards.md#add-or-change-a-template)) |
 | `discover` | tells Netdisco about new devices; runs every 15 minutes |
 | `refresh`, `intent` | behind the buttons **Refresh endpoints**, **Plan push** and **Push** in NetBox |
 | `facts`, `mac` | what Netdisco knows of one device; where a MAC address was |

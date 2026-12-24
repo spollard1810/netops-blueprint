@@ -80,6 +80,20 @@ def run(project, template, answers, message, timeout=900):
     }
 
 
+def result(output):
+    """What a `netops` job printed (JSON), or None when it failed."""
+    for line in output:
+        if found := re.search(r'"outcome\.stdout": (".*")\s*$', line):
+            return json.loads(json.loads(found[1]))
+    return None
+
+
+def reason(output):
+    """Why a `netops` job refused, in its own words, or ""."""
+    found = re.search(r"refused: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)
+    return found[1] if found else ""
+
+
 def digest(output):
     """The plan SHA256 the job printed, or None."""
     found = {m.group(1) for line in output for m in DIGEST.finditer(line)}

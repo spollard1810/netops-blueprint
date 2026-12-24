@@ -20,6 +20,8 @@ custom_fields:
   - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_model, label: orion_model, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
+  # What the switch reported at its last backup (netops/hardware.py)
+  - {name: firmware, label: Firmware, type: text, filter_logic: loose, search_weight: 400, object_types: [dcim.device]}
   # Prisma SD-WAN element of an ION device; its API calls need it (netops_netbox/device_list.py)
   - {name: ion_element, label: ION element ID, type: text, filter_logic: exact, object_types: [dcim.device]}
   # Ties a Meraki device to the dashboard (connectors/meraki)

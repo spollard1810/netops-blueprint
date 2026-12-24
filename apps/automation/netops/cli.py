@@ -10,6 +10,7 @@ from netops_inventory.model import inventory
 MODULES = (
     "provisioning",
     "onboarding",
+    "standard",
     "archive",
     "policy",
     "writers",

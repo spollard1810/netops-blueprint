@@ -1185,6 +1185,7 @@ def _polled():
 # --- 9 ---------------------------------------------------------------------------------------------------------------
 
 SCHEDULES = {
+    "hardware": "every hour: fill in exact models, serial numbers, firmware and ports",
     "discover": "every 15 minutes: start reading devices that are new in NetBox",
     "onboard": "every hour: bring new SolarWinds devices into NetBox",
     "onboard_ion": "every hour: the same for SD-WAN routers",
@@ -1205,7 +1206,7 @@ class Start(Step):
 
     def wanted(self):
         store = Vault()
-        names = ["discover"]
+        names = ["discover", "hardware"]
         if store.get("solarwinds/read"):
             names.append("onboard")
         if store.get("ion/read"):

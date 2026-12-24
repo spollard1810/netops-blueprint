@@ -29,8 +29,6 @@ cd "$target"
 # Settings of this installation. setup.sh and the onboarding create them again (examples/).
 rm -rf automation/access.yml inventory/onboarding.yml inventory/mappings changes
 rm -f standards/contexts/site-*.yml
-sed '/standards\/contexts\/site-/d' standards/netbox.yml > .new
-mv .new standards/netbox.yml
 
 git add -A
 # Both searches print names and line numbers only, never what they found.

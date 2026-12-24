@@ -18,7 +18,6 @@ from jinja2.sandbox import SandboxedEnvironment
 from netops import Refused, change, cli, intent, sections
 from netops_inventory import onboard
 from netops_inventory.model import inventory
-from tools import intent_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAF = next(d for d in inventory(ROOT / "examples/inventory.yml") if d.name == "leaf-01")
@@ -405,7 +404,7 @@ def port(name, description="", enabled=True, mode=None, untagged=None, tagged=()
 
 def render(platform, block, interfaces=(), vlans=()):
     env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
-    env.filters["vlan_list"] = sections.vlan_list
+    env.filters |= {"vlan_list": sections.vlan_list, "site_vlans": sections.site_vlans}
     device = SimpleNamespace(
         name="sw",
         interfaces=Rows(interfaces),
@@ -419,7 +418,7 @@ class Baseline(unittest.TestCase):
     """tools/intent_baseline.py: what a switch has today, as NetBox values."""
 
     def test_switch_lines_become_netbox_values_that_render_the_same_lines(self):
-        found = intent_baseline.parse(sections.owned(RUNNING, STANDARD, STANDARD["push"]))
+        found = sections.parse(sections.owned(RUNNING, STANDARD, STANDARD["push"]))
         self.assertEqual(found["vlans"], {10: "users", 20: "servers"})
         self.assertEqual(
             found["ports"]["Ethernet3"],

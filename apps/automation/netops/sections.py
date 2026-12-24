@@ -144,6 +144,27 @@ def vlan_list(vids, platform="eos"):
     return ",".join(runs)
 
 
+# A VLAN with this tag was found on some switch of its site. It belongs to the switches that have or use it; without the
+# tag, every switch of the site gets it.
+FOUND = "found-on-switch"
+
+
+def site_vlans(device):
+    """The VLANs of the device's site that belong on this device; `site_vlans` in NetBox templates."""
+    vlans = device.site.vlans.all()
+    if hasattr(vlans, "prefetch_related"):
+        vlans = vlans.prefetch_related("tags")
+    look = getattr(device, "netops_ports", None)  # what follow.py saw on it last
+    here = {int(vid) for vid in look.seen.get("vlans", {})} if look else set()
+    for port in device.interfaces.all():
+        here |= {vlan.vid for vlan in (port.untagged_vlan, *port.tagged_vlans.all()) if vlan}
+
+    def found(vlan):
+        return hasattr(vlan, "tags") and any(tag.slug == FOUND for tag in vlan.tags.all())
+
+    return [vlan for vlan in vlans if vlan.vid != 1 and (vlan.vid in here or not found(vlan))]
+
+
 def text(sections):
     """The lines of `owned()` as configuration text."""
     return "".join(line + "\n" for lines in sections.values() for line in lines)
@@ -360,6 +381,52 @@ def heads(lines):
         else:
             out.append([line])
     return out
+
+
+def parse(owned):
+    """{vlans: {vid: name}, ports: {name: {description, enabled, mode, untagged, tagged}}, dynamic: [port], implicit:
+    [port]} from owned blocks. dynamic: the switch negotiates the mode, which NetBox cannot express. implicit: an
+    access VLAN without a mode line, so a push would add `switchport mode access` (IOS)."""
+    dynamic, implicit = [], []
+    vlans, ports = {}, {}
+    for block in heads(owned.get("vlans", [])):
+        vid = int(block[0].split()[1])
+        names = [line.split(None, 1)[1] for line in block[1:] if line.strip().startswith("name ")]
+        vlans[vid] = names[0] if names else f"VLAN{vid:04d}"
+    for block in heads(owned.get("interfaces", [])):
+        lines = [line.strip() for line in block[1:]]
+        value = {
+            "description": next(
+                (line.split(None, 1)[1] for line in lines if line.startswith("description ")), ""
+            ),
+            "enabled": "shutdown" not in lines,
+            "mode": None,
+            "untagged": None,
+            "tagged": [],
+        }
+        settings = {
+            m.group(1): m.group(2)
+            for line in lines
+            if (m := re.match(r"switchport (.+?) (\S+)$", line))
+        }
+        if settings.get("mode") == "trunk":
+            allowed = settings.get("trunk allowed vlan")
+            value["mode"] = "tagged" if allowed is not None else "tagged-all"
+            value["tagged"] = vlan_ids(allowed) if allowed is not None else []
+            value["untagged"] = (
+                int(settings["trunk native vlan"]) if "trunk native vlan" in settings else None
+            )
+        elif "access vlan" in settings or settings.get("mode") == "access":
+            # IOS prints `switchport mode access` alone for an access port in VLAN 1 (NetBox: no untagged VLAN).
+            value["mode"] = "access"
+            value["untagged"] = int(settings["access vlan"]) if "access vlan" in settings else None
+        name = block[0].split()[1]
+        if any(line.startswith("switchport mode dynamic") for line in lines):
+            dynamic.append(name)
+        elif "access vlan" in settings and "mode" not in settings:
+            implicit.append(name)
+        ports[name] = value
+    return {"vlans": vlans, "ports": ports, "dynamic": dynamic, "implicit": implicit}
 
 
 def plan(

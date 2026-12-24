@@ -102,8 +102,14 @@ and is tried again on the next run.
 | `held_back` | not imported, with the reason: no usable name or address, address outside `management_networks`, name or address used twice, unsupported model, or already linked to another node | correct it in the source, or add the model to your mapping |
 | `not_in_source` | in NetBox but no longer visible in the source; also happens when the account's limitation changed | retire it in NetBox if it is really gone |
 
-A model the [catalog](../catalog/) knows exactly brings its ports. Any other gets a device type with the source's text as
-its name and no ports.
+**Device types need no work.** SolarWinds often says only "Catalyst 9300". After a switch's first backup and its first round in Netdisco, the hourly job
+`hardware` puts in what the switch itself says: the exact part number, serial number, firmware and ports. The device types come from
+the NetBox community library (2,000 Cisco, Arista, HPE and Palo Alto Networks models, in [`catalog/`](../catalog/)). A model the library
+does not have gets its exact part number and the ports the switch reports; the job lists it under `models_not_in_the_library`.
+Only if you want its power supplies and port types too, put a file for it into `catalog/own/`, in the
+[library's format](https://github.com/netbox-community/devicetype-library).
+
+What the job never does: change a serial number or a model somebody entered, or guess a similar model. It reports those as `differences`.
 
 ## Which devices are contacted
 

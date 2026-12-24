@@ -1,15 +1,15 @@
-"""The configuration standard as native NetBox objects: standards/netbox.yml.
+"""The configuration standard as native NetBox objects, from the files in standards/ (netops.standard says which).
 
 `python -m tools.standards plan | apply SHA256`, run by automation/standards-objects.sh. Environment:
 NETBOX_INTERNAL (base URL) and NETBOX_TOKEN (write token). Creates or updates, never deletes:
   * the config template (file from data source "Standards", auto-synced) and its assignment to each platform;
   * one netbox-config-diff platform setting per platform (driver; the observed side is already the standard's
     scope, standard/<device>.cfg, so nothing is excluded);
-  * the config contexts (file from the data source, weight, assignment), and a re-sync of any context older than the
-    data source's last sync (NetBox 4.7's API cannot turn on auto-sync for contexts; the template auto-syncs).
+  * the config contexts: file from the data source, weight, assignment. Their content follows a merge by itself
+    (deploy/compose/netbox/netops_netbox/compliance.py).
 `plan` prints every API call and `Plan sha256: <digest>`; `apply` plans again and refuses unless the digest is the
 reviewed one. Objects a declaration refers to that NetBox does not have yet (a platform before the first device
-sync, a device type) are reported and skipped.
+sync, a site) are reported and skipped.
 """
 
 import json
@@ -21,33 +21,25 @@ import urllib.request
 from hashlib import sha256
 from pathlib import Path
 
-import yaml
+from netops import standard
 
-FILE = Path(__file__).resolve().parents[1] / "standards" / "netbox.yml"
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Standards"
-ASSIGN = {
-    "platforms": "dcim/platforms",
-    "sites": "dcim/sites",
-    "regions": "dcim/regions",
-    "roles": "dcim/device-roles",
-    "device_types": "dcim/device-types",
-}
+TEMPLATE = {"name": "Configuration standard", "file": "standards/root.j2"}
+ASSIGN = {"platforms": "dcim/platforms", "sites": "dcim/sites", "roles": "dcim/device-roles"}
+# The dialect of netbox-config-diff's "patch" preview per platform; it knows no others we have.
+DRIVERS = {"eos": "arista_eos", "ios": "cisco_iosxe", "nxos": "cisco_nxos"}
 COMMAND = "show running-config"
 
 
-def load(path=FILE):
-    doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if set(doc) != {"template", "platforms", "contexts"}:
-        raise ValueError("netbox.yml needs exactly template, platforms and contexts")
-    root = Path(path).resolve().parents[1]
-    files = [doc["template"]["file"]] + [c["file"] for c in doc["contexts"]]
-    missing = [f for f in files if not (root / f).is_file()]
-    if missing:
-        raise ValueError(f"files not in the repository: {missing}")
-    for context in doc["contexts"]:
-        if set(context) - {"name", "file", "weight", *ASSIGN}:
-            raise ValueError(f"{context.get('name')}: unknown keys")
-    return doc
+def load(root=ROOT):
+    contexts = standard.contexts(root)
+    platforms = [slug for context in contexts for slug in context.get("platforms", [])]
+    if unknown := set(platforms) - set(DRIVERS):
+        raise ValueError(
+            f"NetBox can compare only {', '.join(DRIVERS)}, not {', '.join(sorted(unknown))}"
+        )
+    return {"platforms": platforms, "contexts": contexts}
 
 
 def api(method, path, body=None):
@@ -85,7 +77,7 @@ def plan(doc, get=api):
     source = results(get, "core/data-sources", name=SOURCE)
     if not source:
         raise ValueError(f'data source "{SOURCE}" missing: run automation/review-setup.sh first')
-    sid, synced = source[0]["id"], source[0].get("last_synced") or ""
+    sid = source[0]["id"]
     files = {f["path"]: f["id"] for f in results(get, "core/data-files", source_id=sid)}
 
     def file_id(path):
@@ -105,7 +97,7 @@ def plan(doc, get=api):
             calls.append(("PATCH", f"{path}/{current['id']}/", changed))
         return current["id"]
 
-    tpl = doc["template"]
+    tpl = TEMPLATE
     existing = results(get, "extras/config-templates", name=tpl["name"])
     template = {
         "name": tpl["name"],
@@ -123,7 +115,7 @@ def plan(doc, get=api):
     settings = {
         ref(row["platform"]): row for row in results(get, "plugins/config-diff/platform-settings")
     }
-    for slug, platform in sorted(doc["platforms"].items()):
+    for slug in sorted(doc["platforms"]):
         found = results(get, "dcim/platforms", slug=slug)
         if not found:
             notes.append(f"platform {slug} not in NetBox yet (first device sync creates it); skipped")
@@ -135,15 +127,13 @@ def plan(doc, get=api):
             calls.append(("PATCH", f"dcim/platforms/{pid}/", {"config_template": tid}))
         setting = {
             "platform": pid,
-            "driver": platform["driver"],
+            "driver": DRIVERS[slug],
             "command": COMMAND,
             "exclude_regex": "",
             "description": "Standard vs. observed standard/<device>.cfg (read-only, no device login)",
         }
         upsert("plugins/config-diff/platform-settings", settings.get(pid), setting)
     for context in doc["contexts"]:
-        # NetBox 4.7's API cannot switch on auto-sync for config contexts (the config template auto-syncs), so a
-        # context whose content is older than the last data source sync is re-synced here.
         body = {
             "name": context["name"],
             "weight": context["weight"],
@@ -165,14 +155,16 @@ def plan(doc, get=api):
         if skipped:
             continue
         existing = results(get, "extras/config-contexts", name=context["name"])
-        cid = upsert(
+        upsert(
             "extras/config-contexts",
             existing[0] if existing else None,
             body,
             {"data": {"pending": "synced from the data file"}},
         )
-        if cid is not None and (existing[0].get("data_synced") or "") < synced:
-            calls.append(("POST", f"extras/config-contexts/{cid}/sync/", {}))
+    declared = {context["name"] for context in doc["contexts"]}
+    for row in results(get, "extras/config-contexts", data_source_id=sid):
+        if row["name"] not in declared:
+            notes.append(f"{row['name']}: its file is gone; delete this config context in NetBox")
     return calls, notes
 
 
@@ -199,7 +191,7 @@ def main(argv):
     for note in notes:
         print("note:", note)
     if not calls:
-        print("NetBox matches standards/netbox.yml.")
+        print("NetBox matches standards/.")
         return 0
     if argv[0] == "plan":
         print(f"Plan sha256: {digest(calls)}")

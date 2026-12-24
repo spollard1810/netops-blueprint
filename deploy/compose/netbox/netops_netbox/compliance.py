@@ -66,8 +66,23 @@ def refresh():
     )
 
 
+def contexts(source):
+    """Config contexts take the merged content of their files. NetBox does this by itself for config templates only."""
+    from extras.models import ConfigContext
+
+    changed = 0
+    for context in ConfigContext.objects.filter(data_source=source).select_related("data_file"):
+        file = context.data_file
+        if file and (context.data_synced is None or context.data_synced < file.last_updated):
+            context.sync(save=True)
+            changed += 1
+    return changed
+
+
 def _synced(sender, instance, **kwargs):
     config = _settings()
+    if instance.name == config["standards_source"]:
+        contexts(instance)
     if instance.name in (config["observed_source"], config["standards_source"]):
         refresh()
 

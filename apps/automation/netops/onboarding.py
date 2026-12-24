@@ -4,25 +4,15 @@ Creates what is missing, links what is already there, deletes nothing. Every dev
 is reported with its reason and tried again on the next run.
 """
 
-import re
 from collections import Counter, defaultdict
 
-from netops_inventory.model import PLATFORMS
 from netops_inventory.onboard import UNPLACED, slug
 
-from .catalog import models
+from . import catalog
+from .netbox import every
 from .sections import MANAGED
 
 MGMT = "mgmt-logical"  # the management interface of a model without a dedicated one, as in netbox.reconcile
-
-
-def every(nb, path, **params):
-    rows = []
-    while True:
-        page = nb.api("GET", path, params={**params, "limit": 500, "offset": len(rows)})
-        rows += page["results"]
-        if not page["next"]:
-            return rows
 
 
 def _primary(obj):
@@ -101,25 +91,13 @@ class Import:
     def hardware(self, device):
         """(device type id, management interface name, whether the type brings that interface)
 
-        A catalog model only when the source names exactly it: a similar variant has other ports.
+        A catalog model only when the source names exactly it: a similar variant has other ports. For the others the
+        switch itself says it later (netops.hardware).
         """
-        vendor = PLATFORMS[device["platform"]].vendor
-        vendor = "HPE" if vendor == "Aruba" else vendor
-        text = device["model"]
-        rows = [
-            row for found in models(self.library / "device-types" / vendor).values() for row in found
-        ]
-        matches = [
-            row
-            for row in rows
-            if any(
-                name and re.search(rf"(?<![\w+-]){re.escape(name)}(?![\w+-])", text, re.I)
-                for name in (row["model"], row.get("part_number"))
-            )
-        ]
-        if len(matches) == 1:
-            ports = [i["name"] for i in matches[0].get("interfaces", []) if i.get("mgmt_only")]
-            return self.nb.hardware(matches[0]), ports[0] if ports else MGMT, bool(ports)
+        vendor, text = catalog.vendor(device["platform"]), device["model"]
+        if row := catalog.mentioned(self.library, device["platform"], text):
+            ports = [i["name"] for i in row.get("interfaces", []) if i.get("mgmt_only")]
+            return self.nb.hardware(row), ports[0] if ports else MGMT, bool(ports)
         maker = self.ensure("dcim/manufacturers", slug(vendor), {"name": vendor, "slug": slug(vendor)})
         key = slug(f"{vendor} {text}")
         return (

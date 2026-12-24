@@ -1,0 +1,92 @@
+{% extends 'base/layout.html' %}
+{% block title %}NetOps{% endblock %}
+{% block content %}
+<form action="{% url 'search' %}" method="get" class="mb-3">
+  <label for="find" class="form-label h3">Find a device</label>
+  <div class="input-group input-group-lg">
+    <input id="find" name="q" class="form-control" placeholder="MAC address, IP address, name or serial number" autofocus required>
+    <button class="btn btn-primary" type="submit">Find</button>
+  </div>
+</form>
+
+<div class="row row-cards mb-3">
+  {% for label, count, link in changes %}
+  <div class="col-6 col-lg-3">
+    <a class="card card-link h-100" href="{{ link }}"><div class="card-body">
+      <div class="h1 mb-1">{{ count }}</div><div class="text-secondary">{{ label }}</div>
+    </div></a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row row-cards">
+  <div class="col-12 col-lg-6">
+    <div class="card mb-3">
+      <h2 class="card-header h5">Problems</h2>
+      <div class="list-group list-group-flush">
+        {% for name, why in problems %}
+        <div class="list-group-item"><span class="badge text-bg-red me-2">{{ name }}</span>{{ why }}</div>
+        {% empty %}
+        <div class="list-group-item"><span class="badge text-bg-green me-2">OK</span>Backups, polling, jobs and services work.</div>
+        {% endfor %}
+        {% if unread %}
+        <a class="list-group-item list-group-item-action" href="{% url 'dcim:device_list' %}?serial__empty=true&amp;status=active">
+          <span class="badge text-bg-orange me-2">{{ unread }}</span>active devices without a serial number: not read yet
+        </a>
+        {% endif %}
+      </div>
+      <div class="card-footer"><a href="{{ apps.health }}" target="_blank" rel="noopener">Health page</a></div>
+    </div>
+
+    <div class="card mb-3">
+      <h2 class="card-header h5">Configuration standard</h2>
+      <div class="list-group list-group-flush">
+        <a class="list-group-item list-group-item-action" href="{% url 'plugins:netbox_config_diff:configcompliance_list' %}">
+          <strong>{{ in_standard }}</strong> of {{ compared }} compared switches meet it
+        </a>
+        {% for row in differs %}
+        <a class="list-group-item list-group-item-action" href="{{ row.get_absolute_url }}">{{ row.device }} differs</a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-6">
+    <div class="card mb-3">
+      <h2 class="card-header h5">What do you want to do?</h2>
+      <div class="list-group list-group-flush">
+        {% if may_branch %}
+        <a class="list-group-item list-group-item-action" href="{% url 'plugins:netbox_branching:branch_add' %}">
+          <strong>Change a port or a VLAN</strong><div class="text-secondary">start a branch, edit, preview, merge, then push from the switch's page</div>
+        </a>
+        {% endif %}
+        {% for link, label, text in tasks %}
+        <a class="list-group-item list-group-item-action" href="{{ link }}"><strong>{{ label }}</strong><div class="text-secondary">{{ text }}</div></a>
+        {% endfor %}
+        <a class="list-group-item list-group-item-action" href="{{ apps.gitea }}/pulls" target="_blank" rel="noopener">
+          <strong>Open proposals</strong><div class="text-secondary">changes to templates and settings that wait for a merge</div>
+        </a>
+        <a class="list-group-item list-group-item-action" href="{{ apps.semaphore }}" target="_blank" rel="noopener">
+          <strong>Job history</strong><div class="text-secondary">what ran, who started it, what it said</div>
+        </a>
+      </div>
+    </div>
+
+    {% if firmware %}
+    <div class="card mb-3">
+      <h2 class="card-header h5">Firmware</h2>
+      <div class="table-responsive"><table class="table table-hover mb-0">
+        <thead><tr><th>Model</th><th>Version</th><th class="text-end">Switches</th></tr></thead>
+        <tbody>
+        {% for row in firmware %}
+        <tr><td>{{ row.device_type__model }}</td>
+          <td><a href="{% url 'dcim:device_list' %}?platform={{ row.platform__slug }}&amp;cf_firmware={{ row.firmware|urlencode }}">{{ row.firmware }}</a></td>
+          <td class="text-end">{{ row.count }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

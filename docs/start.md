@@ -228,8 +228,8 @@ An operator sees everything and can prepare changes. Only the privileged account
 ## 9. Later
 
 **Enter your configuration standard.** Until you do, **Standard compliance** calls every switch different, because the shipped
-servers are examples. In Gitea change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request, merge it,
-then `sh setup.sh apply`. It only compares; no switch is changed. More: [standards.md](standards.md).
+servers are examples. In Gitea change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request and merge it.
+Add your own templates with NetOps > **New template**. It only compares; no switch is changed. More: [standards.md](standards.md).
 
 **Sign in with Okta.** One command writes the request for your Okta team, one checks what they send back, one turns it on, and
 one goes back to local accounts: [okta.md](okta.md).

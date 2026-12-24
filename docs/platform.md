@@ -109,7 +109,7 @@ Which project may read which login: [secrets.md](secrets.md#what-each-project-ma
 | `connectors/` | one folder per system we read from ([more](connectors.md)) | add a source |
 | `apps/automation/`, `packages/inventory/` | the Python behind the jobs (`netops`) and the shared data model | [fix something](code-map.md) |
 | `tools/`, `setup.sh` | installer, onboarding, backup and upkeep | |
-| `catalog/` | device types with their ports, from the NetBox community library | add a model |
+| `catalog/` | device types with their ports: the NetBox community library, and yours in `own/` | [rarely](connectors.md#import-devices-into-netbox) |
 | `examples/`, `tests/`, `lab/` | made-up data, tests, [the lab](lab.md) | |
 | `state/` | this server's passwords and backups; never in Git | nothing |
 
@@ -129,10 +129,11 @@ Jobs, the import and the field mappings read Git themselves and need no `apply`.
 | Add a switch | in SolarWinds. Polling and backups [follow by themselves](connectors.md#which-devices-are-contacted) |
 | Find a device | search its MAC address, IP address or name in NetBox |
 | Change a port or a VLAN | [in NetBox](intent-push.md): branch, edit, preview, merge, plan, push |
+| See what needs attention, or start any of these | NetBox > **NetOps** > **Start** |
 | See a switch's configuration, its history, or what differs from the standard | the buttons on its page in NetBox: **Running config**, **Config history**, **Standard compliance** |
 | List every switch that is out of standard | NetBox > Config Diff > Config Compliances |
 | See where NetBox and the network disagree | NetBox > Customization > Scripts > **Compare with the network**. Run it again with *Create the suggested cables* to document the cables it found: they also tell a push which ports it must never cut |
-| Change the standard (a server, a banner, a configlet) | [`standards/`](standards.md), then `apply` |
+| Add a template, or change the standard (a server, a banner) | NetOps > **New template**, or [a file](standards.md#add-or-change-a-template) |
 | Let somebody in, or let them push | [`automation/access.yml`](secrets.md#people), then `access` |
 | Ask for a second person on every pull request (do this before the first push to a real switch) | `required_approvals: 1` in `gitops/gitea/branches.yml`, then `apply` |
 | Change a login | [this table](server.md#change-a-login) |
@@ -148,6 +149,7 @@ Jobs, the import and the field mappings read Git themselves and need no `apply`.
 | Change a version or a limit of a service | `deploy/compose/services/NAME.yaml`; keep the `@sha256` part right; then `apply` |
 | Add or remove a service | its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`; then `apply` |
 | Add a field, link or tag in NetBox | `gitops/netbox/`, then `apply` |
+| Get the newest device types | `python -m tools.catalog` in a [workspace](code-map.md#work-on-the-code), then a pull request |
 | Update a Python or Ansible dependency | `uv lock`, or `automation/collections.yml`; then `apply` |
 
 ## Licences

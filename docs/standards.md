@@ -46,62 +46,69 @@ flowchart LR
   routing, SVIs, addresses on routed ports) never show as noise.
 - **`facts/<device>.yml`**: model, serial and firmware; used by the device sync.
 
-## The standard: configlets in a hierarchy
+## Add or change a template
+
+**The easy way, in NetBox:** NetOps > **Start** > **New template**. Pick a switch that has it right, type how the lines begin
+(`ntp server`) and give the template a name. NetBox copies the lines, compares every other switch with them and opens a
+proposal in Gitea. Merging it makes it part of the standard. Nothing is sent to a switch: the standard is only compared.
+
+| In the form | Use it for |
+|---|---|
+| Every switch must have these lines | NTP, DNS, SNMP, VTY lines, any block with its indented lines |
+| No switch may have lines that start like this | `ip http server`, `snmp-server community`, telnet |
+
+**Check templates**, on the same page, shows how all switches meet the standard. Give it the branch of a proposal to see the
+effect *before* you merge.
+
+**By hand:** every template is one file, and its name says where it applies.
+
+| I want to | Edit in Gitea |
+|---|---|
+| Change a value: NTP, syslog, DNS or TACACS+ servers, who may poll SNMP, the banner | `standards/contexts/global.yml` |
+| Have another value at one site, or for one role | a new `standards/contexts/site-SITE.yml` or `role-ROLE.yml` with only that value |
+| Change the lines of a block | `standards/configlets/PLATFORM/BLOCK.j2` |
+| Have other lines on one model | a new `standards/configlets/PLATFORM/BLOCK.MODEL.j2`. `snmp.c9300.j2` is for every C9300 (not C9300L), `snmp.c9300-48p.j2` only for that one |
+| Change a VLAN or a port | not here: that is [NetBox data](intent-push.md) |
+
+The more specific value wins: company, then platform, then site, then role. Values that belong together are merged; a list is replaced
+as a whole. SITE and ROLE are the short names (slugs) in NetBox, MODEL is the beginning of the part number in small letters.
 
 ```
 standards/
-  root.j2                      the one NetBox config template; includes each block's configlet in order
-  netbox.yml                   which NetBox objects exist and where each context applies
-  platforms/<platform>.yml     per platform: block order, configlet per block, which running-config lines a block owns
-  configlets/<platform>/*.j2   one file per block: hostname, snmp, dns, aaa, vlans, interfaces, ntp, logging, banner
-  configlets/ios/c2960x_snmp.j2  a model-specific configlet
-  contexts/global.yml          company-wide values (servers, banner)
-  contexts/site-<site>.yml     per-site values (SNMP location, ...)
-  models/<model>.yml           points one block of a platform at a model-specific configlet
+  contexts/global.yml              values for everybody
+  contexts/site-SITE.yml           values for one site
+  platforms/ios.yml                the blocks of a platform, and which lines of a switch belong to each
+  configlets/ios/snmp.j2           the lines of one block
+  configlets/ios/snmp.ws-c2960x.j2 the same for one model
+  root.j2                          puts the blocks together; the one template NetBox knows
 ```
 
-Values and configlets both come from NetBox config contexts, merged by weight:
-**global (1000) < platform (2000) < site (3000) < model (4000)**. Mappings merge key by key; lists are replaced.
-A device's local context data would override all of them.
+A merge is live in NetBox within a minute. Two things also need `sh setup.sh apply` on the server: a new `site-` or `role-` file, and a change
+in `platforms/`.
 
-### Common changes (all by pull request, then merge)
+A template with values looks like this; the names come from the files in `contexts/`:
 
-| Change | Edit |
-|---|---|
-| New NTP / syslog / DNS / TACACS server, banner text | `standards/contexts/global.yml` (or a site file) |
-| Who may poll SNMP (`ip access-list standard SNMP-ACL`) | `snmp.allowed` in `standards/contexts/global.yml` (host addresses, in order; a site file replaces the whole list) |
-| A VLAN, a port's description, state or VLANs | NetBox data, not this repository: [docs/intent-push.md](intent-push.md) (blocks in `push`) |
-| Different value at one site | New `standards/contexts/site-<site>.yml` + a line in `standards/netbox.yml` (`sites: [<site>]`) |
-| Change how a block is written on one platform | Its configlet, e.g. `standards/configlets/eos/ntp.j2` |
-| Different configlet for one model | New configlet + `standards/models/<model>.yml` + a line in `netbox.yml` (`device_types: [<slug>]`) |
-| Standardize a new block (e.g. `ip domain-name`) | Configlet + entry in `standards/platforms/<platform>.yml` (`order`, `blocks.<name>.configlet`, `owns`) |
-| New platform | `standards/platforms/<p>.yml`, its configlets, a context line and a `platforms:` line in `netbox.yml` |
+```jinja
+{% for server in ntp.servers %}
+ntp server {{ server }}
+{% endfor %}
+```
 
-After merging:
-- configlet changes reach NetBox when the merge lands (the push webhook syncs the Standards data source): the
-  config template syncs itself;
-- everything else (`contexts/`, `platforms/`, `models/`, `netbox.yml`): `sh setup.sh apply` on the server. NetBox 4.7 cannot
-  sync config contexts by itself. A changed `owns` shows after Oxidized's next fetch.
+**A new platform** (Nexus can be compared too): copy `platforms/ios.yml` to `platforms/nxos.yml` with an empty `order`, `push` and `blocks`,
+`apply`, then add templates with the form.
 
-Keys are never part of the standard (they live in OpenBao and are redacted in the observed state). A platform's
-`ignore` list removes the redacted remainder (e.g. ` key 7 <secret hidden>`) before comparing.
+Passwords and keys are never part of the standard. They are removed before a configuration gets here; `ignore` in the platform file
+removes what is left of such a line before it is compared.
 
-## Where new configlets come from
+## Where the lines come from
 
-There is no maintained, licence-clean library of Cisco IOS-XE Jinja templates to import (checked 2026-12):
-public repositories are personal projects last changed years ago, some GPL-2.0, and Cisco's Catalyst Center
-examples (`kebaldwi/NET-AUTOMATE`, Cisco Code License 1.1) are written for Catalyst Center's variables. Use them as
-reading material, not as files to copy. For EOS, Arista AVD (`pyavd`, Apache-2.0, maintained by Arista) generates
-whole EOS configs from its own data model; adopting it would replace this layout, not add to it.
-
-The quickest source is your own switches: once a switch is in the observed state, `configs/<device>.cfg` shows each
-block exactly as the switch prints it. Copy a block, put its varying values in a context, add `owns`, and the
-compliance view confirms it at once (a configlet that prints a line differently shows as a diff).
+Your own switches: that is what the form does. There is no maintained, freely licensed collection of Cisco templates (checked
+2026-12). For Arista, `pyavd` generates whole configurations from its own data model; it would replace this, not add to it.
 
 ## Limits
 
 - The plugin compares line by line in order. A configlet must write lines the way the switch shows them (EOS
   indents children by three spaces, IOS by one) and in the switch's order within a block.
-- A model file may change a block's configlet, not what the block `owns`: Oxidized works per platform.
+- A model has its own lines, but the same `owns` as its platform: Oxidized works per platform.
 - Version history lives in Git (Gitea), linked from NetBox; NetBox itself keeps only the current file.
 - The plugin's "patch" preview uses its own hier_config version; it is a hint, not the lines a change sends.

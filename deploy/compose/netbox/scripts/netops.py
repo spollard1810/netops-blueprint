@@ -9,6 +9,9 @@
   Refresh endpoints  ask Netdisco to read one switch now and show what is plugged in where. Changes nothing on it.
   Compare with the network  where NetBox and what Netdisco read disagree; documents reported cables if asked.
 
+  New template     make lines of one switch part of the configuration standard: opens a pull request.
+  Check templates  how every switch meets the standard, also the one on an unmerged branch.
+
 Plan and Push run the catalog job `intent` in Semaphore (projects NetOps / NetOps write), Refresh the job `refresh`;
 the history is there too.
 Baked into the NetBox image; registered by netops_netbox/migrations.
@@ -18,7 +21,7 @@ from dcim.models import Device
 from django.conf import settings
 from django.urls import reverse
 from extras.models import Script as ScriptRow
-from extras.scripts import BooleanVar, ObjectVar, Script, StringVar
+from extras.scripts import BooleanVar, ChoiceVar, ObjectVar, Script, StringVar
 from netops_netbox import compare, jobs, preview, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
@@ -207,6 +210,100 @@ class CompareNetwork(Script):
                 f"{len(cables)} cables are reported by the devices and not documented yet; see the output"
             )
         return "\n".join(f"{a.device} {a.name}  <->  {b.device} {b.name}" for a, b in cables)
+
+
+def _netops(script, job, answers):
+    """Run a catalog job and return what it printed; says why when it did not work."""
+    user = script.request.user.username if script.request else "unknown"
+    result = semaphore.run("NetOps", job, answers, f"NetBox {user}: {job}", 600)
+    found = semaphore.result(result["output"]) if result["status"] == "success" else None
+    if found is None:
+        why = semaphore.reason(result["output"]) or f"{result['status']}, see {result['url']}"
+        script.log_failure(f"Did not work: {why}")
+    return found
+
+
+def _blocks(script, blocks):
+    """Log each block of the standard and return its differing lines as text."""
+    lines = []
+    for name, block in blocks.items():
+        said = f"{name}: {block['same']} switches meet it, {block['different']} do not"
+        (script.log_warning if block["different"] else script.log_success)(said)
+        for line, switches in block["lines"].items():
+            lines.append(f"{name:<18} {line}\n{'':<18}   {', '.join(switches)}")
+    return "\n".join(lines)
+
+
+class NewTemplate(Script):
+    class Meta:
+        name = "New template"
+        description = (
+            "Make lines of one switch part of the standard. Opens a proposal; changes no switch"
+        )
+        job_timeout = LONGEST
+        commit_default = True
+        scheduling_enabled = False
+
+    device = ObjectVar(
+        model=Device, query_params=SWITCHES, label="Copy from", description="A switch that has it right"
+    )
+    lines = StringVar(
+        label="Lines that start with",
+        regex=r"^[A-Za-z][A-Za-z0-9 ._/-]{1,60}$",
+        description="For example: ntp server",
+    )
+    block = StringVar(
+        label="Name of the template", regex=r"^[a-z][a-z0-9_]{0,30}$", description="For example: ntp"
+    )
+    rule = ChoiceVar(
+        choices=(
+            ("same", "Every switch must have these lines"),
+            ("absent", "No switch may have lines that start like this"),
+        )
+    )
+
+    def run(self, data, commit):
+        found = _netops(
+            self,
+            "template",
+            {
+                "asset": data["device"].name,
+                "starts": data["lines"].strip(),
+                "block": data["block"],
+                "rule": data["rule"],
+            },
+        )
+        if found is None:
+            return ""
+        self.log_success(
+            f"Proposal ready: {found['proposal']}. It takes effect when somebody merges it."
+        )
+        text = _blocks(self, {data["block"]: found["switches"]})
+        return "\n".join(["Template", *found["template"], "", "Switches that differ", text])
+
+
+class CheckTemplates(Script):
+    class Meta:
+        name = "Check templates"
+        description = "How every switch meets the standard, from the last backups. Changes nothing"
+        job_timeout = LONGEST
+        commit_default = True
+        scheduling_enabled = False
+
+    branch = StringVar(
+        required=False,
+        regex=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$",
+        description="Try a proposal before it is merged: its branch name. Empty: the standard as it is",
+    )
+
+    def run(self, data, commit):
+        found = _netops(self, "template_check", {"branch": data["branch"]} if data["branch"] else {})
+        if found is None:
+            return ""
+        self.log_info(f"{found['in_standard']} of {found['switches']} switches meet the whole standard")
+        if found["not_read_yet"]:
+            self.log_info(f"no backup yet: {', '.join(found['not_read_yet'])}")
+        return _blocks(self, found["blocks"])
 
 
 class Push(Script):

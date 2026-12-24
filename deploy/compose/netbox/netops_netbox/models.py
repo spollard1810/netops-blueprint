@@ -83,3 +83,13 @@ class Endpoint(NetBoxModel):
 
     def get_kind_color(self):
         return EndpointKindChoices.colors.get(self.kind)
+
+
+class SwitchPorts(models.Model):
+    """What a switch's ports and VLANs were when NetBox last looked at its configuration (follow.py)."""
+
+    device = models.OneToOneField(
+        "dcim.Device", models.CASCADE, primary_key=True, related_name="netops_ports", serialize=False
+    )
+    digest = models.CharField(max_length=64, blank=True)  # of that configuration; "" = look again
+    seen = models.JSONField(default=dict)  # {"ports": {name: values}, "vlans": {vid: name}}

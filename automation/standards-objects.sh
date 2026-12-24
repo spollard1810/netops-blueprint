@@ -1,5 +1,5 @@
 #!/bin/sh
-# Apply the configuration standard's NetBox objects from standards/netbox.yml (tools/standards.py): config template,
+# Apply the configuration standard's NetBox objects from standards/ (tools/standards.py): config template,
 # platform assignment, netbox-config-diff platform settings, config contexts. Content comes from the "Standards"
 # data source (this repository, main), so merge first, then:
 #   sh automation/standards-objects.sh plan            -> every API change + its sha256; review it

@@ -10,13 +10,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-from jinja2 import FileSystemLoader
-from jinja2.sandbox import SandboxedEnvironment
 from test_intent import Rows, port
 
-from netops import backup, observed, sections
+from netops import backup, observed, standard
 from netops_inventory.model import Facts, inventory
-from tools import gitea
+from tools import gitea, standards
 
 ROOT = Path(__file__).resolve().parents[1]
 # A fixed copy of a standard for the tests of the comparison itself, so that a company can change standards/ freely.
@@ -128,14 +126,6 @@ class ObservedState(unittest.TestCase):
             self.assertEqual(git(remote, "ls-tree", "--name-only", "main").split(), ["a", "b"])
 
 
-def merge(base, overlay):
-    for key, value in overlay.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict):
-            merge(base[key], value)
-        else:
-            base[key] = value
-
-
 # lab-sw1's NetBox data behind the vlans and interfaces blocks of SANITIZED.
 LAB_SW1_VLANS = ((10, "lab-users"), (20, "lab-servers"))
 LAB_SW1_PORTS = (
@@ -144,31 +134,15 @@ LAB_SW1_PORTS = (
 )
 
 
-def rendered_standard(name, platform, site, device_type=None, interfaces=(), vlans=(), root=EXAMPLE):
-    """What NetBox renders for a device: standards/root.j2 with the config contexts of standards/netbox.yml that
-    apply to it, merged lightest first (NetBox's deep merge: mappings merge, everything else is replaced), and the
-    device's NetBox ports and site VLANs."""
-    doc = yaml.safe_load((root / "standards/netbox.yml").read_text(encoding="utf-8"))
-    facts = {"platforms": platform, "sites": site, "device_types": device_type}
-    context = {}
-    for entry in sorted(doc["contexts"], key=lambda c: c["weight"]):
-        if all(facts.get(key) in entry[key] for key in facts if key in entry):
-            merge(context, yaml.safe_load((root / entry["file"]).read_text(encoding="utf-8")))
-    env = SandboxedEnvironment(loader=FileSystemLoader(str(root)))
-    env.filters["vlan_list"] = sections.vlan_list
-    device = SimpleNamespace(
-        name=name,
-        interfaces=Rows(interfaces),
-        site=SimpleNamespace(vlans=Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)),
-    )
-    return env.get_template("standards/root.j2").render(device=device, **context)
+def rendered_standard(name, platform, site, model="", interfaces=(), vlans=(), root=EXAMPLE):
+    """What NetBox renders for a device."""
+    device = standard.record(name, platform, site, "access", model, interfaces=Rows(interfaces))
+    device.site.vlans = Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)
+    return standard.render(root, device, standard.values(root, platform, site, "access"))
 
 
 def scope(text, platform, root=EXAMPLE):
-    standard = yaml.safe_load(
-        (root / f"standards/platforms/{platform}.yml").read_text(encoding="utf-8")
-    )
-    return observed.standard_scope(text, standard["standard"])
+    return observed.standard_scope(text, standard.values(root, platform, "none")["standard"])
 
 
 class OwnStandard(unittest.TestCase):
@@ -179,21 +153,17 @@ class OwnStandard(unittest.TestCase):
     def test_every_device_can_meet_it(self):
         """What it renders compares equal to itself: no line is rendered that the comparison would not look at, and the
         blocks are in the order they are compared in."""
-        doc = yaml.safe_load((ROOT / "standards/netbox.yml").read_text(encoding="utf-8"))
-        sites = {site for entry in doc["contexts"] for site in entry.get("sites", [])} | {"any-site"}
-        for platform in doc["platforms"]:
-            models = {None} | {
-                model
-                for entry in doc["contexts"]
-                if f"/configlets/{platform}/" in (ROOT / entry["file"]).read_text(encoding="utf-8")
-                for model in entry.get("device_types", [])
-            }
+        entries = standards.load()["contexts"]
+        sites = {site for entry in entries for site in entry.get("sites", [])} | {"any-site"}
+        for platform in standards.load()["platforms"]:
+            files = (ROOT / f"standards/configlets/{platform}").glob("*.*.j2")
+            models = {""} | {path.name.split(".")[1] for path in files}
             ports = [
                 port(self.PORTS.get(platform, "Ethernet") + "1", "a user", mode="access", untagged=10),
                 port(self.PORTS.get(platform, "Ethernet") + "2", "a switch", mode="tagged-all"),
             ]
             for site in sorted(sites):
-                for model in sorted(models, key=str):
+                for model in sorted(models):
                     with self.subTest(platform=platform, site=site, model=model):
                         text = rendered_standard(
                             "switch-1", platform, site, model, ports, [(10, "users")], root=ROOT
@@ -279,7 +249,7 @@ class ConfigurationStandard(unittest.TestCase):
         self.assertIn("banner login ^C\nAuthorized access only. Activity is logged.\n^C\n", owned)
         self.assertNotIn("line vty", owned)
         generic = rendered_standard("access-02", "ios", "hq")
-        c2960x = rendered_standard("access-02", "ios", "hq", "ws-c2960x-48fpd-l")
+        c2960x = rendered_standard("access-02", "ios", "hq", "WS-C2960X-48FPD-L")
         self.assertNotIn("chassis-id", generic)
         self.assertIn("snmp-server chassis-id access-02\n", c2960x)
 

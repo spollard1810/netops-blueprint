@@ -9,6 +9,8 @@ dependencies = [
   # Same version netbox-config-diff installs in NetBox (deploy/compose/netbox/plugin-requirements.txt): the branch
   # preview there and the push job here compute identical lines (netops/sections.py).
   "hier-config==2.3.1",
+  # Tries the standard on every switch before it is merged (netops/standard.py).
+  "Jinja2==3.1.6",
 ]
 
 [project.optional-dependencies]

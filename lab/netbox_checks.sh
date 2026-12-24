@@ -5,7 +5,7 @@
 # Needs Docker and about five minutes, most of it one database migration.
 set -eu
 cd "$(dirname "$0")/.."
-[ "$#" -gt 0 ] || set -- lab/intent_check.py lab/endpoints_check.py lab/onboard_check.py lab/ion_check.py lab/compare_check.py lab/netdisco_check.py
+[ "$#" -gt 0 ] || set -- lab/intent_check.py lab/endpoints_check.py lab/onboard_check.py lab/ion_check.py lab/compare_check.py lab/follow_check.py lab/netdisco_check.py
 image() { grep -oE "$1[^ ]*@sha256:[0-9a-f]+" "$2" | head -1; }
 postgres=$(image postgres: deploy/compose/services/postgres.yaml) valkey=$(image valkey/valkey: deploy/compose/services/cache.yaml)
 [ -n "$postgres" ] && [ -n "$valkey" ] || { echo 'Image names not found in deploy/compose/services' >&2; exit 1; }

@@ -324,6 +324,17 @@ def schedules(names):
 def config_views():
     """The observed-state repository and NetBox's view of it and of the standard."""
     script("review-setup.sh")
+    store = Vault()
+    if not store.get("observed/read"):
+        token = stored("gitea-token-observed")
+        store.put("observed/read", url="https://gitea.netops.internal", token=token)
+    if not store.get("gitea/propose"):
+        # May push branches, so that a form in NetBox can propose a change. main is protected (gitops/gitea).
+        _gitea_user("netops-proposer", "--random-password")
+        path = f"/repos/{BLUEPRINT}/collaborators/netops-proposer"
+        gitea().call("PUT", path, {"permission": "write"})
+        token = _gitea_token("netops-proposer", "write:repository").strip()
+        store.put("gitea/propose", url="https://gitea.netops.internal", token=token)
 
 
 def jobs():

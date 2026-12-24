@@ -14,7 +14,6 @@ from lab.devices.ios.emulator import Shell, Switch, Terminal
 from netops import collectors, observed, oxidized, sections
 from netops.catalog import definition
 from netops_inventory.model import inventory
-from tools import intent_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = (ROOT / "lab/devices/configs/lab-ios1.cfg").read_text(encoding="utf-8")
@@ -39,7 +38,7 @@ def send(shell, changes):
 class Push(unittest.TestCase):
     def setUp(self):
         self.shell = Shell(Switch(SEED))
-        self.now = intent_baseline.parse(sections.owned(self.running(), STANDARD, STANDARD["push"]))
+        self.now = sections.parse(sections.owned(self.running(), STANDARD, STANDARD["push"]))
 
     def running(self):
         return self.shell.run("show running-config")

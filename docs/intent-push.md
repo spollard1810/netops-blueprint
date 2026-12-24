@@ -21,7 +21,7 @@ Each platform standard lists the blocks NetBox pushes (`push:` in `standards/pla
 
 | Block | NetBox data | Switch lines (EOS / IOS) |
 |---|---|---|
-| `vlans` | IPAM > VLANs assigned to the device's **site** (VLAN 1 is never listed) | `vlan <id>` + `name <name>` |
+| `vlans` | IPAM > VLANs of the device's **site**; one with the tag `found-on-switch` only where the switch has or uses it | `vlan <id>` + `name <name>` |
 | `interfaces` | Every Ethernet port of the device (`Ethernet*`; IOS: `GigabitEthernet*`, `TenGigabitEthernet*`, ... without the management port `GigabitEthernet0/0`) | see below |
 
 | Port field in NetBox | Line |
@@ -39,6 +39,22 @@ are compared in **Standard compliance** but never pushed; they change by pull re
 
 How the lines are written lives in the configlets: `standards/configlets/<platform>/vlans.j2` and `interfaces.j2`.
 Which running-config lines a block owns: `owns` (block header) and `children` (lines inside it) in the platform file.
+
+## People keep using the command line
+
+That is fine: **NetBox follows the switches.** Every few minutes it compares each switch's last backup with the one before. What
+somebody changed on a port (description, state, mode, VLANs) goes into NetBox by itself, with the name `switch-sync` in the change
+log. After a change by hand this takes up to an hour, because backups run hourly.
+
+| Situation | What happens |
+|---|---|
+| Changed on the switch | NetBox takes it over |
+| Merged in NetBox, not pushed yet | NetBox keeps it; the switch gets it with the push |
+| Both | NetBox keeps its value. Operations > Jobs > **Changes made on switches** names the port; *Plan push* shows the difference |
+| A VLAN that was not in NetBox | added to the site with the tag `found-on-switch`: it stays with the switches that have it. Remove the tag to want it on every switch of the site |
+| A port with a `dynamic` mode | its description and state follow; NetBox has no such mode |
+
+Nothing is ever put back on a switch by itself. A push happens only when somebody presses the button.
 
 ## Make a change
 

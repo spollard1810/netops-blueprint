@@ -2,8 +2,8 @@
 
 Oxidized only fetches and stores; the encrypted archive stays written by `backup.save`.
 Targets come exclusively from the device list NetBox writes. `store` fails closed: when the
-hardware identity cannot be parsed from Oxidized's model comment header, or does not match the
-device's catalog model (a model the catalog lacks: its hostname in NetBox), nothing is committed. With OBSERVED_REMOTE set it then publishes
+hardware identity cannot be parsed from Oxidized's model comment header, or neither the model nor the hostname is
+the one NetBox has, nothing is committed. With OBSERVED_REMOTE set it then publishes
 the managed lines in plain text (netops.observed) for NetBox's config views, branch preview and config diff.
 Oxidized fetches every switch hourly; with NETOPS_ARCHIVE_STATE set (the container's tmpfs) an unchanged fetch
 makes no archive commit, except once a day so the receipt that proves the switch's identity stays current
@@ -22,7 +22,7 @@ from netops_inventory.model import PLATFORMS, Device, Facts
 from netops_inventory.onboard import slug
 
 from . import backup, collectors, observed
-from .catalog import definition, known
+from .catalog import exact, same
 
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
@@ -138,9 +138,9 @@ def store(device: Device, path: Path, library: Path) -> str:
     header, body = split(text)
     facts = parse(device.platform, header, body)
     hostname = re.search(r"(?im)^(?:hostname|switchname)\s+\"?([^\s\"]+)", body)
-    if known(library, device):
-        definition(library, device, facts)
-    elif hostname and slug(hostname[1].split(".")[0]) != slug(device.name):
+    known = exact(library, device.platform, device.model)
+    named = hostname and slug(hostname[1].split(".")[0]) == slug(device.name)
+    if hostname and not named and not (known and same(known, device.platform, facts.model)):
         raise ValueError("the switch at this address has another hostname")
     if not hostname or re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", body):
         raise ValueError("running configuration missing, paged or rejected")

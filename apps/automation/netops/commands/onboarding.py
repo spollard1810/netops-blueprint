@@ -1,17 +1,15 @@
 """Import a source's devices into NetBox (netops.onboarding)."""
 
 import json
-import re
-import subprocess
 import tempfile
 from importlib import import_module
 from pathlib import Path
 
 from netops_inventory import onboard
 
-from .. import Refused
-from ..netbox import NetBox
-from ..onboarding import Import, every
+from .. import Refused, branches
+from ..netbox import NetBox, every
+from ..onboarding import Import
 from ..router_details import Details
 from . import emit
 
@@ -45,20 +43,12 @@ def run(args, devices, device):
 
 def _from_branch(branch, source, settings, folder):
     """Put the two reviewed files as they are on `branch` into `folder`. Nothing else of the branch is used."""
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}", branch) or ".." in branch:
-        raise Refused("invalid branch name")
-
-    def git(*command):
-        done = subprocess.run(["git", *command], capture_output=True, text=True, timeout=60)
-        return done.stdout if done.returncode == 0 else None
-
-    if git("fetch", "-q", "--depth=1", "origin", f"refs/heads/{branch}") is None:
-        raise Refused(f"there is no branch {branch} in Gitea")
+    branches.fetch(branch)
     for name, target in (
         (f"inventory/mappings/{source}.yml", f"{source}.yml"),
         (settings.as_posix(), "onboarding.yml"),
     ):
-        if (text := git("show", f"FETCH_HEAD:{name}")) is not None:
+        if (text := branches.text(name)) is not None:
             (folder / target).write_text(text, encoding="utf-8")
     return folder / "onboarding.yml"
 

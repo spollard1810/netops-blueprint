@@ -74,52 +74,6 @@ def observed(device):
     return _call(os.environ["GITEA_INTERNAL"], f"token {token}", "GET", path, raw=True)
 
 
-def parse(owned):
-    """{vlans: {vid: name}, ports: {name: {description, enabled, mode, untagged, tagged}}, dynamic: [port], implicit:
-    [port]} from owned blocks. dynamic: the switch negotiates the mode, which NetBox cannot express. implicit: an
-    access VLAN without a mode line, so a push would add `switchport mode access` (IOS)."""
-    dynamic, implicit = [], []
-    vlans, ports = {}, {}
-    for block in sections.heads(owned.get("vlans", [])):
-        vid = int(block[0].split()[1])
-        names = [line.split(None, 1)[1] for line in block[1:] if line.strip().startswith("name ")]
-        vlans[vid] = names[0] if names else f"VLAN{vid:04d}"
-    for block in sections.heads(owned.get("interfaces", [])):
-        lines = [line.strip() for line in block[1:]]
-        value = {
-            "description": next(
-                (line.split(None, 1)[1] for line in lines if line.startswith("description ")), ""
-            ),
-            "enabled": "shutdown" not in lines,
-            "mode": None,
-            "untagged": None,
-            "tagged": [],
-        }
-        settings = {
-            m.group(1): m.group(2)
-            for line in lines
-            if (m := re.match(r"switchport (.+?) (\S+)$", line))
-        }
-        if settings.get("mode") == "trunk":
-            allowed = settings.get("trunk allowed vlan")
-            value["mode"] = "tagged" if allowed is not None else "tagged-all"
-            value["tagged"] = sections.vlan_ids(allowed) if allowed is not None else []
-            value["untagged"] = (
-                int(settings["trunk native vlan"]) if "trunk native vlan" in settings else None
-            )
-        elif "access vlan" in settings or settings.get("mode") == "access":
-            # IOS prints `switchport mode access` alone for an access port in VLAN 1 (NetBox: no untagged VLAN).
-            value["mode"] = "access"
-            value["untagged"] = int(settings["access vlan"]) if "access vlan" in settings else None
-        name = block[0].split()[1]
-        if any(line.startswith("switchport mode dynamic") for line in lines):
-            dynamic.append(name)
-        elif "access vlan" in settings and "mode" not in settings:
-            implicit.append(name)
-        ports[name] = value
-    return {"vlans": vlans, "ports": ports, "dynamic": dynamic, "implicit": implicit}
-
-
 def main(argv):
     if len(argv) < 2 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}", argv[0]):
         raise SystemExit("usage: python -m tools.intent_baseline BRANCH DEVICE...")
@@ -138,7 +92,7 @@ def main(argv):
         if sections.cloudvision(devices[name].platform, config) and not exception(devices[name]):
             raise SystemExit(f"{name}: {sections.CLOUDVISION}")
         owned = sections.owned(config, standard, standard["push"])
-        found[name] = {"netbox": nb_device[0], **parse(owned)}
+        found[name] = {"netbox": nb_device[0], **sections.parse(owned)}
         if ports := found[name]["dynamic"]:
             raise SystemExit(
                 f"{name}: these ports negotiate their mode; set `switchport mode access` or `trunk` on the switch "

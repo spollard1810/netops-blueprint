@@ -27,6 +27,8 @@ MESSAGE = (
 )
 # Set by Branching's pre_merge/pre_revert signals in the process that replays the branch.
 replaying = ContextVar("netops_replaying", default=False)
+# Set while NetBox takes over what somebody changed on a switch (follow.py): the switch has it already.
+following = ContextVar("netops_following", default=False)
 
 
 def _start(**kwargs):
@@ -43,7 +45,7 @@ def _on_main():
     from netbox_branching.contextvars import active_branch
     from netbox_branching.models import Branch
 
-    if active_branch.get() is not None:
+    if active_branch.get() is not None or following.get():
         return False
     if replaying.get():
         # pre_merge is not always followed by post_merge (an empty or failed merge returns early), so also

@@ -3,9 +3,11 @@
   guard.py      intent (interfaces, VLANs) changes only inside a branch: the gap the commercial NetBox Changes
                 plugin fills (`protect_main`), nothing more
   sections.py   copied at build from apps/automation/netops/sections.py: owned lines and the exact changes, shared
-                with the push job; its `vlan_list` is the Jinja filter the standard's configlets use
+                with the push job; `vlan_list` and `site_vlans` are the Jinja filters the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
   compare.py    where NetBox and what Netdisco read disagree, and the cables the devices report
+  follow.py     takes over what somebody changed on a switch by hand (ports, VLANs), never over an unpushed change here
+  home.py       NetOps > Start: what needs attention, what changed, and the everyday tasks
   compliance.py re-runs netbox-config-diff's compliance when the observed configs, the standard or a branch merge
                 change what it compares (no schedule)
   models.py     Endpoint: where each MAC address is plugged in now, with list, tabs, search and API (views.py, ...)
@@ -13,7 +15,7 @@
                 stores only what changed
   semaphore.py  starts the push job in Semaphore for the Plan and Push scripts
   template_content.py  Branch preview / Plan push / Push buttons on a switch's device page
-  migrations/   registers the scripts in deploy/compose/netbox/scripts/netops.py
+  migrations/   the tables, and registers the scripts in deploy/compose/netbox/scripts/netops.py
 
 Settings (deploy/compose/netbox/plugins.py): semaphore_internal, semaphore_url, semaphore_token_file,
 observed_source, standards_source, compliance_name_template.
@@ -24,7 +26,7 @@ from netbox.plugins import PluginConfig
 from . import sections
 
 # Jinja filters for config templates (PluginConfig.jinja_filters names this attribute).
-JINJA_FILTERS = {"vlan_list": sections.vlan_list}
+JINJA_FILTERS = {"vlan_list": sections.vlan_list, "site_vlans": sections.site_vlans}
 
 
 class NetOpsConfig(PluginConfig):

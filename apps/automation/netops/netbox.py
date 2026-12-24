@@ -12,6 +12,15 @@ def slug(value):
     return re.sub("[^a-z0-9]+", "-", value.lower()).strip("-")
 
 
+def every(nb, path, **params):
+    rows = []
+    while True:
+        page = nb.api("GET", path, params={**params, "limit": 500, "offset": len(rows)})
+        rows += page["results"]
+        if not page["next"]:
+            return rows
+
+
 class NetBox:
     def __init__(self, apply=False):
         self.url = endpoint("NETBOX_URL") + "/api/"

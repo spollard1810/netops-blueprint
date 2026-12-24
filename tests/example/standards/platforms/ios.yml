@@ -1,23 +1,22 @@
 # Cisco IOS / IOS-XE: NetBox config context "Standard - platform ios" (assigned to NetBox platform ios).
-# Same keys as standards/platforms/eos.yml. Model-specific configlets: standards/models/*.yml.
+# Same keys as standards/platforms/eos.yml.
 standard:
   order: [hostname, dns, vlans, interfaces, aaa, logging, snmp, snmp_acl, ntp, banner]
   push: [vlans, interfaces]
   blocks:
-    hostname: {configlet: standards/configlets/ios/hostname.j2, owns: '^hostname '}
-    dns: {configlet: standards/configlets/ios/dns.j2, owns: '^ip name-server '}
-    vlans: {configlet: standards/configlets/ios/vlans.j2, owns: '^vlan \d', children: '^\s+name '}
+    hostname: {owns: '^hostname '}
+    dns: {owns: '^ip name-server '}
+    vlans: {owns: '^vlan \d', children: '^\s+name '}
     # Physical ports only (the configlet's `physical` prefixes must select the same ports), without the dedicated
     # management port (GigabitEthernet0/0 on Catalyst 9000/3850, FastEthernet0 on 2960; NetBox: Management only).
     interfaces:
-      configlet: standards/configlets/ios/interfaces.j2
       owns: '^interface (?!(?:GigabitEthernet0/0|FastEthernet0)$)(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|FortyGigabitEthernet|HundredGigE)\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
-    aaa: {configlet: standards/configlets/ios/aaa.j2, owns: '^tacacs server '}
-    logging: {configlet: standards/configlets/ios/logging.j2, owns: '^logging host '}
-    snmp: {configlet: standards/configlets/ios/snmp.j2, owns: '^snmp-server (?:contact|location|chassis-id) '}
-    snmp_acl: {configlet: standards/configlets/ios/snmp_acl.j2, owns: '^ip access-list standard SNMP-ACL$'}
-    ntp: {configlet: standards/configlets/ios/ntp.j2, owns: '^ntp server '}
-    banner: {configlet: standards/configlets/ios/banner.j2, owns: '^banner (?:login|motd) '}
+    aaa: {owns: '^tacacs server '}
+    logging: {owns: '^logging host '}
+    snmp: {owns: '^snmp-server (?:contact|location|chassis-id) '}
+    snmp_acl: {owns: '^ip access-list standard SNMP-ACL$'}
+    ntp: {owns: '^ntp server '}
+    banner: {owns: '^banner (?:login|motd) '}
   ignore:
     - '^ +key \d* ?<secret hidden>$'

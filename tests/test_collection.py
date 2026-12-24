@@ -232,9 +232,11 @@ class IdentityTests(unittest.TestCase):
     def test_store_commits_nothing_when_identity_fails(self, save):
         cases = {
             "unparseable": (DEV["access-01"], OUTPUT["access-01"].replace("C9300-24T", "", 2)),
-            "inventory mismatch": (
+            "another switch": (
                 DEV["core-01"],
-                OUTPUT["core-01"].replace("N9K-C93180YC-EX", "N9K-OTHER"),
+                OUTPUT["core-01"]
+                .replace("N9K-C93180YC-EX", "N9K-OTHER")
+                .replace("hostname core-01", "hostname core-02"),
             ),
             "rejected config": (
                 DEV["core-01"],
@@ -313,7 +315,7 @@ class NetdiscoFactsTests(unittest.TestCase):
 
 
 class UnknownModel(unittest.TestCase):
-    """A model the catalog lacks is still backed up, once its hostname proves the switch is the right one."""
+    """A model NetBox does not have right is still backed up, once its hostname proves the switch is the right one."""
 
     def store(self, hostname):
         device = replace(DEV["leaf-01"], model="Arista from SolarWinds")

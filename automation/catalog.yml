@@ -21,7 +21,10 @@ surveys:
   after_rev: {title: After revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}
   before_rev: {title: Before revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}
   recorder: {title: Recorder, description: "Registered recorder name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
-  branch: {title: Git branch, description: "Preview an unmerged change to the mapping or settings. Empty: what is merged.", pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$', required: false}
+  branch: {title: Git branch, description: "Try an unmerged change. Empty: what is merged.", pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$', required: false}
+  block: {title: Block, description: "Name of the new block, for example ntp", pattern: '^[a-z][a-z0-9_]{0,30}$', required: true}
+  starts: {title: Lines start with, description: "For example: ntp server", pattern: '^[A-Za-z][A-Za-z0-9 ._/-]{1,60}$', required: true}
+  rule: {title: Rule, description: "same: every switch has these lines. absent: no switch may have them", pattern: '^(same|absent)$', required: true}
   annotation: {title: Camera, description: "Registered camera annotation name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   mac_address: {title: MAC address, description: "One MAC address", pattern: '^[0-9A-Fa-f:.-]{12,32}$', required: true}
 
@@ -49,6 +52,13 @@ jobs:
   # inventory/onboarding.yml and inventory/mappings/solarwinds.yml.
   onboard_check: {access: read, scope: visible-orion-nodes, output: import-report, survey: [branch], argv: [onboard, solarwinds, "--branch={{ branch | default('') }}"]}
   onboard: {access: write, scope: visible-orion-nodes, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, solarwinds, --apply], schedule: "20 * * * *"}
+  # What an import cannot know: exact model, serial number, firmware and ports, from the switch's last backup and Netdisco.
+  # Fills in only what is empty; reports where NetBox says something else.
+  hardware: {access: write, scope: listed-switches, target: netbox-model-serial-firmware-ports, approval: reviewed-policy-file, survey: [], argv: [hardware, --apply], schedule: "40 * * * *"}
+  # The configuration standard (docs/standards.md), started from the forms in NetBox. Neither contacts a switch: they use the
+  # last backups. `template` opens a pull request, which a person merges.
+  template: {access: read, scope: one-switch-configuration, output: pull-request, survey: [asset, block, starts, rule], argv: [template, "{{ asset }}", "--block={{ block }}", "--lines={{ starts }}", "--rule={{ rule }}"]}
+  template_check: {access: read, scope: standard-against-last-backups, output: differences-per-block, survey: [branch], argv: [template-check, "--branch={{ branch | default('') }}"]}
   # The same for ION routers from Prisma SD-WAN, with their interfaces, addresses, LAN networks and WAN circuits.
   onboard_ion_check: {access: read, scope: tenant-service-group, output: import-report, survey: [branch], argv: [onboard, ion, "--branch={{ branch | default('') }}"]}
   onboard_ion: {access: write, scope: tenant-service-group, target: netbox-sites-devices-circuits, approval: reviewed-policy-file, survey: [], argv: [onboard, ion, --apply], schedule: "35 * * * *"}

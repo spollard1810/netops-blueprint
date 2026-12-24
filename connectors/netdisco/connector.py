@@ -67,6 +67,20 @@ WHERE p.remote_ip IS NOT NULL AND p.up = 'up' AND NOT coalesce(q.remote_is_phone
 ALIASES = "SELECT host(alias) AS alias, host(ip) AS address FROM device_ip"
 
 
+# The ports a switch has, by every address it is known under. No subinterfaces, VLANs, tunnels or stacking ports.
+PORTS = """
+SELECT host(n.address) AS address, array_agg(p.port ORDER BY p.port) AS ports
+FROM device_port p
+JOIN (SELECT ip, ip AS address FROM device UNION SELECT ip, alias FROM device_ip) n ON n.ip = p.ip
+WHERE (p.type = 'ethernetCsmacd' AND p.port !~ '[.:]') OR p.port ~* '^port-channel[0-9]+$'
+GROUP BY n.address
+"""
+
+
+def ports():
+    return {row["address"]: row["ports"] for row in _query(PORTS)}
+
+
 def discovered():
     return {
         "devices": _query(DISCOVERED),

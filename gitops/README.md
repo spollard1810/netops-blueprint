@@ -11,7 +11,7 @@ No secret value belongs here (tests/test_gitops.py rejects credential material).
 | `netbox/extras.yml` | optional config and export templates (empty) | same | same |
 | `semaphore/*.tf` | Semaphore projects, repository, inventory, OpenBao variable groups, one template per catalog job, schedules | `automation/semaphore-objects.sh` | OpenTofu + `CruGlobal/semaphoreui` provider |
 | `gitea/branches.yml` | branch protection: no direct push to `main`, required checks, `required_approvals` | `automation/gitea-objects.sh` (plan / apply sha256) | Gitea API (`tools/gitea.py`) |
-| `../standards/netbox.yml` | the configuration standard: config template, config contexts, netbox-config-diff platform settings ([docs/standards.md](../docs/standards.md)) | `automation/standards-objects.sh` (plan / apply sha256) | NetBox API (`tools/standards.py`) |
+| `../standards/` | the configuration standard: config template, config contexts, netbox-config-diff platform settings ([docs/standards.md](../docs/standards.md)) | `automation/standards-objects.sh` (plan / apply sha256) | NetBox API (`tools/standards.py`) |
 
 Jobs are not listed here: `semaphore/main.tf` reads [automation/catalog.yml](../automation/catalog.yml) and creates
 the templates from it. Add a job there (argv, survey, optional schedule) and its credentials in

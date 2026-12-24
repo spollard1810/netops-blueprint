@@ -3,6 +3,7 @@ from netbox.plugins import PluginMenu, PluginMenuItem
 menu = PluginMenu(
     label="NetOps",
     groups=(
+        ("Overview", (PluginMenuItem(link="plugins:netops_netbox:home", link_text="Start"),)),
         (
             "Where is it plugged in?",
             (

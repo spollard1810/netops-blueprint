@@ -1,5 +1,5 @@
 """Background jobs of the NetBox worker, every few minutes: Endpoint sync keeps NetOps > Endpoints current from what
-Netdisco knows; Endpoint types adds what ClearPass says a device is; Device list writes which devices the other services may contact (device_list.py).
+Netdisco knows; Endpoint types adds what ClearPass says a device is; Changes made on switches takes over ports and VLANs (follow.py); Device list writes which devices the other services may contact (device_list.py).
 
 No service of its own and no switch contact. Runs are listed under Operations > Jobs; without NETDISCO_DSN the endpoint sync does nothing.
 """
@@ -10,7 +10,7 @@ from importlib import import_module
 from dcim.models import Device
 from netbox.jobs import JobRunner, system_job
 
-from . import device_list, sync
+from . import device_list, follow, sync
 from .models import Endpoint
 
 SOURCE = "netdisco"
@@ -95,6 +95,25 @@ class EndpointTypes(JobRunner):
         self.logger.info(f"{counts['found']} endpoints known to ClearPass, {counts['changed']} changed")
         if absent:
             self.logger.warning(f"ClearPass does not send: {', '.join(absent)}")
+
+
+@system_job(interval=MINUTES)
+class SwitchChanges(JobRunner):
+    class Meta:
+        name = "Changes made on switches"
+
+    def run(self, *args, **kwargs):
+        done = follow.run()
+        for name, result in done.items():
+            if result["taken"]:
+                self.logger.info(f"{name}: took over {', '.join(result['taken'])}")
+            if result["kept"]:
+                self.logger.warning(
+                    f"{name}: changed on the switch and in NetBox; NetBox keeps its value: "
+                    f"{', '.join(result['kept'])}"
+                )
+        if not done:
+            self.logger.info("nobody changed a port or a VLAN")
 
 
 @system_job(interval=MINUTES)

@@ -1,10 +1,18 @@
 {#- The configuration standard: one NetBox config template ("Configuration standard") for every platform.
-    The device's platform context (standards/platforms/<platform>.yml) lists the blocks in order and the configlet
-    that renders each one; the values come from the config contexts in standards/contexts/ (and standards/models/).
-    netbox-config-diff compares the result with standard/<device>.cfg from the "Observed state" data source. -#}
+    standards/platforms/<platform>.yml lists the blocks in order. A block's lines are in the most specific file there is
+    for the device's part number: C9300-48P takes snmp.c9300-48p.j2, else snmp.c9300.j2, else snmp.j2. The values come
+    from standards/contexts/. netbox-config-diff compares the result with standard/<device>.cfg from the "Observed state"
+    data source. netops.standard renders the same files outside NetBox. -#}
+{%- set parts = (device.device_type.part_number or device.device_type.model) | lower | replace(' ', '-') -%}
+{%- set parts = parts.split('-') -%}
 {%- set out -%}
 {%- for name in standard.order %}
-{% include standard.blocks[name].configlet %}
+{%- set block = 'standards/configlets/' ~ device.platform.slug ~ '/' ~ name -%}
+{%- set files = namespace(names=[block ~ '.j2']) -%}
+{%- for _ in parts -%}
+{%- set files.names = [block ~ '.' ~ parts[:loop.index] | join('-') ~ '.j2'] + files.names -%}
+{%- endfor %}
+{% include files.names %}
 {%- endfor %}
 {%- endset -%}
 {%- for line in out.splitlines() if line.strip() %}{{ line }}
