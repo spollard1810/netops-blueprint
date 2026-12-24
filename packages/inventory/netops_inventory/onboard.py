@@ -107,6 +107,7 @@ def placeholder_descriptions(path):
         raise ValueError(f"{path}: placeholder_descriptions is a list of descriptions")
     return set(words)
 
+
 def networks(path):
     """The management networks in inventory/onboarding.yml (examples/onboarding.yml)."""
     settings = _settings(path)

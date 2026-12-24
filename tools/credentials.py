@@ -65,6 +65,19 @@ def automatic(doc, catalog=CATALOG):
     return sorted(paths)
 
 
+def actions(doc, catalog=CATALOG):
+    """Paths of the port actions."""
+    jobs = yaml.safe_load(Path(catalog).read_text(encoding="utf-8"))["jobs"]
+    return sorted(
+        {
+            p
+            for name, job in jobs.items()
+            if job.get("approval") == "port-rules"
+            for p in doc["jobs"][name]
+        }
+    )
+
+
 def _glob(path):
     return path.replace("{recorder}", "*")
 

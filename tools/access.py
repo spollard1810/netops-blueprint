@@ -52,8 +52,10 @@ def load(path=FILE):
     for account in viewers:
         claim(account, "viewers")
     for account, projects in services.items():
-        if not isinstance(projects, list) or not projects or set(projects) - {"read", "write"}:
-            raise ValueError(f"service {account}: projects must be a non-empty list of read, write")
+        if not isinstance(projects, list) or not projects or set(projects) - {"read", "write", "act"}:
+            raise ValueError(
+                f"service {account}: projects must be a non-empty list of read, write, act"
+            )
         claim(account, "services")
     return doc
 

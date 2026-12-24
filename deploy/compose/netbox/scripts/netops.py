@@ -193,6 +193,7 @@ def _port_job(script, job, port, **answers):
         return None
     return result["output"]
 
+
 class ShowPort(Script):
     class Meta:
         name = "Show port"
@@ -210,6 +211,7 @@ class ShowPort(Script):
             return ""
         self.log_success(f"{data['port']} read", obj=data["port"])
         return semaphore.printed(output, "Show the port")
+
 
 class PortAction(Script):
     class Meta:
@@ -250,6 +252,7 @@ class PortAction(Script):
             return ""
         self.log_success(f"{port}: done. It is noted in the port's journal.", obj=port)
         return semaphore.printed(output, "Show the port") if action == "cable" else ""
+
 
 class CompareNetwork(Script):
     class Meta:

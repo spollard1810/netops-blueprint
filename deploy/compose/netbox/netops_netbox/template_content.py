@@ -18,6 +18,7 @@ BUTTONS = (
 
 PORT = (("ShowPort", "Show port", "secondary"), ("PortAction", "Port action", "primary"))
 
+
 def _links(user, buttons, query):
     from extras.models import Script
 
@@ -30,6 +31,7 @@ def _links(user, buttons, query):
     return format_html_join(
         " ", '<a class="btn btn-sm btn-{}" href="{}">{}</a>', allowed
     ) or format_html("")
+
 
 class DeviceButtons(PluginTemplateExtension):
     models = ["dcim.device"]

@@ -109,6 +109,7 @@ def printed(output, task):
     said = json.loads(found[0])["msg"] if found else {}
     return "\n\n".join("\n".join([heading, *lines]) for heading, lines in said.items())
 
+
 def reason(output):
     """Why a `netops` job refused, in its own words, or ""."""
     found = re.search(r"refused: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)

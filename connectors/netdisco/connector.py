@@ -101,9 +101,11 @@ def uplinks(address):
     info = around["switches"].get(known)
     return {port for switch, port in around["uplinks"] if switch == known}, bool(info and info["fresh"])
 
+
 def gives_power(address, port):
     """Whether the port powers a device at the moment."""
     return any(row["status"] == "deliveringPower" for row in _query(POWER, address=address, port=port))
+
 
 def discovered():
     return {
