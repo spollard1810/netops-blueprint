@@ -13,8 +13,8 @@ mkdir "$work/own" "$work/none"
 cp examples/syslog.conf "$work/own/"
 
 # Without any rule of one's own it must start just as well.
-docker run --rm --user 0 --tmpfs /var/lib/syslog-ng -v "$PWD/deploy/compose/syslog/syslog-ng.conf:/etc/syslog-ng/syslog-ng.conf:ro" \
-    -v "$work/none:/etc/syslog-ng/own:ro" -e 'SYSLOG_FROM=netmask("0.0.0.0/32")' -e FLOWS_TOKEN=none \
+docker run --rm --user 0 --tmpfs /var/lib/syslog-ng -v "$PWD/deploy/compose/syslog:/etc/syslog-ng:ro" \
+    -v "$work/none:/etc/syslog-own:ro" -e 'SYSLOG_FROM=netmask("0.0.0.0/32")' -e FLOWS_TOKEN=none \
     --entrypoint syslog-ng "$image" --syntax-only
 
 cat > "$work/web.py" << 'EOF'
@@ -46,7 +46,7 @@ docker run -d --name "$name-web" --network "$name" --network-alias oxidized --ne
     -v "$work:/work:ro" "$python" python /work/web.py > /dev/null
 docker run -d --name "$name" --network "$name" --network-alias syslog --user 0:0 --read-only --cap-drop ALL \
     --security-opt no-new-privileges:true --tmpfs /var/lib/syslog-ng --tmpfs /tmp -v /srv/syslog \
-    -v "$PWD/deploy/compose/syslog/syslog-ng.conf:/etc/syslog-ng/syslog-ng.conf:ro" -v "$work/own:/etc/syslog-ng/own:ro" \
+    -v "$PWD/deploy/compose/syslog:/etc/syslog-ng:ro" -v "$work/own:/etc/syslog-own:ro" \
     -e 'SYSLOG_FROM=netmask("203.0.113.1/32")' -e FLOWS_TOKEN=lab-token "$image" > /dev/null
 tries=0
 until docker exec "$name" syslog-ng-ctl healthcheck > /dev/null 2>&1; do

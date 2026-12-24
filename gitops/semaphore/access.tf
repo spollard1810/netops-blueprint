@@ -10,7 +10,9 @@ locals {
   # Service accounts (automation/access.yml `services`): Task Runner in each listed project.
   services = flatten([
     for account, projects in local.access.services : [
-      for project in projects : { key = "${project}/${lower(account)}", project = project, username = account }
+      # Whoever may push may also restart a port.
+      for project in distinct(concat(projects, contains(projects, "write") ? ["act"] : [])) :
+      { key = "${project}/${lower(account)}", project = project, username = account }
     ]
   ])
 
@@ -23,6 +25,9 @@ locals {
     } if can(roles.privileged) },
     { for person, roles in local.access.people : "auto/${lower(roles.privileged)}" => {
       project = "auto", username = roles.privileged, role = "task_runner"
+    } if can(roles.privileged) },
+    { for person, roles in local.access.people : "act/${lower(roles.privileged)}" => {
+      project = "act", username = roles.privileged, role = "task_runner"
     } if can(roles.privileged) },
     { for account in local.access.viewers : "read/${lower(account)}" => {
       project = "read", username = account, role = "guest"

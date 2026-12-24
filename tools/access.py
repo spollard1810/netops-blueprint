@@ -18,8 +18,8 @@ FILE = ROOT / "automation" / "access.yml"
 if not FILE.exists():  # not installed yet: setup.sh starts from this one
     FILE = ROOT / "examples" / "access.yml"
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,127}")
-READ, AUTO, WRITE = "NetOps", "NetOps automatic", "NetOps write"
-PROJECTS = {"read": READ, "auto": AUTO, "write": WRITE}
+READ, AUTO, WRITE, ACT = "NetOps", "NetOps automatic", "NetOps write", "NetOps actions"
+PROJECTS = {"read": READ, "auto": AUTO, "write": WRITE, "act": ACT}
 
 
 def load(path=FILE):
@@ -65,9 +65,10 @@ def members(doc):
     write = {
         roles["privileged"]: "task_runner" for roles in doc["people"].values() if "privileged" in roles
     }
-    out = {READ: read, AUTO: dict(write), WRITE: write}
+    out = {READ: read, AUTO: dict(write), ACT: dict(write), WRITE: write}
     for account, projects in doc["services"].items():
-        for project in projects:
+        # Whoever may push may also restart a port.
+        for project in {*projects, *(["act"] if "write" in projects else [])}:
             out[PROJECTS[project]][account] = "task_runner"
     return out
 

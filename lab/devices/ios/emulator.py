@@ -68,6 +68,7 @@ PORT_ORDER = (
     "switchport nonegotiate",
     "no ip address",
     "ip address",
+    "power inline",
     "shutdown",
     "snmp trap",
     "spanning-tree",
@@ -709,6 +710,26 @@ def _(shell):
     return out
 
 
+@rule("exec", "show interfaces <interface>")
+def _(shell, name):
+    block = shell.switch.exact(f"interface {name}")
+    if block is None:
+        raise invalid(16)
+    state = "administratively down" if " shutdown" in block else "down"
+    return f"{name} is {state}, line protocol is down (disabled)\n"
+
+
+@rule("exec", "test cable-diagnostics tdr interface <interface>")
+@authorized
+def _(shell, name):
+    return "TDR test started on interface\nA TDR test can take a few seconds to run on an interface\n"
+
+
+@rule("exec", "show cable-diagnostics tdr interface <interface>")
+def _(shell, name):
+    return f"Interface Speed Local pair Pair length\n{name} 1000M Pair A 12 +/- 10 meters Normal\n"
+
+
 @rule("exec", "show interfaces status")
 def _(shell):
     out = "\nPort         Name               Status       Vlan\n"
@@ -921,6 +942,21 @@ def _(shell, negated, text=""):
 @rule("port", "shutdown", no=True)
 def _(shell, negated):
     shell._port(negated, "shutdown")
+
+
+@rule("port", "power inline auto")
+def _(shell, negated):
+    shell._port(True, "power inline auto", replaces="power inline ")
+
+
+@rule("port", "power inline never")
+def _(shell, negated):
+    shell._port(False, "power inline never", replaces="power inline ")
+
+
+@rule("port", "power inline static max <number>")
+def _(shell, negated, watts):
+    shell._port(False, f"power inline static max {watts}", replaces="power inline ")
 
 
 @rule("port", "switchport", no=True)

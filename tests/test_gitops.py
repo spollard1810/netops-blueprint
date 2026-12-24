@@ -87,6 +87,7 @@ CATALOG = CATALOG_DOC["jobs"]
 SURVEYS = CATALOG_DOC["surveys"]
 SECRETS = credentials.load()
 WRITERS = {job for job, meta in CATALOG.items() if meta.get("approval") == "plan-sha256"}
+ACTIONS = {job for job, meta in CATALOG.items() if meta.get("approval") == "port-rules"}
 TERRAFORM = "\n".join(
     p.read_text(encoding="utf-8") for p in sorted((ROOT / "gitops/semaphore").glob("*.tf"))
 )
@@ -143,7 +144,9 @@ class JobCatalog(unittest.TestCase):
         # A login ending in /write can only be read there.
         for job, meta in CATALOG.items():
             if meta["access"] == "write" or any(p.endswith("/write") for p in SECRETS["jobs"][job]):
-                self.assertIn(meta.get("approval"), ("plan-sha256", "reviewed-policy-file"), job)
+                self.assertIn(
+                    meta.get("approval"), ("plan-sha256", "reviewed-policy-file", "port-rules"), job
+                )
 
     def test_writers_take_an_approval_and_nothing_else_does(self):
         for job, meta in CATALOG.items():
@@ -182,7 +185,7 @@ class JobSecrets(unittest.TestCase):
             paths = SECRETS["jobs"][job]
             if meta["access"] == "read":
                 self.assertFalse([p for p in paths if p.endswith("/write")], job)
-            if job not in WRITERS:
+            if job not in WRITERS | ACTIONS:
                 self.assertFalse([p for p in paths if p.startswith("devices/")], job)
 
     def test_plans_swap_every_write_path_for_its_read_twin(self):
@@ -194,7 +197,7 @@ class JobSecrets(unittest.TestCase):
 
     def test_writer_playbooks_get_the_device_login_and_known_hosts(self):
         for job, meta in CATALOG.items():
-            if meta.get("playbook", "").startswith("automation/write/"):
+            if meta.get("playbook", "").startswith("automation/write/") and meta["access"] == "write":
                 self.assertIn("devices/write", SECRETS["jobs"][job], job)
         for path in ("devices/read", "devices/write"):
             self.assertEqual(SECRETS["paths"][path]["KNOWN_HOSTS"], "known_hosts@file")
@@ -204,6 +207,15 @@ class JobSecrets(unittest.TestCase):
         self.assertNotIn("/write", policy)
         self.assertIn("devices/read", policy)
         self.assertIn("/write", credentials.policy(SECRETS, "write"))
+
+    def test_the_login_a_flow_can_use_reaches_one_port_action_and_no_more(self):
+        """Node-RED may start these jobs without a person. Any other job started with this login fails for lack of its own."""
+        self.assertEqual(
+            set(re.findall(r'data/([^"]+)"', credentials.policy(SECRETS, "act"))),
+            {"devices/read", "devices/write", "netbox/journal", "netdisco/read"},
+        )
+        self.assertEqual({CATALOG[job]["playbook"] for job in ACTIONS}, {"automation/write/port.yml"})
+        self.assertFalse([job for job in ACTIONS if "schedule" in CATALOG[job]])
 
     def test_jobs_that_run_by_themselves_never_reach_a_switch_login(self):
         """Whoever may merge decides what they do, and nobody has to start them."""
@@ -272,6 +284,11 @@ class AccessAsCode(unittest.TestCase):
                     "netbox": "task_runner",
                 },
                 "NetOps automatic": {"alice-adm": "task_runner", "bob-adm": "task_runner"},
+                "NetOps actions": {
+                    "alice-adm": "task_runner",
+                    "bob-adm": "task_runner",
+                    "netbox": "task_runner",
+                },
                 "NetOps write": {
                     "alice-adm": "task_runner",
                     "bob-adm": "task_runner",

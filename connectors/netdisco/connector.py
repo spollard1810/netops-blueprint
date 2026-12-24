@@ -73,6 +73,11 @@ FROM device_port p JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.p
 WHERE q.remote_is_wap AND p.up = 'up' AND p.remote_ip IS NOT NULL
 """
 ALIASES = "SELECT host(alias) AS alias, host(ip) AS address FROM device_ip"
+POWER = """
+SELECT p.status FROM device_port_power p JOIN (SELECT ip, ip AS address FROM device UNION SELECT ip, alias FROM device_ip) n
+    ON n.ip = p.ip
+WHERE n.address = %(address)s::inet AND p.port = %(port)s
+"""
 
 
 # The ports a switch has, by every address it is known under. No subinterfaces, VLANs, tunnels or stacking ports.
@@ -88,6 +93,17 @@ GROUP BY n.address
 def ports():
     return {row["address"]: row["ports"] for row in _query(PORTS)}
 
+
+def uplinks(address):
+    """(ports of the switch at `address` that lead to other switches, whether Netdisco read it lately)"""
+    around = topology()
+    known = {row["alias"]: row["address"] for row in _query(ALIASES)}.get(address, address)
+    info = around["switches"].get(known)
+    return {port for switch, port in around["uplinks"] if switch == known}, bool(info and info["fresh"])
+
+def gives_power(address, port):
+    """Whether the port powers a device at the moment."""
+    return any(row["status"] == "deliveringPower" for row in _query(POWER, address=address, port=port))
 
 def discovered():
     return {
@@ -115,7 +131,7 @@ def load_mapping(overrides=None):
     return fields.require("mac", "switch", "port", "seen")
 
 
-def _query(sql):
+def _query(sql, **more):
     import psycopg
     from psycopg.rows import dict_row
 
@@ -125,7 +141,7 @@ def _query(sql):
         "age": int(os.getenv("NETDISCO_MAX_AGE", "2400")),
         "quiet": int(os.getenv("NETDISCO_QUIET_AGE", "86400")),
         "crowd": int(os.getenv("NETDISCO_UPLINK_MACS", "5")),
-    }
+    } | more
     with psycopg.connect(
         os.environ["NETDISCO_DSN"],
         connect_timeout=5,

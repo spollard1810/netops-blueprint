@@ -5,6 +5,7 @@
 #   project "NetOps automatic"  jobs whose approval is a reviewed file: imports, API backups. They run
 #                               from main on a schedule, so their OpenBao login can never read a switch login.
 #   project "NetOps write"  the apply template of each writer (approval question required). Nothing here is scheduled.
+#   project "NetOps actions"    one action on one port. No approval: netops.actions has the rules. Node-RED may start these.
 # Who is a member of which project: automation/access.yml, applied by access.tf.
 #
 # Secrets are never in Git or in OpenTofu state: the Gitea read token and each project's BAO_SECRET_ID are
@@ -20,6 +21,7 @@ locals {
   # reviewed digest per run -> write project; reviewed policy file -> automatic project
   writers   = { for name, job in local.jobs : name => job if try(job.approval, "") == "plan-sha256" }
   automatic = { for name, job in local.jobs : name => job if try(job.approval, "") == "reviewed-policy-file" }
+  actions   = { for name, job in local.jobs : name => job if try(job.approval, "") == "port-rules" }
 
   # Every template runs automation/job.yml with the job name; job.yml imports the catalog's playbook.
   # (One literal playbook also keeps the provider's validator happy: it rejects playbooks it cannot see yet.)
@@ -28,7 +30,7 @@ locals {
   templates = merge(
     { for name, job in local.jobs : name => {
       project = "read", job = name, survey = job.survey, approval_required = false
-    } if !contains(keys(local.writers), name) && !contains(keys(local.automatic), name) },
+    } if !contains(keys(local.writers), name) && !contains(keys(local.automatic), name) && !contains(keys(local.actions), name) },
     { for name, job in local.writers : "${name} plan" => {
       project = "read", job = name, survey = [for s in job.survey : s if s != "approval"], approval_required = false
     } },
@@ -37,6 +39,9 @@ locals {
     } },
     { for name, job in local.automatic : name => {
       project = "auto", job = name, survey = job.survey, approval_required = false
+    } },
+    { for name, job in local.actions : name => {
+      project = "act", job = name, survey = job.survey, approval_required = false
     } },
   )
 
@@ -47,6 +52,7 @@ locals {
     read  = { name = "NetOps", description = "Read jobs and writer plans" }
     auto  = { name = "NetOps automatic", description = "Imports, API backups and reconciliation, by schedule" }
     write = { name = "NetOps write", description = "Applies of merged changes (privileged accounts only)" }
+    act   = { name = "NetOps actions", description = "One action on one switch port, by fixed rules" }
   }
 }
 
@@ -96,7 +102,7 @@ resource "semaphoreui_project_inventory" "local" {
   }
 }
 
-# How jobs reach OpenBao: one AppRole per project (automation/openbao.sh approle read|auto|write).
+# How jobs reach OpenBao: one AppRole per project (automation/openbao.sh approle read|auto|write|act).
 resource "semaphoreui_project_environment" "openbao" {
   for_each   = local.projects
   project_id = semaphoreui_project.this[each.key].id

@@ -37,11 +37,12 @@ def _settings(path):
             "cloudvision_exceptions",
             "read_from_cloudvision",
             "change_approval",
+            "placeholder_descriptions",
         }
     ):
         raise ValueError(
             f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with, "
-            "cloudvision_exceptions, read_from_cloudvision and change_approval"
+            "cloudvision_exceptions, read_from_cloudvision, change_approval and placeholder_descriptions"
         )
     listed = settings.get("cloudvision_exceptions") or {}
     if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
@@ -98,6 +99,13 @@ def start_with(path):
         )
     return {slug(str(name)) for name in names}
 
+
+def placeholder_descriptions(path):
+    """Port descriptions that say nothing, which an automatic one may replace (`placeholder_descriptions`)."""
+    words = _settings(path).get("placeholder_descriptions", ["CAM"])
+    if not isinstance(words, list) or not all(isinstance(word, str) and word for word in words):
+        raise ValueError(f"{path}: placeholder_descriptions is a list of descriptions")
+    return set(words)
 
 def networks(path):
     """The management networks in inventory/onboarding.yml (examples/onboarding.yml)."""

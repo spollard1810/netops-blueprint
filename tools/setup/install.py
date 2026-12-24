@@ -208,6 +208,11 @@ def inventory():
             ("NetOps jobs: read", ["view"], kinds - {"users.token"}),
             ("NetOps jobs: write", ["add", "change"], writes),
         ],
+        # The port actions, which nobody approves: they see ports and note in the journal what they did.
+        "netops-journal": [
+            ("NetOps actions: see ports", ["view"], {"dcim.device", "dcim.interface"}),
+            ("NetOps actions: journal", ["view", "add"], {"extras.journalentry"}),
+        ],
     }
     ids = {}
     for name in grants:
@@ -283,7 +288,7 @@ def vault():
         roles[role] = store.bao("read", "-field=role_id", base + "role-id").strip()
     save(TFVARS, _tfvars(bao_role_ids=roles))
     # Only what is missing: running setup again must not end the logins jobs are using.
-    for name in ("read", "write"):
+    for name in ("read", "write", "journal"):
         if not store.get(f"netbox/{name}"):
             login = _netbox_token(f"netops-{name}", password(f"netops-{name}"))
             store.put(f"netbox/{name}", url="https://netbox.netops.internal", token=login)

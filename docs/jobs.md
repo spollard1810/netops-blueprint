@@ -13,6 +13,7 @@ The camera jobs are on [their own page](cameras.md#jobs).
 | `template`, `template_check` | behind the forms **New template** and **Check templates** ([standard](standards.md#add-or-change-a-template)) |
 | `discover` | tells Netdisco about new devices; runs every 15 minutes |
 | `refresh`, `intent` | behind the buttons **Refresh endpoints**, **Plan push** and **Push** in NetBox |
+| `port_show`, `port_description`, `port_bounce`, `port_poe`, `port_cable` | [one port, right now](actions.md) |
 | `backup`, `backup_api` | archive one, or every, firewall and SD-WAN router (Oxidized does the switches) |
 | `sync` | fill in a firewall's serial, type and ports in NetBox from its own API (switches: `hardware`) |
 | `ion_status` | BGP and VPN state of one SD-WAN router, now |

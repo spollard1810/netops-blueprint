@@ -17,6 +17,7 @@
 | The configuration standard | `standards/`; how it gets into NetBox `tools/standards.py` | `test_review` |
 | What a push sends or refuses | `A/sections.py`, `A/intent.py`; the playbook `automation/write/intent.yml` | `test_intent`, `test_ios_emulator`, `lab/intent_check.py` |
 | Baseline of a switch | `tools/intent_baseline.py` | `test_intent` |
+| **Show port**, **Port action**: what they refuse or send | `A/actions.py`; the playbook `automation/write/port.yml` | `test_actions`, `lab/actions_live.py` |
 | Buttons, pages and scripts in NetBox | `deploy/compose/netbox/netops_netbox/`, `deploy/compose/netbox/scripts/netops.py` | `lab/netbox_checks.sh` |
 | Fields, links and tags in NetBox | `gitops/netbox/` | `test_gitops` |
 | A job, its questions or its schedule | `automation/catalog.yml` | `test_gitops` |

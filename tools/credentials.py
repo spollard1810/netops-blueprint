@@ -1,8 +1,9 @@
 """Reader for automation/secrets.yml (the single list of job credentials) and the OpenBao policies built from it.
 
-`python -m tools.credentials mount | policy read|auto|write|editor|admin` is called by automation/openbao.sh.
+`python -m tools.credentials mount | policy read|auto|write|act|editor|admin` is called by automation/openbao.sh.
 Policies: read = every path except */write (project NetOps), auto = only what the jobs that run by themselves need, never
-a switch login (project NetOps automatic), write = every path (project NetOps write),
+a switch login (project NetOps automatic), write = every path (project NetOps write), act = what the port actions need
+(project NetOps actions, which Node-RED may start),
 editor = may store values but never read them back,
 admin = everything, for the people who run the platform (instead of the first root token, which is deleted).
 """
@@ -81,6 +82,8 @@ def policy(doc, role):
         ]
     elif role == "auto":
         lines = [rule.format(mount, _glob(p), '"read"') for p in automatic(doc)]
+    elif role == "act":
+        lines = [rule.format(mount, p, '"read"') for p in actions(doc)]
     elif role == "editor":
         lines = [
             rule.format(mount, "*", '"create", "update"'),
@@ -91,7 +94,7 @@ def policy(doc, role):
             'path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }'
         ]
     else:
-        raise ValueError("role is read, auto, write, editor or admin")
+        raise ValueError("role is read, auto, write, act, editor or admin")
     return "\n".join(lines) + "\n"
 
 
@@ -103,5 +106,5 @@ if __name__ == "__main__":
         print(policy(cfg, sys.argv[2]), end="")
     else:
         raise SystemExit(
-            "usage: python -m tools.credentials mount | policy read|auto|write|editor|admin"
+            "usage: python -m tools.credentials mount | policy read|auto|write|act|editor|admin"
         )

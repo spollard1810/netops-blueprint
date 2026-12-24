@@ -33,7 +33,9 @@ RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt 
  && SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv sync --locked --no-dev --no-editable --package netops-blueprint --extra runner \
  && rm -rf /tmp/src /usr/local/bin/uv \
  && chmod -R a+rX /opt/netops
-ENV PATH=/opt/netops/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 \
+# Refuses launch answers that Ansible would run as code; first in PATH, so Semaphore starts this one.
+COPY --chmod=0755 deploy/runner/ansible-playbook /opt/netops/bin/ansible-playbook
+ENV PATH=/opt/netops/bin:/opt/netops/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 \
     ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ANSIBLE_HOST_KEY_CHECKING=True
 COPY automation/collections.yml /tmp/collections.yml
 RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \

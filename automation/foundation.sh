@@ -141,6 +141,7 @@ case $1 in
     # Compose secrets of Oxidized that came later; empty means "not used".
     [ ! -d state/oxidized/secrets ] || [ -e state/oxidized/secrets/cloudvision ] || install -m 600 /dev/null state/oxidized/secrets/cloudvision
     mkdir -p "$state/tls" # the company's certificate for the web pages, if there is one (sh setup.sh address)
+    (umask 022; mkdir -p inventory/syslog) # your own syslog rules (examples/syslog.conf)
     dc config -q
     # Caddy first: its root CA is mounted into the runner and given to browsers.
     if enabled edge; then
@@ -155,6 +156,8 @@ case $1 in
     # --build: the runner and Oxidized images carry the netops code; rebuild them when the checkout changed.
     dc up -d --build --wait --wait-timeout 900 --remove-orphans
     touch "$state/initialized"
+    # A changed rule needs no new container. A wrong one is refused here, and the receiver keeps the rules it has.
+    if enabled syslog; then dc exec -T syslog syslog-ng-ctl reload > /dev/null || fail 'The syslog receiver refuses inventory/syslog: sh automation/validate.sh syslog says why.'; fi
     if enabled jobs && [ ! -s "$admin/semaphore-token" ]; then
       mkdir -p "$admin"
       jar=$(mktemp)

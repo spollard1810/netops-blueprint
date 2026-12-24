@@ -1,0 +1,118 @@
+---
+# One action on one switch port (jobs port_show, port_description, port_bounce, port_poe, port_cable; docs/actions.md).
+# There is no plan and no approval: netops decides by fixed rules (netops.actions) from the configuration read just now, and
+# refuses with the reason. A change goes the same way as a push: the switch counts down and undoes it by itself unless the
+# job confirms it after reading the switch back (_send.yml, _push.yml).
+- name: Decide about one port
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    write_root: "{{ playbook_dir | dirname | dirname }}"
+    write_approve: []
+    automation_dir: "{{ playbook_dir | dirname }}"
+    secrets_job: "{{ operation }}"
+    secrets_plan: "{{ operation == 'port_show' }}"
+    # Semaphore sets these itself; an answer cannot replace them.
+    started: "{{ (semaphore_vars | default({})).task_details | default({}) }}"
+    write_argv: >-
+      {{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv
+         + ['--by=' ~ (started.username | default('')), '--who=' ~ (started.message | default('', true))] }}
+  tasks:
+    - name: Decide with the credentials, and remove their files if anything fails
+      block:
+        - name: Validate the launch answers against the catalog
+          ansible.builtin.include_tasks: ../_survey.yml
+          vars:
+            survey_job: "{{ secrets_job }}"
+        - name: Fetch the device login and tool credentials from OpenBao
+          ansible.builtin.include_tasks: ../_secrets.yml
+        - name: Name the reviewed target and add it with its login
+          ansible.builtin.include_tasks: _target.yml
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops decide
+          ansible.builtin.include_tasks: _gate.yml
+      rescue:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: ../_secrets_clean.yml
+        - name: Report what failed
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+- name: Do it on the single switch
+  hosts: write_target
+  serial: 1
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    write_plan: "{{ hostvars['localhost'].write_result }}"
+    write: "{{ write_plan.write }}"
+  tasks:
+    - name: Act, and note it when that does not work
+      block:
+        - name: Change the port
+          when: write.changes is defined
+          block:
+            - name: Refuse when running already differs from startup
+              ansible.builtin.include_tasks: _persist.yml
+            - name: Send the lines and require the port to be as it should
+              ansible.builtin.include_tasks: _push.yml
+            - name: Save the description to startup
+              when: write.restore is not defined
+              ansible.builtin.include_tasks: _persist.yml
+              vars:
+                persist_save: true
+        - name: Start the cable test
+          when: write.test is defined
+          ansible.netcommon.cli_command:
+            command: "{{ write.test }}"
+          changed_when: false
+        - name: Give the cable test time
+          when: write.test is defined
+          ansible.builtin.pause:
+            seconds: 12
+        - name: Read the port
+          ansible.netcommon.cli_command:
+            command: "{{ item }}"
+          loop: "{{ write.show | default([]) }}"
+          register: port_read
+          changed_when: false
+          failed_when: false  # not every model knows every command
+        - name: Show the port
+          when: write.show is defined
+          ansible.builtin.debug:
+            msg: >-
+              {{ dict(found | map(attribute='item') | zip(found | map(attribute='stdout') | map('split', '\n'))) }}
+          vars:
+            found: "{{ port_read.results | selectattr('stdout', 'defined') | rejectattr('stdout', 'search', '(?m)^% ') | list }}"
+        - name: Say what was done
+          when: write.show is not defined
+          ansible.builtin.debug:
+            msg: "{{ 'nothing to do: the port has this description' if write_plan.converged else write_result.status }}"
+      rescue:
+        - name: Note it in the port's journal
+          when: write.action != 'show'
+          ansible.builtin.command:
+            argv: "{{ write_argv + ['--failed'] }}"
+            chdir: "{{ write_root }}"
+          environment: "{{ hostvars['localhost'].job_env }}"
+          delegate_to: localhost
+          changed_when: false
+          failed_when: false
+        - name: Remove credential files
+          ansible.builtin.include_tasks: ../_secrets_clean.yml
+          vars:
+            secrets_dir: "{{ hostvars['localhost'].secrets_dir | default({}) }}"
+        - name: Report what failed
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+- name: Remove credential files
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Remove credential files
+      ansible.builtin.include_tasks: ../_secrets_clean.yml

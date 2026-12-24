@@ -1,0 +1,46 @@
+#!/opt/netops/venv/bin/python
+"""Stands before the real ansible-playbook in the runner's PATH: refuses a launch answer that contains a template.
+
+Ansible evaluates {{ ... }} in extra variables, and does so before a playbook can check them. So whoever may start a job
+could run any command as the job, with the logins it has. No honest answer needs a template.
+"""
+
+import json
+import os
+import sys
+
+MARKS = ("{{", "{%", "{#")
+
+
+def texts(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from texts(key)
+            yield from texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from texts(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def refused(arguments):
+    """Whether an --extra-vars argument has a template in it, also one hidden behind JSON's \\u007b."""
+    for flag, value in zip(arguments, arguments[1:], strict=False):
+        if flag not in ("-e", "--extra-vars"):
+            continue
+        try:
+            found = list(texts(json.loads(value)))
+        except ValueError:
+            found = [value]
+        if any(mark in text for text in found for mark in MARKS):
+            return True
+    return any(
+        mark in text for text in arguments if text.startswith("--extra-vars=") for mark in MARKS
+    )
+
+
+if __name__ == "__main__":
+    if refused(sys.argv[1:]):
+        sys.exit("refused: an answer contains {{, {% or {#, which Ansible would run as code")
+    os.execv("/opt/netops/venv/bin/ansible-playbook", ["ansible-playbook", *sys.argv[1:]])

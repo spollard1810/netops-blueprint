@@ -9,6 +9,10 @@
   Refresh endpoints  ask Netdisco to read one switch now and show what is plugged in where. Changes nothing on it.
   Compare with the network  where NetBox and what Netdisco read disagree; documents reported cables if asked.
 
+  Show port        what the switch says about one port right now. Changes nothing.
+  Port action      describe a port, restart it, restart what it powers, test its cable; privileged accounts only. No plan:
+                   the rules are in the job (docs/actions.md).
+
   New template     make lines of one switch part of the configuration standard: opens a pull request.
   Check templates  how every switch meets the standard, also the one on an unmerged branch.
 
@@ -17,7 +21,7 @@ the history is there too.
 Baked into the NetBox image; registered by netops_netbox/migrations.
 """
 
-from dcim.models import Device
+from dcim.models import Device, Interface
 from django.conf import settings
 from django.urls import reverse
 from extras.models import Script as ScriptRow
@@ -172,6 +176,80 @@ class RefreshEndpoints(Script):
             for e in device.netops_endpoints.order_by("interface___name", "mac")
         )
 
+
+def _port_job(script, job, port, **answers):
+    """Run one of the port jobs; the lines it printed, or None after saying why it did not work."""
+    user = script.request.user.username if script.request else "unknown"
+    result = semaphore.run(
+        "NetOps actions",
+        job,
+        {"asset": port.device.name, "port": port.name, **answers},
+        f"NetBox {user}: {job} {port.device.name} {port.name}",
+        600,
+    )
+    if result["status"] != "success":
+        why = semaphore.reason(result["output"]) or f"{result['status']}, see {result['url']}"
+        script.log_failure(f"{port}: {why}", obj=port)
+        return None
+    return result["output"]
+
+class ShowPort(Script):
+    class Meta:
+        name = "Show port"
+        description = "State, errors, MAC addresses, 802.1X, power and neighbor of one port, read from the switch now"
+        job_timeout = LONGEST
+        commit_default = True
+        scheduling_enabled = False
+
+    device = ObjectVar(model=Device, query_params=SWITCHES)
+    port = ObjectVar(model=Interface, query_params={"device_id": "$device"})
+
+    def run(self, data, commit):
+        output = _port_job(self, "port_show", data["port"])
+        if output is None:
+            return ""
+        self.log_success(f"{data['port']} read", obj=data["port"])
+        return semaphore.printed(output, "Show the port")
+
+class PortAction(Script):
+    class Meta:
+        name = "Port action"
+        description = "Describe a port, restart it, restart the device it powers, test its cable"
+        job_timeout = LONGEST
+        commit_default = True
+        scheduling_enabled = False
+
+    device = ObjectVar(model=Device, query_params=SWITCHES)
+    port = ObjectVar(model=Interface, query_params={"device_id": "$device"})
+    action = ChoiceVar(
+        choices=(
+            ("description", "Set the description"),
+            ("bounce", "Restart the port: off for 5 seconds"),
+            ("poe", "Restart the device: power off for 10 seconds"),
+            ("cable", "Test the cable (Catalyst; the link can drop for a moment)"),
+        )
+    )
+    text = StringVar(
+        label="Description",
+        required=False,
+        regex=r"^[!->@-z|~][ ->@-z|~]{0,199}$",
+        description="Only for Set the description. Without ? { }",
+    )
+
+    def run(self, data, commit):
+        port, action = data["port"], data["action"]
+        if not commit:
+            self.log_info("Not committed: nothing was started.")
+            return ""
+        if action == "description" and not data["text"]:
+            self.log_failure("Which description?")
+            return ""
+        answers = {"text": data["text"]} if action == "description" else {}
+        output = _port_job(self, f"port_{action}", port, **answers)
+        if output is None:
+            return ""
+        self.log_success(f"{port}: done. It is noted in the port's journal.", obj=port)
+        return semaphore.printed(output, "Show the port") if action == "cable" else ""
 
 class CompareNetwork(Script):
     class Meta:

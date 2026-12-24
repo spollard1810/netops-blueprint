@@ -6,7 +6,7 @@
 #
 # Groups                       Checks
 #   lint                       pins ruff shell yaml ansible
-#   infra                      tofu compose        (need docker; skipped with a message without it)
+#   infra                      tofu compose syslog (need docker; skipped with a message without it)
 #   unit                       unit
 #   domain                     domain
 #   all                        lint infra unit domain
@@ -20,6 +20,7 @@
 #            ansible-playbook --syntax-check on every playbook in automation/
 #   tofu     tofu fmt -check + tofu validate for gitops/semaphore in the pinned OpenTofu container
 #   compose  docker compose config -q for deploy/compose (dummy generated env) and lab/generated/compose.json
+#   syslog   the receiver accepts its configuration with your own rules (inventory/syslog)
 #   unit     python -m unittest discover -s tests
 #   domain   connector check on the sample, netops validate/oxidized-targets, provision of every change, NVR registry
 #            checks, MAC notification rehearsal
@@ -138,6 +139,14 @@ check_compose() {
     docker compose -f lab/generated/compose.json config -q
 }
 
+check_syslog() {
+    need_docker syslog || return 0
+    image=$(sed -n 's/^ *image: \(.*axosyslog.*\)/\1/p' deploy/compose/services/syslog.yaml)
+    # shellcheck disable=SC2016 # expanded inside
+    docker run --rm --user 0 --tmpfs /var/lib/syslog-ng -v "$PWD:/repo:ro" -e 'SYSLOG_FROM=netmask("0.0.0.0/32")' -e FLOWS_TOKEN=none \
+        --entrypoint sh "$image" -c 'ln -s /repo/inventory/syslog /etc/syslog-own && syslog-ng --syntax-only -f /repo/deploy/compose/syslog/syslog-ng.conf'
+}
+
 check_unit() {
     setup
     python -m unittest discover -s tests
@@ -168,7 +177,7 @@ run() {
     case "$1" in
         all) run lint; run infra; run unit; run domain ;;
         lint) run pins; run ruff; run shell; run yaml; run ansible ;;
-        infra) run tofu; run compose ;;
+        infra) run tofu; run compose; run syslog ;;
         pins) check_pins ;;
         ruff) check_ruff ;;
         shell) check_shell ;;
@@ -176,6 +185,7 @@ run() {
         ansible) check_ansible ;;
         tofu) check_tofu ;;
         compose) check_compose ;;
+        syslog) check_syslog ;;
         unit) check_unit ;;
         domain) check_domain ;;
         *) echo "unknown check: $1 (see the header of $0)" >&2; exit 2 ;;

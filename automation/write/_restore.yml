@@ -1,0 +1,25 @@
+---
+# Something was switched off on purpose for a moment (write.restore, port.yml). Bring it back: on IOS with the lines that
+# were there, on EOS by leaving the session, which is not kept. If the job is gone by now, the switch does it by itself.
+- name: Leave it off for a moment
+  ansible.builtin.pause:
+    seconds: "{{ write.hold }}"
+- name: Bring it back on IOS (ios_config)
+  when: write.platform == 'ios'
+  cisco.ios.ios_config:
+    parents: "{{ write.changes[0].parents }}"
+    lines: "{{ write.restore }}"
+    match: none
+- name: Bring it back on EOS (eos_command)
+  when: write.platform == 'eos'
+  arista.eos.eos_command:
+    commands: ["configure session {{ push_session }} abort"]
+- name: Wait until EOS has put the configuration back (eos_command)
+  when: write.platform == 'eos'
+  arista.eos.eos_command:
+    commands: [show running-config diffs]
+  register: restore_left
+  until: restore_left.stdout[0] | trim == ''
+  retries: 10
+  delay: 3
+  no_log: true

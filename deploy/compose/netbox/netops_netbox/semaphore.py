@@ -97,6 +97,18 @@ def result(output):
     return None
 
 
+def printed(output, task):
+    """What the task named `task` printed with debug: {heading: [line]}, as plain text."""
+    text, inside = [], False
+    for line in output:
+        if line.startswith(("TASK [", "PLAY ")):
+            inside = f"[{task}]" in line
+        elif inside:
+            text.append(line)
+    found = re.search(r"\{.*\}", "\n".join(text), re.S)
+    said = json.loads(found[0])["msg"] if found else {}
+    return "\n\n".join("\n".join([heading, *lines]) for heading, lines in said.items())
+
 def reason(output):
     """Why a `netops` job refused, in its own words, or ""."""
     found = re.search(r"refused: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)

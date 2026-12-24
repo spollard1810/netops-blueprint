@@ -24,6 +24,8 @@ surveys:
   starts: {title: Lines start with, description: "For example: ntp server", pattern: '^[A-Za-z][A-Za-z0-9 ._/-]{1,60}$', required: true}
   rule: {title: Rule, description: "same: every switch has these lines. absent: no switch may have them", pattern: '^(same|absent)$', required: true}
   annotation: {title: Camera, description: "Registered camera annotation name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
+  port: {title: Port, description: "As the switch writes it, for example GigabitEthernet1/0/7", pattern: '^[A-Za-z]{2,30}[0-9]{1,3}(?:/[0-9]{1,3}){0,3}$', required: true}
+  text: {title: Description, description: "Up to 200 characters, without ? { }", pattern: '^[!->@-z|~][ ->@-z|~]{0,199}$', required: true}
 
 # Per job:
 #   access/scope/target/output   what the job may touch (read: no device credential; write/archive: reviewed change)
@@ -31,6 +33,9 @@ surveys:
 #                                approval question) and `<job>` in project NetOps write (approval question required)
 #   approval: reviewed-policy-file   runs without a question in project NetOps automatic: what was merged is approved.
 #                                Its OpenBao login never reaches a switch login (tools/credentials.py `automatic`)
+#   approval: port-rules         one action on one port, in project NetOps actions. Nobody approves it: the rules in
+#                                netops.actions decide. Its OpenBao login is the only one besides NetOps write that reaches
+#                                a switch login that may change something
 #   survey                       names from `surveys:`, in launch-form order
 #   argv                         netops arguments, run as `netops --inventory <inventory> <argv>` plus
 #                                `--approve <sha256>` when given. Jinja sees the survey variables.
@@ -62,6 +67,12 @@ jobs:
   onboard_meraki: {access: write, scope: readable-organizations, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, meraki, --apply], schedule: "50 * * * *"}
   ion_status: {access: read, scope: one-ion-router, output: connection-bgp-vpn, survey: [asset], argv: [ion-status, "{{ asset }}"]}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
+  # One port of one switch (docs/actions.md), from the buttons in NetBox or a flow in Node-RED.
+  port_show: {access: read, scope: one-port, output: state-mac-power-neighbor, approval: port-rules, survey: [asset, port], argv: [port, "{{ asset }}", --action=show, "--port={{ port }}"], playbook: automation/write/port.yml}
+  port_description: {access: write, scope: one-port, target: port-description, approval: port-rules, survey: [asset, port, text], argv: [port, "{{ asset }}", --action=description, "--port={{ port }}", "--text={{ text }}"], playbook: automation/write/port.yml}
+  port_bounce: {access: write, scope: one-port, target: off-and-on, approval: port-rules, survey: [asset, port], argv: [port, "{{ asset }}", --action=bounce, "--port={{ port }}"], playbook: automation/write/port.yml}
+  port_poe: {access: write, scope: one-port, target: power-off-and-on, approval: port-rules, survey: [asset, port], argv: [port, "{{ asset }}", --action=poe, "--port={{ port }}"], playbook: automation/write/port.yml}
+  port_cable: {access: write, scope: one-port, output: cable-test, approval: port-rules, survey: [asset, port], argv: [port, "{{ asset }}", --action=cable, "--port={{ port }}"], playbook: automation/write/port.yml}
   # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
   refresh: {access: read, scope: one-polled-switch, output: netdisco-read-time, survey: [asset], argv: [refresh, "{{ asset }}"]}
   # Have Netdisco start polling the devices NetBox lists and it does not know yet.

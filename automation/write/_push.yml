@@ -6,14 +6,17 @@
   block:
     - name: Send the reviewed lines
       ansible.builtin.include_tasks: _send.yml
+    - name: Bring back what was only switched off for a moment
+      when: write.restore is defined
+      ansible.builtin.include_tasks: _restore.yml
     - name: Capture the device state
       ansible.builtin.include_tasks: _observe.yml
     - name: Let netops compare the switch with NetBox again
       ansible.builtin.include_tasks: _gate.yml
       vars:
-        gate_flags: [--verify]
+        gate_flags: "{{ ['--verify'] + write.verify | default([]) }}"
     - name: Confirm on EOS (eos_command)
-      when: write.platform == 'eos'
+      when: write.platform == 'eos' and write.restore is not defined
       arista.eos.eos_command:
         commands: ["configure session {{ push_session }} commit"]
       register: push_confirmed
@@ -25,7 +28,9 @@
     - name: Require that the switch kept the change
       ansible.builtin.assert:
         that:
-          - write.platform != 'eos' or push_confirmed.stdout | select('search', '(?m)^% ') | list | length == 0
+          - >-
+            write.platform != 'eos' or write.restore is defined
+            or push_confirmed.stdout | select('search', '(?m)^% ') | list | length == 0
           - write.platform != 'ios' or push_confirmed_ios.stdout[0] is not search('(?i)no rollback confirmed change')
           - write.platform != 'ios' or push_confirmed_ios.stdout[2] is search('(?i)no rollback confirmed change')
         fail_msg: the switch had already undone the change, because reading it back took too long
