@@ -141,6 +141,9 @@ class Vault:
 
     file = ADMIN / "openbao-init.json"
 
+    def administrator(self):
+        return bool(os.environ.get("BAO_TOKEN")) or self.file.is_file()
+
     def token(self):
         if token := os.environ.get("BAO_TOKEN"):
             return token

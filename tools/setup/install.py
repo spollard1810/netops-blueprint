@@ -254,6 +254,10 @@ def vault():
     """OpenBao: create, open, policies, and the logins the platform itself needs."""
     store = Vault()
     store.initialize()
+    if not store.administrator():
+        print("    The unlock keys were handed over: logins and policies stay as they are.")
+        print("    If this version changed automation/secrets.yml: sh automation/openbao.sh policies")
+        return
     token = store.token() + "\n"
     script("openbao.sh", "policies", data=token)
     roles = {}
