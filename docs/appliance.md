@@ -73,7 +73,7 @@ collection keeps the previous file. Inspect NetBox → Data Sources → Network 
 The `reconcile` job in Semaphore project NetOps write reads `inventory/reconcile.yml` (copy
 `examples/appliance/reconcile.yml`): one Orion authority, separate read and write credentials
 (`solarwinds/read`, `solarwinds/write`), a bounded allowlist and `mode: plan` first. Its schedule ships disabled
-(`schedules_enabled` in `gitops/semaphore/variables.tf`).
+(`schedules` in `gitops/semaphore/variables.tf`).
 
 * Import: exact identity and pre-existing site, role and type → an **Inventory** device with `orion_key`, `orion_ip`
   and `orion_model`. No active status, switch contact, IPAM assignment or cables.

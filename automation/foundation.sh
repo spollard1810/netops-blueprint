@@ -5,6 +5,7 @@
 #           create the Semaphore API token used by automation/semaphore-objects.sh
 #   status  list services; fail if an enabled one is not running and healthy
 #   stop    stop containers (volumes stay)
+#   down    remove containers and networks (volumes stay), for example to move Docker to other addresses
 #   park    stop everything except Gitea and the PostgreSQL it uses (Git stays reachable on 127.0.0.1:3000)
 #   logins  print every web UI address with its first login, and the lab logins (reads state/: private terminal only)
 #   admin gitea|netbox   create the first administrator interactively
@@ -19,10 +20,10 @@ state=state/foundation
 file=$state/compose.env
 admin=$state/admin
 case ${1:-} in
-  init|up|status|stop|park|logins) [ "$#" = 1 ] || exit 2 ;;
+  init|up|status|stop|down|park|logins) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
   okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -37,8 +38,12 @@ if [ "$1" = init ]; then
   [ ! -e "$state" ] || fail 'Already initialized. Use up; never regenerate compose.env.'
   mkdir -p "$state"
   (cd "$state" && sh ../../deploy/compose/generate-env.sh)
+  # EDGE_LAN_ADDRESS (from the environment): the address of this host people open the web pages on; empty = local only.
   printf '%s\n' "COMPOSE_PROJECT_NAME=netops-poc-$(openssl rand -hex 8)" \
-    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' >> "$state/.env"
+    'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' \
+    'GITEA_URL=https://gitea.netops.internal:8443/' \
+    'BACKUP_REMOTE=ssh://git@gitea:22/network/config-archive.git' \
+    'OXIDIZED_SECRETS=../../state/oxidized/secrets' "EDGE_LAN_ADDRESS=${EDGE_LAN_ADDRESS:-}" >> "$state/.env"
   mv "$state/.env" "$file"
   echo "Escrow $file privately: it is the only copy of the service passwords."
 fi
@@ -50,6 +55,11 @@ enabled() { echo ",$profiles," | grep -q ",$1,"; }
 
 case $1 in
   stop) dc stop; exit ;;
+  down)
+    dc down
+    mgmt=$(setting MGMT_NETWORK)
+    docker network rm "${mgmt:-netops-mgmt}" > /dev/null 2>&1 || echo "Kept the network ${mgmt:-netops-mgmt}: something else uses it."
+    exit ;;
   logins)
     secret() { if [ -s "$1" ]; then tr -d '\r\n' < "$1"; else printf '(none: %s)' "$1"; fi; }
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
@@ -140,6 +150,10 @@ case $1 in
       dc up -d --wait --wait-timeout 120 caddy
       dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$state/caddy-root.crt"
       chmod 644 "$state/caddy-root.crt"
+      # What the jobs trust: the public authorities, your company's (installed on this host the Ubuntu way, with
+      # update-ca-certificates) and the platform's own. Written in place: the file is mounted into the runner.
+      cat /etc/ssl/certs/ca-certificates.crt "$state/caddy-root.crt" > "$state/ca-bundle.crt"
+      chmod 644 "$state/ca-bundle.crt"
     fi
     # --build: the runner and Oxidized images carry the netops code; rebuild them when the checkout changed.
     dc up -d --build --wait --wait-timeout 900 --remove-orphans

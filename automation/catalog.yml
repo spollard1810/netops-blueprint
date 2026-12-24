@@ -35,7 +35,7 @@ surveys:
 #   playbook                     jobs that have their own playbook (default automation/run.yml). Every Semaphore template
 #                                runs automation/job.yml with `operation=<job>`, which imports this playbook
 #   schedule                     optional cron (UTC); only for jobs without a required survey answer. Shipped disabled,
-#                                see `schedules_enabled` in gitops/semaphore/variables.tf
+#                                see `schedules` in gitops/semaphore/variables.tf
 jobs:
   impact: {access: read, scope: one-site, output: dependency-impact-and-coverage, survey: [asset, site_id], argv: [impact, "{{ asset }}", "inventory/paths/{{ site_id }}.yml", "{{ observations_dir }}/{{ site_id }}.json"]}
   profile_preview: {access: read, scope: one-switch, output: location-delta-only, survey: [asset, ticket], argv: [profile-preview, "{{ asset }}", "{{ observations_dir }}/facts.json", "changes/profiles/{{ ticket }}.yml"]}

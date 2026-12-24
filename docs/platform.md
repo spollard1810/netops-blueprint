@@ -123,7 +123,8 @@ NetBox write tokens. Semaphore rejects launch variables that a template's survey
   - `compose/compose.yaml` — list of service files; `compose/services/<service>.yaml` — one file per service
   - `compose/postgres/databases` — every database and role; `compose/caddy/Caddyfile` — every web name
   - `runner/Dockerfile` — the job image; `ci/Dockerfile` — the CI runner; `compose/netbox/Dockerfile` — NetBox + plugin
-- `inventory/` — reviewed devices, sites, cameras; `changes/` — change tickets
+- `inventory/` — networks, field mappings, sites, cameras; `changes/` — change tickets
+- `setup.sh` → `tools/setup/` — installer (`install.py`) and onboarding (`steps.py` what is asked and checked, `screens.py` the terminal screens)
 - `apps/automation/netops/` — Python gates; `commands/` holds one module per CLI area; `packages/inventory/` — models and connectors
 - `lab/devices/` — vEOS lab switches; `docs/` — this map and runbooks
 :::
@@ -159,8 +160,9 @@ collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) 
 | Diode server (only if the `diode` job is used) | same | same |
 | vEOS lab image | Arista EULA | Lab only, downloaded under the company's Arista account |
 
-## Run it on a Docker host (e.g. wendigo)
+## Run it on a Docker host
 
+[setup.sh](setup.md) does all of this on an empty Ubuntu server; the commands below are for repairs and changes.
 No root needed. Everything binds to 127.0.0.1. Only the web front end (Caddy, port 8443) can also listen on the
 addresses you set in `state/foundation/compose.env`: `EDGE_LAN_ADDRESS` (the host's LAN address) and
 `EDGE_TAILNET_ADDRESS` (its Tailscale address); run `foundation.sh up` after changing them. Without them, use an
@@ -185,10 +187,6 @@ sh automation/standards-objects.sh plan && sh automation/standards-objects.sh ap
 Change review needs the `ci` and `oxidized` profiles in `COMPOSE_PROFILES`. `review-setup.sh` adds `OBSERVED_REMOTE`
 to `compose.env`; run `foundation.sh up` afterwards so Oxidized starts publishing the observed state.
 
-Put the two AppRole role IDs in `state/gitops/semaphore.tfvars` (`bao_role_ids = {read = "...", write = "..."}`).
-After the first apply, type the Gitea read token into each project's `gitea read token` key and each project's
-`BAO_SECRET_ID` into its `openbao` variable group (OpenTofu never overwrites them).
-
 From your PC, add one line to your hosts file and trust `state/foundation/caddy-root.crt` once:
 
 ```text
@@ -207,15 +205,11 @@ No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TA
 
 Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
 `state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
-Turn on Oxidized by adding `oxidized` to `COMPOSE_PROFILES` once `state/oxidized/secrets/`
-holds the read-only device login, known hosts and an `observed-key` file
-(empty until `review-setup.sh` writes the observed-state deploy key).
-
 ## SNMP
 
 Netdisco reads the switches over SNMP: neighbors, MAC and ARP tables, ports. Use SNMPv3 with authentication and
 encryption; a v2c community works too, also next to v3 during a change. Both are set in `state/foundation/compose.env`,
-then `sh automation/foundation.sh up`:
+then `sh automation/foundation.sh up`. The onboarding writes them; by hand:
 
 ```sh
 NETDISCO_RO_COMMUNITY=                       # v2c, empty when every switch has v3

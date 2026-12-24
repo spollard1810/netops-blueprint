@@ -1,5 +1,7 @@
 # Handoff contract
 
+- **One installer.** `setup.sh` installs and upgrades; `tools/setup/install.py` holds the stages. Every stage must look before it writes and never reset an existing value. A new service, login or repository gets a stage there, not a manual step in a document. Onboarding steps (`tools/setup/steps.py`) contain no screen code, verify before they store, and keep secrets out of `state/onboarding.json`. Test on an empty server with `lab/vm.sh` before merging.
+
 - [Environment](docs/environment.md) and [configuration standard](docs/standards.md): one secret-free operator file. Never place private keys in YAML. Never derive authorization from drift, cache, discovery, generated templates or baseline candidates. No baseline without independent review. Never send rendered Jinja to a device: a push sends only the hier_config changes for NetBox-owned sections, shown in a plan and bound to its digest. Read-only checks must receive no device credential. Keep the separate canary disabled unless hardware, scope, owner lock, approval, backup and rollback have independently passed.
 
 - For integration repairs start at `docs/api-index.md`. Keep vendor authentication, endpoints, serialization and pagination in the named handler. Do not edit the scheduler to patch one vendor. Rehearse AWX synchronization in both directions on the isolated guest. Never bind a second writer to the same source or use a fixture as authorization.

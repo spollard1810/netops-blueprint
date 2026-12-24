@@ -1,5 +1,5 @@
-# Site settings only (no secrets). Override in state/gitops/semaphore.tfvars on the host;
-# automation/semaphore-objects.sh passes that file when it exists.
+# Site settings only (no secrets). setup.sh keeps its values in state/gitops/setup.tfvars.json on the host; your own go
+# in state/gitops/semaphore.tfvars and win. automation/semaphore-objects.sh passes both when they exist.
 
 variable "repository_url" {
   description = "Git URL the runner clones (private Gitea; never public GitHub)."
@@ -31,8 +31,8 @@ variable "bao_role_ids" {
   default     = { read = "set-after-openbao-init", write = "set-after-openbao-init" }
 }
 
-variable "schedules_enabled" {
-  description = "Catalog schedules ship disabled; enable after the first manual runs are reviewed."
-  type        = bool
-  default     = false
+variable "schedules" {
+  description = "Catalog jobs whose schedule runs. None by default; the onboarding turns on those with a stored login."
+  type        = set(string)
+  default     = []
 }

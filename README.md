@@ -6,15 +6,14 @@
 
 **[Configuration standard](docs/standards.md)** is the one definition of how a switch should be configured: per-platform configlets and values in `standards/`, rendered by NetBox and compared with each switch's observed configuration by the read-only netbox-config-diff plugin. No whole-device replacement or automatic remediation. Use only the signed artifacts matching this revision. The previous release is not an in-place upgrade target.
 
-**Fresh host.** On a dedicated Ubuntu VM or Docker host with Docker Compose v2.30+, Git, OpenSSL, curl and Python 3, use the [first boot runbook](docs/ubuntu.md#first-boot) and the [infrastructure-only prompt](AGENT_PROMPT.md#fresh-poc). From the reviewed private checkout:
+**New server.** On an empty Ubuntu Server 24.04 or 26.04, one command installs everything and then walks you through
+connecting SolarWinds and your switches: [docs/setup.md](docs/setup.md).
 
 ```sh
-sh automation/foundation.sh init        # every service, random secrets, localhost only
-sh automation/openbao.sh init           # then unseal, policies
-sh automation/semaphore-objects.sh plan # then apply <sha256>: job templates from the catalog
+sh setup.sh
 ```
 
-No job migration, network credentials, production inventory, Okta or prior database required. Use `status`, `stop` and `up` for the same installation.
+No job migration, Okta or prior database is required. Later: `sh automation/foundation.sh status`, `stop` and `up`.
 
 **Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [credential onboarding](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
 

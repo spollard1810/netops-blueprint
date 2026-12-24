@@ -13,7 +13,10 @@ from pathlib import Path
 
 import yaml
 
-FILE = Path(__file__).resolve().parents[1] / "automation" / "access.yml"
+ROOT = Path(__file__).resolve().parents[1]
+FILE = ROOT / "automation" / "access.yml"
+if not FILE.exists():  # not installed yet: setup.sh starts from this one
+    FILE = ROOT / "examples" / "access.yml"
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,127}")
 READ, WRITE = "NetOps", "NetOps write"
 PROJECTS = {"read": READ, "write": WRITE}

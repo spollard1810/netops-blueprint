@@ -20,7 +20,6 @@ Nothing here writes a device, and no device credential is involved.
 import json
 import os
 import secrets
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -97,16 +96,6 @@ def repository():
 
 def deploy_key():
     key = STATE / "oxidized" / "secrets" / "observed-key"
-    # An empty file is the "not published" placeholder Compose needs before this runs.
-    if not key.exists() or not key.stat().st_size:
-        key.parent.mkdir(parents=True, exist_ok=True)
-        key.unlink(missing_ok=True)
-        key.with_suffix(".pub").unlink(missing_ok=True)
-        subprocess.run(
-            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "oxidized-observed", "-f", str(key)],
-            check=True,
-        )
-        print(f"created {key.relative_to(ROOT)}")
     public = key.with_suffix(".pub").read_text(encoding="utf-8").strip()
     keys = gitea("GET", f"/repos/{OBSERVED}/keys") or []
     if not any(k["key"].split()[:2] == public.split()[:2] for k in keys):

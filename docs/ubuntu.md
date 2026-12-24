@@ -1,4 +1,4 @@
-# Ubuntu 24.04 LTS single-host runbook
+# Ubuntu single-host runbook
 
 Use a dedicated private VM or Docker host for the PoC. Existing services keep running elsewhere; read the
 [migration guide](migration.md) only before connecting to or replacing them. No HA: a host failure takes out the
@@ -20,56 +20,21 @@ Keep at least 20 GiB free. Alert at 70% disk, stop rollouts at 80%; inspect `df 
 
 ## First boot
 
-**Fresh, isolated host only.** Never run the account commands below against existing services.
+Use [setup.sh](setup.md) on an empty server. It installs Docker, starts every service, creates the first accounts, the
+secrets store, the Git repositories and the jobs, and then opens the onboarding. `sh automation/foundation.sh logins`
+prints every address and first login (private terminal only).
 
-1. Install [Docker Engine and Compose v2.30+](https://docs.docker.com/engine/install/ubuntu/), Git, curl, OpenSSL and
-   Python 3 (standard library only). Use the local Docker engine, not a remote context. Ports used on 127.0.0.1:
-   2222, 3000, 3001, 5000, 8081, 8083, 8443. Docker administration is root-equivalent.
-2. Put the reviewed private tree on the host and from its root:
+What it runs, for repairs, is one script per part: `automation/foundation.sh` (services), `openbao.sh` (secrets),
+`review-setup.sh`, `push-setup.sh`, `semaphore-objects.sh`, `standards-objects.sh`, `netbox-access.sh` and
+`gitea-objects.sh`. The order and the values they need are in `tools/setup/install.py`.
 
-```sh
-sh automation/foundation.sh init     # once: random secrets, a new netops-poc-<id> project, every default profile
-sh automation/foundation.sh status   # every enabled service running and healthy
-```
+- Ports used on 127.0.0.1: 2222, 3000, 3001, 5000, 8081, 8443; on the server's own address 8443 and 8001 to 8006.
+- Docker administration is root-equivalent.
+- Never run `docker compose down -v` or regenerate `state/foundation/compose.env`: it is the only copy of the service
+  passwords, and its project ID ties this folder to its data.
 
-`init` writes `state/foundation/compose.env`: escrow it outside the host, it is the only copy of the service
-passwords. Later starts and upgrades use `up` (it adds secrets a newer release needs and never changes existing ones).
-Never run `down -v` or regenerate `compose.env`; the project ID ties the checkout to its volumes.
-
-3. Create the first administrators in a private interactive terminal (not CI or an agent log):
-
-```sh
-sh automation/foundation.sh admin gitea     # prints a random bootstrap password
-sh automation/foundation.sh admin netbox    # interactive createsuperuser
-sh automation/foundation.sh admin netdisco  # netdisco-deploy: answer yes to database setup, skip OUI/MIB downloads
-```
-
-Semaphore's `admin` password is `SEMAPHORE_ADMIN_PW` in `compose.env`; `up` saves an API token for automation in
-`state/foundation/admin/semaphore-token` and activates the runner.
-
-4. Secrets store (OpenBao), once:
-
-```sh
-sh automation/openbao.sh init        # 5 shares, threshold 3: give each share to a different person
-sh automation/openbao.sh unseal      # after every restart
-sh automation/openbao.sh policies    # paste the root token once; revoke it after setup
-```
-
-5. Jobs (Semaphore): store the AppRole role IDs in `state/gitops/semaphore.tfvars`, then
-   `sh automation/semaphore-objects.sh plan`, review, `apply <sha256>`; type the Gitea read token and each project's
-   `BAO_SECRET_ID` in the Semaphore UI ([gitops/README.md](../gitops/README.md)).
-
-Reach the UIs through an SSH tunnel and Caddy:
-
-```sh
-ssh -N -L 8443:127.0.0.1:8443 operator@poc-host
-# hosts file: 127.0.0.1 netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal openbao.netops.internal health.netops.internal
-```
-
-Open `https://netbox.netops.internal:8443/` and the others after trusting `state/foundation/caddy-root.crt` (Caddy's
-internal CA; nothing else issues certificates). A listening endpoint is not proof of a working account: run
-`sh automation/foundation.sh stop`, then `up`, unseal, and verify every login again. **Stop here for infrastructure
-only.**
+Without direct access to the server's address, use a tunnel and the hosts-file line in [platform.md](platform.md):
+`ssh -N -L 8443:127.0.0.1:8443 USER@SERVER`.
 
 Databases: one PostgreSQL 18 cluster, one owner per database, listed once in `deploy/compose/postgres/databases`;
 `db-init` applies the list on every `up` (it never drops anything). The read-only Netdisco reader `tracker` gets
@@ -78,8 +43,7 @@ exactly the columns in `deploy/compose/netdisco/grants.sql`. Two Valkey logical 
 Switch configuration archives (profile `oxidized`): Oxidized fetches read-only configurations for the switches
 NetBox lists every hour (and one switch right after a push) and calls `netops archive-store`, the
 only writer of the encrypted `config-archive`, which commits when a config changes and at least once a day.
-Plaintext stays on container tmpfs. Put `device-user`, `device-password`, `git-key` and
-`known-hosts` in `state/oxidized/secrets/`, list your networks in `inventory/onboarding.yml`, add `oxidized` to `COMPOSE_PROFILES`, then `up`.
+Plaintext stays on container tmpfs. Its login and keys are files in `state/oxidized/secrets/`, written by the setup.
 
 Device network: the runner, Oxidized and the Netdisco backend join the external Docker network `MGMT_NETWORK`
 (default `netops-mgmt`); route it to the management segment, nothing else.

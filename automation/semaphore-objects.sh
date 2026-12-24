@@ -4,7 +4,7 @@
 #   sh automation/semaphore-objects.sh apply SHA256    -> applies exactly that saved plan
 # Runs OpenTofu in a container on the Compose network; state is kept in Postgres database `tofu`.
 # Reads: state/foundation/compose.env (TOFU_DB, project name), state/foundation/admin/semaphore-token,
-# optional state/gitops/semaphore.tfvars (site settings, no secrets).
+# optional state/gitops/setup.tfvars.json (written by setup.sh) and semaphore.tfvars (your settings; no secrets).
 # Project membership comes from automation/access.yml: `plan` validates it (tools.access, in the runner image) and
 # refuses while a project has a member that file does not list (remove the member in the UI, or list them in Git).
 set -eu
@@ -36,7 +36,8 @@ tofu() {
     --user "$(id -u):$(id -g)" "$TOFU_IMAGE" "$@"
 }
 vars=
-[ ! -f state/gitops/semaphore.tfvars ] || { cp state/gitops/semaphore.tfvars "$work/site.tfvars"; vars=-var-file=/work/site.tfvars; }
+[ ! -f state/gitops/setup.tfvars.json ] || { cp state/gitops/setup.tfvars.json "$work/"; vars=-var-file=/work/setup.tfvars.json; }
+[ ! -f state/gitops/semaphore.tfvars ] || { cp state/gitops/semaphore.tfvars "$work/site.tfvars"; vars="$vars -var-file=/work/site.tfvars"; }
 tofu init -input=false -lockfile=readonly >/dev/null
 access() {
   docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml run --rm --no-deps -T \

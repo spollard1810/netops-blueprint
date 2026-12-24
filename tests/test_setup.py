@@ -1,0 +1,252 @@
+import asyncio
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from connectors.solarwinds import connector
+from lab.swis import simulator
+from netops_inventory import onboard, source
+from tools.setup import services, steps
+
+STEP = {step.id: step for step in steps.STEPS}
+
+
+class Store(dict):
+    """OpenBao without OpenBao."""
+
+    def put(self, path, **fields):
+        self[path] = fields
+
+    def get(self, path):
+        return dict(super().get(path, {}))
+
+
+class Setup(unittest.TestCase):
+    """The onboarding steps against a SolarWinds with its usual self-signed certificate."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.store = Store()
+        for target, value in {
+            (steps, "ROOT"): self.root,
+            (steps, "PROGRESS"): self.root / "onboarding.json",
+            (steps, "Vault"): lambda: self.store,
+            (steps, "_docker_networks"): lambda wanted: None,
+            (services, "FOUNDATION"): self.root,
+        }.items():
+            patcher = patch.object(*target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        context = simulator()
+        self.orion, env = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        self.login = {
+            "server": env["SWIS_URL"],
+            "kind": "password",
+            "username": "lab",
+            "password": env["SWIS_PASSWORD"],
+        }
+        self.session = steps.Session()
+
+    def take(self, name, **answers):
+        step = STEP[name]
+        answers = {f.name: f.default for f in step.fields(self.session)} | answers
+        result = step.run(self.session, answers)
+        if result.ok:
+            self.session.finish(step, answers)
+        return result
+
+    def connect(self):
+        self.assertTrue(self.take("networks", networks="192.0.2.0/24").ok)
+        self.take("solarwinds", **self.login)
+        self.assertTrue(self.take("solarwinds", **self.login, trust=True).ok)
+
+    def test_networks_must_be_specific(self):
+        for text, answer in (
+            ("", "at least one"),
+            ("192.0.2.7/24", "did you mean 192.0.2.0/24"),
+            ("0.0.0.0/0", "far too large"),
+            ("switches", "not a network"),
+        ):
+            result = self.take("networks", networks=text)
+            self.assertFalse(result.ok)
+            self.assertIn(answer, result.message)
+        self.assertFalse((self.root / steps.ONBOARDING).exists())
+
+    def test_self_signed_certificate_needs_a_person_once(self):
+        first = self.take("solarwinds", **self.login)
+        self.assertFalse(first.ok)
+        self.assertIn("cannot verify", first.message)
+        self.assertEqual(self.store, {})
+        self.assertIn("trust", [f.name for f in STEP["solarwinds"].fields(self.session)])
+        # Not ticking the box is not trusting it.
+        self.assertFalse(self.take("solarwinds", **self.login, trust=False).ok)
+        self.assertTrue(self.take("solarwinds", **self.login, trust=True).ok)
+        kept = self.store["solarwinds/read"]
+        self.assertEqual(kept["fingerprint"], self.session.memory["certificate"]["sha256"])
+        # Another certificate at the same address is refused, before the login is sent.
+        env = {
+            "SWIS_URL": kept["url"],
+            "SWIS_USER": "lab",
+            "SWIS_PASSWORD": "x",
+            "SWIS_FINGERPRINT": "AB" * 32,
+        }
+        with patch.dict(os.environ, env), self.assertRaises(source.requests.exceptions.SSLError):
+            connector.snapshot()
+
+    def test_wrong_logins_say_what_to_do_and_store_nothing(self):
+        self.take("solarwinds", **self.login)
+        wrong = self.take("solarwinds", **self.login | {"password": "canary"}, trust=True)
+        self.assertIn("refused the username or password", wrong.message)
+        self.assertNotIn("canary", wrong.message)
+        self.assertIn(
+            "Enter the API key", self.take("solarwinds", **self.login | {"kind": "key"}).message
+        )
+        nowhere = self.take("solarwinds", **self.login | {"server": "127.0.0.1:1"})
+        self.assertIn("Cannot connect", nowhere.message)
+        self.assertEqual(self.store, {})
+
+    def test_progress_is_kept_without_secrets(self):
+        self.connect()
+        text = (self.root / "onboarding.json").read_text()
+        self.assertNotIn(self.login["password"], text)
+        self.assertEqual(steps.Session().done, ["networks", "solarwinds"])
+        # A new session asks SolarWinds again with the stored login.
+        self.assertTrue(STEP["mapping"].reference(steps.Session())[1])
+
+    def test_mapping_is_previewed_and_written_as_differences(self):
+        self.orion.nodes[0]["custom"] = {"Plant": "HARBOR", "Community": "public"}
+        self.orion.nodes[1]["custom"] = {"Plant": "Harbor"}
+        self.connect()
+        _, rows = STEP["mapping"].reference(self.session)
+        names = [row[0] for row in rows]
+        self.assertIn("custom.Plant", names)
+        self.assertNotIn("custom.Community", names)
+        wrong = self.take("mapping", site="custom.Plants")
+        self.assertIn("Did you mean custom.Plant?", wrong.message)
+        self.assertFalse((self.root / steps.MAPPING).exists())
+        result = self.take("mapping", site="custom.Plant", models="PA-440 = panos firewall")
+        self.assertTrue(result.ok)
+        table = {row[0]: row for row in result.rows}
+        self.assertIn("harbor", table["access-01"][5])
+        self.assertEqual(table["fw-01"][3:5], ("panos", "firewall"))
+        kept = steps.documents(steps.MAPPING)["fields"]
+        self.assertEqual(set(kept), {"site", "platform", "role"})
+        # The form shows what is stored, and emptying it goes back to the built-in rules.
+        shown = {f.name: f.default for f in STEP["mapping"].fields(self.session)}
+        self.assertEqual((shown["site"], shown["models"]), ("custom.Plant", "PA-440 = panos firewall"))
+        self.assertTrue(self.take("mapping", site="", models="").ok)
+        self.assertEqual(steps.documents(steps.MAPPING)["fields"], {})
+
+    def test_only_the_chosen_devices_are_imported(self):
+        self.connect()
+        self.take("mapping")
+        self.assertFalse(self.take("devices", names=["fw-01"]).ok)
+        self.assertTrue(self.take("devices", names=["access-01", "core-01"]).ok)
+        self.assertEqual({d["name"] for d in steps.chosen(self.session)}, {"access-01", "core-01"})
+        held = steps.preview(self.session, onboard.start_with(self.root / steps.ONBOARDING))["devices"]
+        self.assertIn("not in start_with", next(d for d in held if d["name"] == "edge-01")["blocking"])
+        self.assertTrue(self.take("devices", names=[]).ok)
+        self.assertNotIn("start_with", steps.documents(steps.ONBOARDING))
+        self.assertGreater(len(steps.chosen(self.session)), 2)
+
+    def test_changing_an_answer_reopens_what_was_checked_against_it(self):
+        self.connect()
+        self.take("mapping")
+        self.take("devices", names=["access-01"])
+        self.assertEqual(self.session.done, ["networks", "solarwinds", "mapping", "devices"])
+        self.take("networks", networks="192.0.2.0/25")
+        self.assertEqual(self.session.done, ["networks", "solarwinds", "mapping"])
+
+    def test_screens(self):
+        """A person at the terminal: a typo, an untrusted certificate, then on to the mapping."""
+        from textual.widgets import Button, Checkbox, Input, Static
+
+        from tools.setup.screens import Onboarding
+
+        async def drive():
+            app = Onboarding()
+
+            async def settled():
+                for _ in range(200):
+                    await pilot.pause(0.05)
+                    if (
+                        not app.busy
+                        and app.query("#status").results(Static)
+                        and len(app.query("#buttons"))
+                    ):
+                        if not app.query("LoadingIndicator"):
+                            return
+                self.fail("the screen never settled")
+
+            async with app.run_test(size=(140, 60)) as pilot:
+                await settled()
+                app.query_one("#field-networks", Input).value = "192.0.2.7/24"
+                await pilot.press("ctrl+s")
+                await settled()
+                self.assertTrue(app.query_one("#next", Button).disabled)
+                app.query_one("#field-networks", Input).value = "192.0.2.0/24"
+                await pilot.press("ctrl+s")
+                await settled()
+                await pilot.press("ctrl+n")
+                await settled()
+                self.assertEqual(app.step.id, "solarwinds")
+                self.assertFalse(app.query_one("#field-key").parent.parent.display)
+                for name in ("server", "username", "password"):
+                    app.query_one(f"#field-{name}", Input).value = self.login[name]
+                await pilot.press("ctrl+s")
+                await settled()
+                # What was typed survives, so only the box is left to tick.
+                self.assertEqual(app.query_one("#field-password", Input).value, self.login["password"])
+                app.query_one("#field-trust", Checkbox).value = True
+                await pilot.press("ctrl+s")
+                await settled()
+                self.assertIn("solarwinds", app.session.done)
+                await pilot.press("ctrl+n")
+                await settled()
+                self.assertEqual(app.step.id, "mapping")
+                await pilot.press("ctrl+s")
+                await settled()
+                self.assertIn("mapping", app.session.done)
+                await pilot.pause()
+                # The result is on the screen, not somewhere below it.
+                last = app.query("DataTable").last()
+                self.assertTrue(app.screen.region.contains_region(last.region), last.region)
+                if folder := os.getenv("SCREENSHOTS"):
+                    Path(folder, "mapping.svg").write_text(app.export_screenshot(), encoding="utf-8")
+
+        asyncio.run(drive())
+
+
+class Files(unittest.TestCase):
+    def test_settings_change_only_what_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "compose.env")
+            path.write_text("A=1\nPASS=x=y\n", encoding="utf-8")
+            with patch.object(services.Settings, "path", path):
+                self.assertFalse(services.settings.set(A="1"))
+                self.assertTrue(services.settings.set(A="2", NEW='{"a": 1}'))
+                self.assertEqual(services.settings.get("PASS"), "x=y")
+            self.assertEqual(path.read_text(encoding="utf-8"), 'A=2\nPASS=x=y\nNEW={"a": 1}\n')
+            if sys.platform != "win32":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_a_failed_command_never_shows_its_secrets(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(services, "LOG", Path(folder, "log")),
+        ):
+            with self.assertRaises(services.Stopped) as caught:
+                services.run(
+                    sys.executable, "-c", "raise SystemExit('no')", env={"X": "canary"}, data="canary"
+                )
+            self.assertNotIn("canary", str(caught.exception) + services.LOG.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
