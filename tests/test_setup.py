@@ -138,14 +138,16 @@ class Setup(unittest.TestCase):
             patcher = patch.object(steps, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for wrong in ("", "clearpass.example.net", "192.0.2.0/24", "0.0.0.0", '192.0.2.1"'):
+        for wrong in ("", "clearpass.example.net", "192.0.2.0/24", "0.0.0.0", '192.0.2.1"', "::1"):
             self.assertFalse(self.take("clearpass", senders=wrong).ok, wrong)
         self.assertEqual((started, stored), ([], {"COMPOSE_PROFILES": "netbox,health"}))
         with patch.object(steps.ClearPass, "wait", 0):
-            silent = self.take("clearpass", senders="192.0.2.100, 2001:db8::1")
+            silent = self.take("clearpass", senders="192.0.2.100, 192.0.2.101")
             self.assertTrue(silent.ok)
             self.assertIn("Nothing has arrived yet", silent.message)
-            self.assertEqual(stored["SYSLOG_FROM"], """'"192.0.2.100", "2001:db8::1"'""")
+            self.assertEqual(
+                stored["SYSLOG_FROM"], """'netmask("192.0.2.100/32") or netmask("192.0.2.101/32")'"""
+            )
             self.assertEqual(stored["COMPOSE_PROFILES"], "netbox,health,syslog")
             arrived.append(
                 "<143>Dec 23 ClearPass Endpoint.MAC-Address=00408c000001,Endpoint.Status=Known"

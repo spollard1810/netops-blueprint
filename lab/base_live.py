@@ -1,7 +1,8 @@
 """Lab only, on the platform host: python -m lab.base_live
 
 What people do by hand reaches NetBox, and the forms do what they say:
-  * somebody changes a port description on lab-sw1 in the CLI: NetBox has it, with who and when, and a push has nothing to undo
+  * somebody changes a port description on lab-sw1 in the CLI: the switch reports it by syslog, which alone starts the backup;
+    NetBox has it, with who and when, and a push has nothing to undo
   * the job `hardware` puts back a serial number and firmware that are missing
   * New template opens a proposal; Check templates shows its effect before the merge
 At the end everything is as before. About ten minutes.
@@ -12,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from tools.setup.services import STATE, Jobs, gitea, inside, netbox
+from tools.setup.services import STATE, Jobs, compose, gitea, inside, netbox
 
 SWITCH, ADDRESS, PORT = "lab-sw1", "172.31.0.11", "Ethernet4"
 BRANCH = "template-eos-live_check"
@@ -58,10 +59,25 @@ def typed(*lines):
         )
 
 
-def fetched():
-    """The backup that otherwise comes within the hour."""
-    ask = f"import urllib.request as r; r.urlopen('http://oxidized:8889/node/next/{SWITCH}.json', timeout=20)"
-    inside("runner", "python", "-c", ask)
+def reporting():
+    """Have the switch report its changes; returns the lines that end that. Lab switches reach only their own network, so the
+    receiver joins it for the time of the test."""
+    box = compose("ps", "-q", "syslog").strip()
+    network = ("docker", "network")
+    subprocess.run([*network, "connect", "netops-mgmt", box], check=False, capture_output=True)
+    look = '{{(index .NetworkSettings.Networks "netops-mgmt").IPAddress}}'
+    done = subprocess.run(
+        ["docker", "inspect", box, "--format", look], check=True, capture_output=True, text=True
+    )
+    receiver = f"logging host {done.stdout.strip()} 5141"
+    typed(receiver)
+    time.sleep(60)  # this change is reported as well; its backup must not be taken for the next one
+
+    def end():
+        typed(f"no {receiver}")
+        subprocess.run([*network, "disconnect", "netops-mgmt", box], check=True)
+
+    return end
 
 
 def wait(label, test, limit=900):
@@ -98,9 +114,9 @@ def follows():
     if not one(f"dcim/interfaces/?device={SWITCH}&name=Ethernet1"):
         raise SystemExit("no ports")
     wait("NetBox has looked at every switch once", lambda: seen() >= 5)
+    end = reporting()
     try:
         typed(f"interface {PORT}", "description typed by hand")
-        fetched()
         wait(
             "a description typed on the switch is in NetBox",
             lambda: port()["description"] == "typed by hand",
@@ -113,8 +129,10 @@ def follows():
         expect("a push would not undo it", '"converged": true' in text)
     finally:
         typed(f"interface {PORT}", f"description {before}" if before else "no description")
-        fetched()
-    wait("and back again", lambda: port()["description"] == before)
+    try:
+        wait("and back again", lambda: port()["description"] == before)
+    finally:
+        end()
 
 
 def seen():

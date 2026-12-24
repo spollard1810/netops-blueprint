@@ -1,28 +1,30 @@
-# Syslog receiver (Telegraf): ClearPass, or the SIEM on its behalf, says what an endpoint is. Optional: the onboarding step
-# ClearPass turns the profile on. What it keeps and from whom: syslog/telegraf.conf.
+# Syslog receiver (AxoSyslog). Switches say here that somebody changed their configuration, which starts a backup at once;
+# ClearPass, or the SIEM on its behalf, says what an endpoint is (only after the onboarding step ClearPass). What it takes
+# from whom: syslog/syslog-ng.conf.
 services:
   syslog:
     extends: {file: services/base.yaml, service: runtime}
     profiles: [syslog]
-    image: telegraf:1.41-alpine@sha256:f25ea28084d19bf15374caa21efbe165c2a14f0916ccc09a61fc7a1889311c25
-    entrypoint: [telegraf, --non-strict-env-handling, --config, /etc/telegraf/telegraf.conf]
+    image: ghcr.io/axoflow/axosyslog:4.31.0@sha256:950c746f66aca975a71f72873f9e2ab148a5090644c48733782ad01932bdc718
     # Root of its own container only, without any capability: it owns the volume and nothing else.
     user: '0:0'
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    tmpfs: ['/var/lib/syslog-ng', '/tmp']
     environment:
-      # Quoted addresses with commas. An empty list would mean everybody, so the default is nobody.
-      SYSLOG_FROM: ${SYSLOG_FROM:-"0.0.0.0"}
-    # Only the address people use for the web pages, not every interface.
+      # A filter; an empty one would mean everybody, so the default is nobody.
+      SYSLOG_FROM: ${SYSLOG_FROM:-netmask("0.0.0.0/32")}
+    # Only the address people use for the web pages, not every interface. Switches send to the usual port.
     ports:
+      - ${EDGE_LAN_ADDRESS:-127.0.0.1}:514:5141/udp
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:5140:5140/udp
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:5140:5140/tcp
     volumes:
-      - {type: bind, source: ./syslog/telegraf.conf, target: /etc/telegraf/telegraf.conf, read_only: true}
+      - {type: bind, source: ./syslog/syslog-ng.conf, target: /etc/syslog-ng/syslog-ng.conf, read_only: true}
       - syslog:/srv/syslog
     healthcheck:
-      test: [CMD, wget, -qO, /dev/null, 'http://127.0.0.1:8080']
+      test: [CMD, syslog-ng-ctl, healthcheck]
       interval: 15s
       retries: 4
 volumes: {syslog: {}}

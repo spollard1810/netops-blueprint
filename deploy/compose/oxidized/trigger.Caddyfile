@@ -2,7 +2,8 @@
 # reach Oxidized's web API on that container's loopback. It forwards exactly one call: "fetch switch X now"
 # (GET /node/next/<name>.json), which moves an inventory switch to the front of Oxidized's queue. Every other path,
 # including the ones that list switches or return configs, gets 404. The caller learns nothing but "ok".
-# The push job calls it after a saved change (automation/write/_persist.yml).
+# The push job calls it after a saved change (automation/write/_persist.yml), and the syslog receiver when a switch says its
+# configuration was changed (syslog/syslog-ng.conf; by address, and only as POST).
 {
 	admin off
 	persist_config off
@@ -11,11 +12,13 @@
 
 :8889 {
 	@fetch {
-		method GET
+		method GET POST
 		path_regexp ^/node/next/[A-Za-z0-9][A-Za-z0-9._-]*\.json$
 	}
 	handle @fetch {
-		reverse_proxy 127.0.0.1:8888
+		reverse_proxy 127.0.0.1:8888 {
+			method GET
+		}
 	}
 	handle /health {
 		respond "ok" 200

@@ -36,7 +36,8 @@ flowchart LR
   run -->|publish| nb
   nd -->|facts, MAC, LLDP| run
   nd -->|current endpoint ports| nb
-  cp[ClearPass or SIEM] -.->|syslog: what it is| tg[Telegraf] -.-> nb
+  cp[ClearPass or SIEM] -.->|syslog: what it is| sl[AxoSyslog] -.-> nb
+  sw -.->|syslog: I was changed| sl -->|fetch it now| ox
   nb -->|device list| ox
   nb -->|device list| run
   ox -->|age-encrypted configs| arch[(Gitea: network/config-archive)]
@@ -57,7 +58,7 @@ flowchart LR
 | **CI runner** | `services/ci.yaml` (profile `ci`), image `deploy/ci/Dockerfile` | Running `.gitea/workflows` on every PR: offline acceptance | Reaches devices, OpenBao or Semaphore; downloads actions | `ci/config.yaml`; workflows in `.gitea/workflows/` |
 | **NetBox** | `services/netbox.yaml` (`netbox`, `worker`), image `netbox/Dockerfile` | DCIM/IPAM, approved cabling, camera fields (`cam_*`); **intent for pushed sections** (ports, VLANs), changed only in a branch, approved by merging it (NetBox Branching); running configs, the configuration standard and who is out of it (netbox-config-diff, read-only); Branch preview / Plan push / Push buttons ([docs/intent-push.md](intent-push.md)) | Infers devices or cables from observations; holds a device login or logs in to a device (Push starts a Semaphore job) | Objects: `gitops/netbox/*.yml`; who may do what `gitops/netbox/access.yml`; standard `standards/`; plugins `netbox/plugins.py`, `netbox/netops_netbox/` |
 | **Netdisco** | `services/netdisco.yaml` | Collection: SNMP facts, MAC/ARP history, neighbors | Writes to devices; writes to NetBox (NetBox's worker reads it, read-only, to fill NetOps > Endpoints) | Settings `netdisco/deployment.yml`; scope and community in `compose.env` |
-| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only: hourly, and right after a push (`oxidized-trigger` accepts only "fetch switch X now") | Keeps plaintext; picks its own targets | `oxidized/config.yaml` (`interval`); targets = the devices NetBox lists ([connectors](connectors.md#which-devices-are-contacted)), `oxidized/targets.sh` |
+| **Oxidized** | `services/oxidized.yaml` (profile `oxidized`) | Fetching running configs read-only: when a switch reports a change, right after a push, and hourly (`oxidized-trigger` accepts only "fetch switch X now") | Keeps plaintext; picks its own targets | `oxidized/config.yaml` (`interval`); targets = the devices NetBox lists ([connectors](connectors.md#which-devices-are-contacted)), `oxidized/targets.sh` |
 | **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
@@ -65,7 +66,7 @@ flowchart LR
 | **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
-| **Telegraf** (profile `syslog`, optional) | `services/syslog.yaml` | The last syslog messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts anything; starts a job; keeps other messages | `deploy/compose/syslog/telegraf.conf` |
+| **AxoSyslog** (profile `syslog`) | `services/syslog.yaml` | Receiving syslog. A switch says its configuration was changed: asks `oxidized-trigger` to fetch it. ClearPass's last messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts a switch; starts a job; keeps or forwards other messages | `deploy/compose/syslog/syslog-ng.conf` |
 | **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)) |
 | **Prisma SD-WAN** (existing, external) | — | ION routers: which exist, their site, interfaces, LAN networks and WAN circuits (job `onboard_ion`), live BGP and VPN state (job `ion_status`) | Changes anything in Prisma SD-WAN | `connectors/ion/`, `inventory/mappings/ion.yml` |
 | **Arista CloudVision** (existing, external, optional) | — | Changes on the switches it manages. The configuration of the switches named in `read_from_cloudvision`, which Oxidized asks it for instead of using SSH | Is changed from here | `inventory/onboarding.yml`, [cloudvision](../connectors/cloudvision/README.md) |
@@ -165,8 +166,8 @@ collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) 
 ## Commands on the server
 
 `sh setup.sh apply` and `install` run what they need of these; they are here for repairs. Every service listens on 127.0.0.1
-only, except two that also listen on the addresses in `state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and, with ClearPass, the syslog
-receiver (5140). `EDGE_LAN_ADDRESS` is the host's LAN address, which `setup.sh` fills in; `EDGE_TAILNET_ADDRESS` its
+only, except two that also listen on the addresses in `state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and the syslog
+receiver (514 for switches, 5140 for ClearPass). `EDGE_LAN_ADDRESS` is the host's LAN address, which `setup.sh` fills in; `EDGE_TAILNET_ADDRESS` its
 Tailscale address. Run `foundation.sh up` after changing them. Empty means local only: use an SSH tunnel. Who may reach
 these ports: [server.md](server.md#who-can-reach-the-web-pages).
 

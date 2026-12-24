@@ -51,6 +51,7 @@ The minimum is 4 CPUs, 16 GB and 40 GB. For more than 300 switches read [scale.m
 | SERVER | GitHub | TCP 443 | get this code |
 | SERVER | mail server, or Teams | TCP 587 or 25, or 443 | alerts |
 | your admin network | SERVER | TCP 22, 8001 to 8006, 8443 | you, and the web pages |
+| switch management networks | SERVER | UDP 514 | a switch reports that it was changed |
 | ClearPass or SIEM, if used | SERVER | UDP or TCP 5140 | what a device is |
 | SERVER, if used | `auth.apps.paloaltonetworks.com`, `api.sase.paloaltonetworks.com` | TCP 443 | SD-WAN routers |
 | SERVER, if used | your CloudVision, or `api.meraki.com` | TCP 443 | Arista or Meraki devices |
@@ -120,6 +121,19 @@ username netops-ro privilege 15 role network-operator secret SSH-PASSWORD
 **Catalyst:** a login below privilege 15 does not see the whole configuration, and privilege 15 may also change it. Limit the
 account to the five commands above with TACACS+ command authorization. Without TACACS+ this password can change the switch, so
 treat it that way. The platform itself never uses it to change anything.
+
+**Report changes.** With this line a change made by hand is backed up and in NetBox within minutes instead of within the hour. It
+adds a receiver; what the switch sends to SolarWinds or your SIEM stays as it is.
+
+```text
+! Catalyst and Arista
+logging host SERVER
+! Nexus
+logging server SERVER 5 use-vrf management
+```
+
+The switch must send messages of level 5 (*notifications*), which is what they do unless `logging trap` was set lower. It must send
+from the address it has in NetBox: if not, add `logging source-interface`, but look first who else reads its syslog.
 
 **Check from your own PC** that the login works before going on: `ssh netops-ro@SWITCH`, then `show running-config`.
 
@@ -206,7 +220,7 @@ Look again the next day: the health page green, and one backup in the backup fol
 
 ## 7. Add the other switches
 
-Per site: put the SNMP and SSH lines on its switches, then `sh setup.sh onboard`, screen 4, and add them. Go on when the
+Per site: put the SNMP, SSH and logging lines on its switches, then `sh setup.sh onboard`, screen 4, and add them. Go on when the
 health page stays green for a day. When all are in, choose none on screen 4: from then on every device your SolarWinds account sees
 comes in by itself, every hour.
 

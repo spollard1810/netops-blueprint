@@ -279,7 +279,7 @@ expect(
     {"interval": jobs.MINUTES},
 )
 
-# What ClearPass sent by syslog, as Telegraf leaves it, at the size of a large network.
+# What ClearPass sent by syslog, as the receiver leaves it, at the size of a large network.
 import os  # noqa: E402
 import tempfile  # noqa: E402
 from time import perf_counter  # noqa: E402

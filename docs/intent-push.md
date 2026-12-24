@@ -44,7 +44,8 @@ Which running-config lines a block owns: `owns` (block header) and `children` (l
 
 That is fine: **NetBox follows the switches.** Every few minutes it compares each switch's last backup with the one before. What
 somebody changed on a port (description, state, mode, VLANs) goes into NetBox by itself, with the name `switch-sync` in the change
-log. After a change by hand this takes up to an hour, because backups run hourly.
+log. After a change by hand this takes a few minutes when the switch
+[reports its changes](start.md#3-prepare-two-or-three-switches), otherwise up to an hour.
 
 | Situation | What happens |
 |---|---|
@@ -65,7 +66,7 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
    lines come, everything else is what the switch has. NetOps > **Changes in this branch** shows the changed ports of all
    switches on one page, for example after moving fifty ports to another VLAN. The script **Branch preview** gives the same
    as commands, with their rollback.
-   It compares with the config Oxidized last fetched (within the hour, or right after a push); the push itself
+   It compares with the config Oxidized last fetched (after a push or a reported change, at the latest within the hour); the push itself
    reads the switch.
 4. **Approve.** Branches > your branch > Merge (privileged account). Merging is the approval; reverting a merged
    branch undoes it in NetBox (push again to undo it on the switch).

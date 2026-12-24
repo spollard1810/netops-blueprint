@@ -4,7 +4,7 @@ Netdisco knows on which port a MAC address is; NetBox works completely without C
 the device is. Its type, maker, product and status are shown next to the port in **NetOps > Endpoints**.
 
 ```text
-ClearPass (or your SIEM) --syslog--> Telegraf --files--> NetBox's worker --> NetOps > Endpoints
+ClearPass (or your SIEM) --syslog--> receiver --files--> NetBox's worker --> NetOps > Endpoints
 ```
 
 ClearPass is **never asked anything**: no login, no API calls, no database export. It sends a message when an endpoint

@@ -1,6 +1,6 @@
 """Aruba ClearPass: what each endpoint is (camera, phone, printer, ...), from the syslog it sends.
 
-ClearPass is never asked anything. Telegraf (deploy/compose/syslog/telegraf.conf) keeps the last messages in files; this
+ClearPass is never asked anything. The syslog receiver (deploy/compose/syslog/syslog-ng.conf) keeps the last messages in files; this
 reads those files. Which field means what is in mapping.yml.
 """
 
@@ -41,7 +41,7 @@ def load_mapping(overrides=None):
 
 
 def files():
-    """What has been received, oldest first. Telegraf renames a full file, and may delete one while it is read."""
+    """What has been received, oldest first. The receiver renames a full file, and may delete one while it is read."""
     found = []
     for path in Path(os.getenv("NETOPS_SYSLOG", FILES)).glob("clearpass*"):
         try:

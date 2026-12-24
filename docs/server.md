@@ -166,8 +166,8 @@ network, put the rule in Docker's own chain, or use the firewall in front of the
 sudo iptables -I DOCKER-USER -i LAN-INTERFACE -p tcp -m multiport --dports 8443,8001:8006 ! -s 10.1.0.0/16 -j DROP
 ```
 
-Keep it over restarts with `iptables-persistent`. The syslog port 5140 is open only when ClearPass is set up, and takes
-messages only from the addresses you entered.
+Keep it over restarts with `iptables-persistent`. The syslog receiver listens on UDP 514 for switches: a message there can only
+start a backup of the switch it comes from. Port 5140 takes messages only from the ClearPass addresses you entered.
 
 A name instead of a number, and your company's certificate instead of the browser warning:
 

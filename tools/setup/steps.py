@@ -1063,15 +1063,15 @@ class ClearPass(Step):
         senders = []
         for text in words(answers["senders"]):
             try:
-                senders.append(ipaddress.ip_address(text))
+                senders.append(ipaddress.IPv4Address(text))
             except ValueError:
-                return Result(f"{text} is not an address", ok=False)
+                return Result(f"{text} is not an IPv4 address", ok=False)
         if not senders or any(address.is_unspecified for address in senders):
             return Result("Enter the address the messages come from", ok=False)
         profiles = settings.get("COMPOSE_PROFILES").split(",")
         settings.set(
-            # Quotes included (syslog/telegraf.conf); the outer ones make Compose take it literally.
-            SYSLOG_FROM="'" + ", ".join(f'"{address}"' for address in senders) + "'",
+            # A filter for syslog/syslog-ng.conf; the outer quotes make Compose take it literally.
+            SYSLOG_FROM="'" + " or ".join(f'netmask("{address}/32")' for address in senders) + "'",
             COMPOSE_PROFILES=",".join(dict.fromkeys([*profiles, "syslog"])),
         )
         session.say("Starting the receiver")

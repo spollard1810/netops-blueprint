@@ -17,7 +17,7 @@ plugin. The only netops code involved is the Oxidized hook that publishes what e
 The compliance list keeps itself current; there is no schedule to create. Its script (Customization > Scripts >
 **ConfigDiffScript**, data source `Observed state`, name template `standard/{{ object.name }}.cfg`) runs for every
 switch whenever what it compares changes (`deploy/compose/netbox/netops_netbox/compliance.py`):
-- NetBox synced `Observed state` (Oxidized published a switch: hourly, or right after a push) or `Standards`
+- NetBox synced `Observed state` (Oxidized published a switch: after a push or a reported change, and hourly) or `Standards`
   (a merge to `standards/`);
 - a NetBox branch was merged or reverted (the ports and VLANs the standard renders).
 At most one run waits, so a burst of fetches makes one run, not one per switch. The data sources sync on every push
@@ -28,7 +28,7 @@ data source "queued" and the script then refuses to run. Running the script by h
 
 ```mermaid
 flowchart LR
-  sw[Switch] -->|hourly + after a push, read-only| ox[Oxidized]
+  sw[Switch] -->|after each change + hourly, read-only| ox[Oxidized]
   ox -->|full config, encrypted| arch[(config-archive)]
   ox -->|secrets stripped| obs[(observed-state: configs/, standard/, facts/)]
   git[(blueprint: standards/)] -->|data source Standards| tpl[NetBox config template + contexts]

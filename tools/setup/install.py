@@ -405,10 +405,11 @@ def access():
 
 
 def backups():
-    """Oxidized joins once its keys exist; it waits until NetBox lists a switch."""
+    """Oxidized joins once its keys exist; it waits until NetBox lists a switch. With it the syslog receiver, which starts a
+    backup when a switch reports a change."""
     profiles = settings.get("COMPOSE_PROFILES").split(",")
-    if "oxidized" not in profiles:
-        settings.set(COMPOSE_PROFILES=",".join([*profiles, "oxidized"]))
+    if missing := [name for name in ("oxidized", "syslog") if name not in profiles]:
+        settings.set(COMPOSE_PROFILES=",".join([*profiles, *missing]))
     _start("up")
 
 
