@@ -306,8 +306,18 @@ def main():
     )
     expect("the local administrator still gets in", login.status_code, 204)
     assert stored("netbox-admin")
+
+    for c in clients.values():
+        c["secret"] = secrets.token_urlsafe(20) + "$y"
+    stand_in({c["id"]: c for c in clients.values()})
+    answer()
     okta("on")
-    expect("and on again, with the same values", sign_in("netbox", who)[1].status_code, 200)
+    expect("on again with new secrets: netbox", who in sign_in("netbox", who)[1].text)
+    page = sign_in("gitea", who)[1]
+    expect("on again with new secrets: gitea", "Sign Out" in page.text or page.url)
+    session, _ = sign_in("semaphore", who)
+    me = session.get(web("semaphore") + "/api/user").json()
+    expect("on again with new secrets: semaphore", me.get("username"), who)
     print("OKTA PASSED")
 
 

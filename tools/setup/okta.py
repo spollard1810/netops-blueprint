@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 import requests
 import yaml
 
-from .services import FOUNDATION, ROOT, STATE, Stopped, compose, inside, save, settings, web
+from .services import FOUNDATION, ROOT, STATE, Stopped, compose, inside, save, settings, sql, web
 
 ANSWERS = STATE / "okta.yml"
 REQUEST = STATE / "okta-request.md"
@@ -195,9 +195,10 @@ def _gitea(*args):
     return inside("gitea", "gitea", "admin", "auth", *args, user="git")
 
 
-def _gitea_source():
-    rows = [line.split("\t") for line in _gitea("list").splitlines()]
-    return next((row[0].strip() for row in rows if len(row) > 1 and row[1].strip() == "okta"), "")
+def _gitea_source(condition="true"):
+    """The number of Gitea's Okta sign-in, or ""."""
+    rows = sql("gitea", f"SELECT id FROM login_source WHERE name = 'okta' AND {condition}")
+    return rows[0][0] if rows else ""
 
 
 def _apply(issuer, apps):
@@ -238,8 +239,13 @@ def _apply(issuer, apps):
             *("--auto-discover-url", issuer + "/.well-known/openid-configuration"),
             *(part for scope in SCOPES for part in ("--scopes", scope)),
         )
-    elif source:
-        _gitea("delete", "--id", source)
+    # Gitea refuses to delete a sign-in that people have used, and its command line cannot switch one off. Their
+    # accounts stay linked, so `on` gives everyone the same account back.
+    active = "true" if "gitea" in apps else "false"
+    sql("gitea", f"UPDATE login_source SET is_active = {active} WHERE name = 'okta'")
+    if source:  # a running Gitea keeps the previous secret
+        compose("restart", "gitea")
+        compose("up", "-d", "--wait", "--wait-timeout", "600", "gitea")
 
 
 def on():
@@ -265,7 +271,7 @@ def status():
     issuer = settings.get("OKTA_ISSUER")
     used = {
         "netbox": settings.get("NETBOX_OKTA_CLIENT_ID"),
-        "gitea": issuer and _gitea_source(),
+        "gitea": _gitea_source("is_active"),
         "semaphore": settings.get("SEMAPHORE_OIDC_PROVIDERS"),
     }
     print(f"Okta: {issuer or 'off'}")
