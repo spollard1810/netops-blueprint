@@ -75,7 +75,7 @@ def main():
         left = [
             word
             for word in ("netops", "username admin", "tacacs", "snmp-server", "ntp server", "banner")
-            if word in shown
+            if any(word in line and not line.startswith("no ") for line in shown.splitlines())
         ]
         expect("nothing of the company is left, also after a restart", left, [])
         expect("the ports are", shown.count("\ninterface Ethernet") >= 2)

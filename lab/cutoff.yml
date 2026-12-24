@@ -12,7 +12,7 @@
     ansible_host_key_checking: false
     ansible_command_timeout: 15
     push_minutes: 1
-    write: {platform: eos, commands: [interface Management1, shutdown]}
+    write: {platform: eos, changes: [], commands: [interface Management1, shutdown]}
   tasks:
     - name: Require an address of the lab
       ansible.builtin.assert:
