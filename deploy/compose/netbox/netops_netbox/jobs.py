@@ -10,7 +10,7 @@ from importlib import import_module
 from dcim.models import Device
 from netbox.jobs import JobRunner, system_job
 
-from . import device_list, follow, sync
+from . import device_list, events, follow, sync
 from .models import Endpoint
 
 SOURCE = "netdisco"
@@ -59,6 +59,7 @@ def run():
         own=topology["own"],
         polled=removed
         | {names[address] for address, info in topology["switches"].items() if info["fresh"]},
+        tell=events.endpoints if events.on() else None,
     )
 
 
@@ -72,6 +73,8 @@ class EndpointSync(JobRunner):
             self.logger.info("NETDISCO_DSN is not set; nothing to do")
             return
         self.logger.info(", ".join(f"{count} {kind}" for kind, count in run().items()))
+        if events.on():
+            events.neighbors()
 
 
 def types():

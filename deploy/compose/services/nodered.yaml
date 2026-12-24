@@ -1,0 +1,45 @@
+# Node-RED: flows people draw, for what connects systems (docs/flows.md). Optional: sh setup.sh flows. It starts port actions in
+# Semaphore, where the rules are, and reads NetBox. It has no login to a switch and is not on the management network.
+# Settings and sign-in: nodered/*.js. The flows themselves: Gitea, repository network/flows.
+services:
+  node-red:
+    extends: {file: services/base.yaml, service: built-outbound}
+    profiles: [flows]
+    build: {context: ./nodered}
+    image: netops/node-red:${NETOPS_VERSION:-dev}
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:mode=1777,size=64m']
+    environment:
+      HOME: /tmp
+      NODE_EXTRA_CA_CERTS: /etc/netops/ca-bundle.crt
+      FLOWS_REMOTE: http://gitea:3000/network/flows.git
+      FLOWS_TOKEN: ${FLOWS_TOKEN:-}
+      FLOWS_SECRET: ${FLOWS_SECRET:-}
+      FLOWS_ADMIN_PW: ${FLOWS_ADMIN_PW:-}
+      FLOWS_GIT_TOKEN: ${FLOWS_GIT_TOKEN:-}
+      FLOWS_SEMAPHORE_TOKEN: ${FLOWS_SEMAPHORE_TOKEN:-}
+      FLOWS_NETBOX_TOKEN: ${FLOWS_NETBOX_TOKEN:-}
+      # Written by `sh setup.sh okta on`.
+      FLOWS_OKTA_CLIENT_ID: ${FLOWS_OKTA_CLIENT_ID:-}
+      FLOWS_OKTA_CLIENT_SECRET: ${FLOWS_OKTA_CLIENT_SECRET:-}
+      FLOWS_OKTA_ENDPOINTS: ${FLOWS_OKTA_ENDPOINTS:-}
+      FLOWS_OKTA_CALLBACK: ${FLOWS_OKTA_CALLBACK:-}
+      # The mail server from the onboarding, for the e-mail node: ${ALERT_SMTP_HOST} and so on in its fields.
+      ALERT_SMTP_HOST: ${ALERT_SMTP_HOST:-}
+      ALERT_SMTP_PORT: ${ALERT_SMTP_PORT:-25}
+      ALERT_FROM: ${ALERT_FROM:-}
+      ALERT_TO: ${ALERT_TO:-}
+    volumes:
+      - flows:/data
+      - {type: bind, source: ../../automation, target: /srv/automation, read_only: true, bind: {create_host_path: false}}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:1880/']
+      interval: 15s
+      start_period: 60s
+      retries: 6
+volumes: {flows: {}}
+secrets:
+  company-ca: {file: /etc/ssl/certs/ca-certificates.crt}

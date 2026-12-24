@@ -92,6 +92,9 @@ services:
       NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
       NETDISCO_UPLINK_MACS: ${NETDISCO_UPLINK_MACS:-5}
       NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
+      # Webhooks to Node-RED (netops_netbox/events.py), once `sh setup.sh flows` turned it on.
+      FLOWS_URL: ${FLOWS_URL:-}
+      FLOWS_TOKEN: ${FLOWS_TOKEN:-}
     # inventory: the worker writes the device list there, the runner and Oxidized read it (netops_netbox/device_list.py).
     volumes:
       - media:/opt/netbox/netbox/media

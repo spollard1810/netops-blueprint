@@ -138,6 +138,7 @@ Recorded during a complete installation. All are TCP 443 except the three packag
 |---|---|
 | Images | `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` (Docker sometimes uses `production.cloudflare.docker.com` instead), `ghcr.io`, `pkg-containers.githubusercontent.com`, `docker.gitea.com` |
 | Python | `pypi.org`, `files.pythonhosted.org`, `github.com`, `release-assets.githubusercontent.com`, `releases.astral.sh` |
+| Node-RED, if you add it | `registry.npmjs.org` |
 | Ansible, OpenTofu | `galaxy.ansible.com`, `ansible-galaxy-ng.s3.dualstack.us-east-1.amazonaws.com`, `registry.opentofu.org` |
 | Packages | `archive.ubuntu.com`, `security.ubuntu.com`, `deb.debian.org` |
 
@@ -158,16 +159,16 @@ its certificate authority first ([below](#company-certificates)).
 
 ## Who can reach the web pages
 
-They listen on the server's own address, ports 8443 and 8001 to 8006, encrypted. Everyone in the company network can see
+They listen on the server's own address, ports 8443 and 8001 to 8007, encrypted. Everyone in the company network can see
 the sign-in pages, and **`ufw` does not stop that**: Docker opens its ports in front of it. To allow only your admin
 network, put the rule in Docker's own chain, or use the firewall in front of the server:
 
 ```sh
-sudo iptables -I DOCKER-USER -i LAN-INTERFACE -p tcp -m multiport --dports 8443,8001:8006 ! -s 10.1.0.0/16 -j DROP
+sudo iptables -I DOCKER-USER -i LAN-INTERFACE -p tcp -m multiport --dports 8443,8001:8007 ! -s 10.1.0.0/16 -j DROP
 ```
 
 Keep it over restarts with `iptables-persistent`. The syslog receiver listens on UDP 514 for switches: a message there can only
-start a backup of the switch it comes from. Port 5140 takes messages only from the ClearPass addresses you entered.
+start a backup of the switch it comes from, put a name into its history, or start a flow you drew. Port 5140 takes messages only from the ClearPass addresses you entered.
 
 A name instead of a number, and your company's certificate instead of the browser warning:
 

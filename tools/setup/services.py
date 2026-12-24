@@ -129,6 +129,7 @@ PORTS = {
     "netdisco": 8004,
     "openbao": 8005,
     "health": 8006,
+    "flows": 8007,
 }
 
 

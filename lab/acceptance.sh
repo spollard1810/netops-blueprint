@@ -12,11 +12,13 @@ case ${1:-} in
   offline)
     step 'Code, playbooks, services, unit tests, examples' env REQUIRE_DOCKER=1 sh automation/validate.sh all
     step 'Syslog: who changed what, one backup per change, rules of your own' sh lab/syslog_check.sh
+    step 'Node-RED: sign-in, rights, webhooks, limits, a commit per deploy' sh lab/flows_check.sh
     step 'Inside NetBox: push safety, endpoints, imports, comparison' sh lab/netbox_checks.sh ;;
   live)
     [ -s state/lab/switch_known_hosts ] || { echo 'No lab switches here: docs/lab.md' >&2; exit 1; }
     step 'A device added in SolarWinds is imported, polled and backed up by itself' sh lab/onboard_live.sh
     step 'Pushes, a rejected line, dangerous changes, on five switches' env PYTHONPATH=. "$python" -m lab.push_live
+    step 'One port: show, describe, restart, power, cable' env PYTHONPATH=. "$python" -m lab.actions_live
     step 'A switch read through CloudVision instead of SSH, and back' env PYTHONPATH=. "$python" -m lab.cloudvision_live
     step 'An endpoint that is plugged in, moved and unplugged' sh lab/endpoints_live.sh ;;
   server)

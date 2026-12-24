@@ -50,7 +50,7 @@ The minimum is 4 CPUs, 16 GB and 40 GB. For more than 300 switches read [scale.m
 | SERVER | [these internet addresses](server.md#addresses-to-open), or the web proxy | TCP 443 and 80 | install and upgrade |
 | SERVER | GitHub | TCP 443 | get this code |
 | SERVER | mail server, or Teams | TCP 587 or 25, or 443 | alerts |
-| your admin network | SERVER | TCP 22, 8001 to 8006, 8443 | you, and the web pages |
+| your admin network | SERVER | TCP 22, 8001 to 8007, 8443 | you, and the web pages |
 | switch management networks | SERVER | UDP 514 | a switch reports that it was changed |
 | ClearPass or SIEM, if used | SERVER | UDP or TCP 5140 | what a device is |
 | SERVER, if used | `auth.apps.paloaltonetworks.com`, `api.sase.paloaltonetworks.com` | TCP 443 | SD-WAN routers |
@@ -274,7 +274,7 @@ Switches that CloudVision manages are refused.
 | You see | Do |
 |---|---|
 | `Stopped: ...` during installation | it says what to correct; run `sh setup.sh` again |
-| A page does not open | `sh automation/foundation.sh status`; is the firewall open for ports 8001 to 8006? |
+| A page does not open | `sh automation/foundation.sh status`; is the firewall open for ports 8001 to 8007? |
 | A job failed | Semaphore > project > the task: the reason is in the last lines |
 | A device is missing in NetBox | Semaphore job `onboard_check` lists every device left out, with the reason |
 | A switch has no backup | `sh automation/foundation.sh logs oxidized` says why |

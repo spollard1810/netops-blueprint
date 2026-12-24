@@ -16,13 +16,17 @@
 
 - name: Reject malformed survey answers
   ansible.builtin.assert:
-    that: >-
-      (answer == '' and not catalog.surveys[item].required)
-      or (answer is match(catalog.surveys[item].pattern))
-    fail_msg: "{{ item }}: {{ catalog.surveys[item].description }}"
+    that: wrong | default('', true) | trim == ''  # Ansible makes None of an empty text
+    fail_msg: "refused: {{ wrong | trim }}"
+    success_msg: every answer has the right form
   vars:
-    answer: "{{ lookup('ansible.builtin.vars', item, default='') | string }}"
-  loop: "{{ catalog.jobs[survey_job].survey }}"
+    wrong: >-
+      {% for name in catalog.jobs[survey_job].survey %}
+      {%- set answer = lookup('ansible.builtin.vars', name, default='') | string -%}
+      {%- set rule = catalog.surveys[name] -%}
+      {%- if not ((answer == '' and not rule.required) or answer is match(rule.pattern)) -%}
+      {{ rule.title }}: {{ rule.description }}.
+      {% endif %}{% endfor %}
 
 - name: Refuse an approval the job does not take
   ansible.builtin.assert:

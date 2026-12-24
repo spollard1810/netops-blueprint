@@ -43,7 +43,7 @@ STAGE = STATE / "backup-stage"
 LOCAL = STATE / "backups"
 PREVIOUS = STATE / "previous"  # in a backup made for an upgrade: the commit that ran before it
 # Databases are dumped and OpenBao makes its own snapshot; these volumes are copied as they are. The rest is rebuilt.
-VOLUMES = ("git", "media", "caddy-data", "runner", "oxidized-keys", "openbao-audit")
+VOLUMES = ("git", "media", "caddy-data", "runner", "oxidized-keys", "openbao-audit", "flows")
 NOT_KEPT = ("venv", "python", "bin", "backups", "restore")
 NIGHT = 2  # o'clock, server time
 RENEW_DAYS, VALID = 30, "2160h"

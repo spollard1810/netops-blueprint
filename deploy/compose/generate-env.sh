@@ -17,6 +17,10 @@ set -C
   printf 'BACKUP_PASSWORD=%s\n' "$(openssl rand -hex 16)"
   # The upkeep job reports to the health page with it (gatus.yaml).
   printf 'HEALTH_TOKEN=%s\n' "$(openssl rand -hex 24)"
+  # Node-RED (services/nodered.yaml): the token on its webhooks, the key for logins typed into nodes, and its first login.
+  for key in FLOWS_TOKEN FLOWS_SECRET FLOWS_ADMIN_PW; do
+    printf '%s=%s\n' "$key" "$(openssl rand -hex 24)"
+  done
   # Gitea Actions instance runner token: Gitea reads it at start, the `ci` runner registers with it.
   printf 'CI_RUNNER_TOKEN=%s\n' "$(openssl rand -hex 24)"
 } > .env

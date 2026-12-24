@@ -6,7 +6,7 @@ Netdisco polls the switches; this never contacts one.
 import os
 from pathlib import Path
 
-from netops_inventory import endpoints, mapping
+from netops_inventory import descriptions, endpoints, mapping
 from netops_inventory.bridges import infer
 from netops_inventory.endpoints import FIELDS
 
@@ -105,6 +105,21 @@ def uplinks(address):
 def gives_power(address, port):
     """Whether the port powers a device at the moment."""
     return any(row["status"] == "deliveringPower" for row in _query(POWER, address=address, port=port))
+
+
+def neighbors():
+    """[(switch, port, mark, address of the neighbor or None, its name, its port)]: access points, and switches Netdisco reads."""
+    known = {row["alias"]: row["address"] for row in _query(ALIASES)}
+    known |= {row["address"]: row["address"] for row in _query(SWITCHES)}
+    found = [
+        (row["switch"], row["port"], descriptions.POINT, None, row["name"], "")
+        for row in _query(ACCESS_POINTS)
+    ]
+    for row in _query(LINKS):
+        if remote := known.get(row["remote"]):
+            name, port = row["remote_name"], row["remote_port"]
+            found.append((row["address"], row["port"], descriptions.SWITCH, remote, name, port))
+    return found
 
 
 def discovered():

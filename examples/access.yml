@@ -12,7 +12,8 @@
 #   operator     group netops-operators: edit ports and VLANs in a branch, Branch preview, Plan push
 #   privileged   group netops-privileged: merge a branch (the approval) and Push
 #
-# services       service accounts, Task Runner in the listed projects (read = NetOps, write = NetOps write).
+# services       service accounts, Task Runner in the listed projects (read = NetOps, write = NetOps write and NetOps actions,
+#                act = NetOps actions alone, which is all Node-RED gets: `flows`, added by sh setup.sh flows).
 #                `netbox` starts Plan push / Push from the NetBox device page; who may press them is NetBox's
 #                netops-privileged group. Created with its token by automation/push-setup.sh.
 #

@@ -213,6 +213,7 @@ def inventory():
             ("NetOps actions: see ports", ["view"], {"dcim.device", "dcim.interface"}),
             ("NetOps actions: journal", ["view", "add"], {"extras.journalentry"}),
         ],
+        "netops-flows": [("NetOps jobs: read", ["view"], kinds - {"users.token"})],
     }
     ids = {}
     for name in grants:

@@ -84,7 +84,7 @@
           when: write.show is defined
           ansible.builtin.debug:
             msg: >-
-              {{ dict(found | map(attribute='item') | zip(found | map(attribute='stdout') | map('split', '\n'))) }}
+              {{ dict(found | map(attribute='item') | zip(found | map(attribute='stdout_lines'))) }}
           vars:
             found: "{{ port_read.results | selectattr('stdout', 'defined') | rejectattr('stdout', 'search', '(?m)^% ') | list }}"
         - name: Say what was done

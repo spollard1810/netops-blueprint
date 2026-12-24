@@ -1,6 +1,6 @@
 # Request: Okta sign-in for the network automation platform
 
-Please create **three applications** in Okta and send us the values at the end.
+Please create **{count} applications** in Okta and send us the values at the end.
 
 The platform is an internal web tool for the network team at `{server}`. People sign in; Okta tells it who they are. What
 each person may do is decided in the platform itself, so a person you assign can do nothing there until the network team
@@ -8,7 +8,7 @@ gives them a role.
 
 ## The applications
 
-| Setting | Value for all three |
+| Setting | Value for each |
 |---|---|
 | Sign-in method | OIDC - OpenID Connect |
 | Application type | Web Application |
@@ -41,7 +41,7 @@ gives them a role.
 ## Please send back
 
 1. The issuer, for example `https://yourcompany.okta.com` (or a custom authorization server ending in `/oauth2/...`)
-2. For each of the three applications: client ID and client secret. The secrets through your password-sharing tool, not by
+2. For each application: client ID and client secret. The secrets through your password-sharing tool, not by
    e-mail, and their expiry date if they have one
 
 ## Questions you may have

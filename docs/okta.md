@@ -1,13 +1,14 @@
 # Turn on Okta sign-in
 
 You can do this without help. Local accounts keep working the whole time, and one command goes back to only those.
-NetBox, Gitea and Semaphore each sign in with Okta by themselves. Your Okta team does about 30 minutes of work.
+NetBox, Gitea and Semaphore each sign in with Okta by themselves, and Node-RED if you [added it](flows.md). Your Okta team
+does about 30 minutes of work.
 
 | | Step | Who |
 |---|---|---|
 | 1 | Give the server a name | you, your DNS team |
 | 2 | Send the request | you |
-| 3 | Create three applications | Okta team |
+| 3 | Create the applications | Okta team |
 | 4 | Enter the values, check, turn on | you |
 | 5 | Say who may do what | you |
 | 6 | Test | you, one colleague |
@@ -43,7 +44,7 @@ with one application and leave the others empty.
 
 ```sh
 sh setup.sh okta check     # asks Okta whether the values are right; changes nothing
-sh setup.sh okta on        # checks again, then restarts the three services
+sh setup.sh okta on        # checks again, then restarts the applications
 ```
 
 | `check` says | What to do |
@@ -102,5 +103,7 @@ plan them.
 
 - **OpenBao** (the logins store): one or two administrators with their own accounts, so that you can still get in when Okta
   is down. If your policy wants Okta here too: `sh automation/openbao.sh okta`.
+- **Node-RED** is the other way round: with Okta on, there is no local login any more. If Okta is down, its flows keep running;
+  to change one, `sh setup.sh okta off`.
 - **Netdisco** has no OIDC. NetBox shows its data, so most people never need it.
 - **Job accounts** and the emergency accounts of `sh automation/foundation.sh logins`.

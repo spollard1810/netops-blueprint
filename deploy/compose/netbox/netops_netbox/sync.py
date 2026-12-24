@@ -6,6 +6,7 @@ would fill the log without helping anyone find a device.
 
 import uuid
 from datetime import timedelta
+from functools import partial
 
 from core.choices import ObjectChangeActionChoices
 from dcim.models import Device, Interface
@@ -127,8 +128,9 @@ def identify(records):
 
 
 @transaction.atomic
-def apply(sightings, *, uplinks=(), doubtful=(), own=(), polled=(), now=None):
-    """Store where every MAC is now; return how many rows each kind of change touched."""
+def apply(sightings, *, uplinks=(), doubtful=(), own=(), polled=(), now=None, tell=None):
+    """Store where every MAC is now; return how many rows each kind of change touched. `tell` gets what happened, once it is
+    stored (events.endpoints); not on the very first run, when everything is new."""
     _one_at_a_time()
     now = now or timezone.now()
     located = endpoints.locate(sightings, set(uplinks), set(own), set(doubtful))
@@ -202,6 +204,14 @@ def apply(sightings, *, uplinks=(), doubtful=(), own=(), polled=(), now=None):
     Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["stale"]]).update(
         status=EndpointStatusChoices.STALE, last_updated=now
     )
+    if tell and known:
+        gone = Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["missing"]])
+        moved = [(stored[known[mac]["id"]], known[mac]) for mac in result["moved"]]
+        happened = [("new", endpoint, None) for endpoint in new]
+        happened += [("moved", e, {"switch": k["switch"], "port": k["port"]}) for e, k in moved]
+        happened += [("missing", endpoint, None) for endpoint in gone]
+        if happened:
+            transaction.on_commit(partial(tell, happened))
     old = Endpoint.objects.filter(status=EndpointStatusChoices.MISSING, missing_since__lt=now - FORGET)
     result["forgotten"] = list(old.filter(asset=None).values_list("mac", flat=True))
     old.filter(asset=None).delete()

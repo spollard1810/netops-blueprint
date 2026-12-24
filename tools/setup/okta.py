@@ -1,8 +1,10 @@
-"""Sign in with Okta: `sh setup.sh okta sheet | check | on | off | status` (docs/okta.md).
+"""Sign in with Okta: `sh setup.sh okta sheet | check | on | off | status` (docs/okta.md). Node-RED takes part once
+`sh setup.sh flows` has added it.
 
     sheet    write state/okta-request.md, what to ask the Okta administrators for, and state/okta.yml for their answers
     check    ask Okta whether those answers are right. Changes nothing
-    on       check, then let people sign in with Okta at NetBox, Gitea and Semaphore. Local accounts keep working
+    on       check, then let people sign in with Okta at each application. Local accounts keep working, except in Node-RED,
+             which knows only one way in at a time
     off      local accounts only again
 
 Okta says who somebody is. What they may do stays here, in automation/access.yml: a new Okta account can do nothing.
@@ -20,13 +22,19 @@ from .services import FOUNDATION, ROOT, STATE, Stopped, compose, inside, save, s
 
 ANSWERS = STATE / "okta.yml"
 REQUEST = STATE / "okta-request.md"
-TITLE = {"netbox": "NetBox", "gitea": "Gitea", "semaphore": "Semaphore"}
+TITLE = {"netbox": "NetBox", "gitea": "Gitea", "semaphore": "Semaphore", "flows": "Node-RED"}
 CALLBACK = {
     "netbox": "/oauth/complete/okta-openidconnect/",
     "gitea": "/user/oauth2/okta/callback",
     "semaphore": "/api/auth/oidc/okta/redirect",
+    "flows": "/auth/strategy/callback",
 }
 SCOPES = ("openid", "profile", "email")
+
+
+def installed():
+    flows = "flows" in settings.get("COMPOSE_PROFILES").split(",")
+    return [app for app in TITLE if app != "flows" or flows]
 
 
 def redirect(app):
@@ -42,8 +50,10 @@ def _template(name, **values):
 
 def sheet():
     host = settings.get("PUBLIC_NAME")
-    rows = "\n".join(f"| NetOps {TITLE[app]} | `{redirect(app)}` |" for app in TITLE)
-    save(REQUEST, _template("okta-request.md", rows=rows, server=host or web("netbox")))
+    apps = installed()
+    rows = "\n".join(f"| NetOps {TITLE[app]} | `{redirect(app)}` |" for app in apps)
+    count = {3: "three", 4: "four"}[len(apps)]
+    save(REQUEST, _template("okta-request.md", rows=rows, count=count, server=host or web("netbox")))
     if not ANSWERS.exists():
         save(ANSWERS, _template("okta.yml"))
     print(
@@ -70,7 +80,7 @@ def answers():
         raise Stopped(
             f"{ANSWERS} does not have the form it was made with. Move it away and run okta sheet"
         ) from None
-    if unknown := set(apps) - set(TITLE):
+    if unknown := {app for app, pair in apps.items() if any(pair)} - set(installed()):
         raise Stopped(f"{ANSWERS}: there is nothing called {', '.join(sorted(unknown))} here")
     if (
         not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::\d+)?(?:/oauth2/[A-Za-z0-9]+)?", issuer)
@@ -110,7 +120,8 @@ def _ask(method, url, **kwargs):
 
 
 def check():
-    """Everything that can be known without a person signing in. {app: (id, secret)} when all is well."""
+    """Everything that can be known without a person signing in. The issuer, {app: (id, secret)} and Okta's addresses when all
+    is well."""
     issuer, apps = answers()
     reply = _ask("GET", issuer + "/.well-known/openid-configuration")
     try:
@@ -152,12 +163,18 @@ def check():
         wrong = _problem(app, client, secret, authorize, token)
         print(f"{'WRONG' if wrong else 'ok   '} {TITLE[app]}{': ' + wrong if wrong else ''}")
         problems += [wrong] if wrong else []
-    for app in TITLE:
+    for app in installed():
         if app not in apps:
             print(f"-     {TITLE[app]}: no answer yet, stays with local accounts")
     if problems:
         raise Stopped("Okta does not accept everything yet; see above. Nothing was changed")
-    return issuer, apps
+    endpoints = {
+        "issuer": issuer,
+        "authorizationURL": authorize,
+        "tokenURL": token,
+        "userInfoURL": config.get("userinfo_endpoint", ""),
+    }
+    return issuer, apps, endpoints
 
 
 def _problem(app, client, secret, authorize, token):
@@ -201,8 +218,8 @@ def _gitea_source(condition="true"):
     return rows[0][0] if rows else ""
 
 
-def _apply(issuer, apps):
-    """Write the settings of all three for these apps (none: local accounts only) and restart what changed."""
+def _apply(issuer, apps, endpoints):
+    """Write the settings of all for these apps (none: local accounts only) and restart what changed."""
 
     def pair(app):
         return apps.get(app, ("", ""))
@@ -228,6 +245,10 @@ def _apply(issuer, apps):
         NETBOX_OKTA_CLIENT_SECRET=pair("netbox")[1].replace("$", "$$"),
         SEMAPHORE_OIDC_PROVIDERS=text.replace("$", "$$"),
         GITEA_URL=web("gitea") + "/",
+        FLOWS_OKTA_CLIENT_ID=pair("flows")[0],
+        FLOWS_OKTA_CLIENT_SECRET=pair("flows")[1].replace("$", "$$"),
+        FLOWS_OKTA_ENDPOINTS=json.dumps(endpoints, separators=(",", ":")) if "flows" in apps else "",
+        FLOWS_OKTA_CALLBACK=redirect("flows") if "flows" in apps else "",
     )
     compose("up", "-d", "--wait", "--wait-timeout", "600", "gitea", "netbox", "worker", "semaphore")
     source = _gitea_source()
@@ -249,9 +270,9 @@ def _apply(issuer, apps):
 
 
 def on():
-    issuer, apps = check()
-    print("Restarting NetBox, Gitea and Semaphore; this takes a few minutes", flush=True)
-    _apply(issuer, apps)
+    issuer, apps, endpoints = check()
+    print("Restarting the applications; this takes a few minutes", flush=True)
+    _apply(issuer, apps, endpoints)
     print("\nOkta sign-in is on. Try it, best in a private browser window:")
     for app in apps:
         print(f"  {TITLE[app]:<10} {web(app)}")
@@ -262,8 +283,8 @@ def on():
 
 
 def off():
-    print("Restarting NetBox, Gitea and Semaphore; this takes a few minutes", flush=True)
-    _apply("", {})
+    print("Restarting the applications; this takes a few minutes", flush=True)
+    _apply("", {}, {})
     print(f"Local accounts only. {ANSWERS} is kept, so `sh setup.sh okta on` brings Okta back.")
 
 
@@ -273,10 +294,12 @@ def status():
         "netbox": settings.get("NETBOX_OKTA_CLIENT_ID"),
         "gitea": _gitea_source("is_active"),
         "semaphore": settings.get("SEMAPHORE_OIDC_PROVIDERS"),
+        "flows": settings.get("FLOWS_OKTA_CLIENT_ID"),
     }
     print(f"Okta: {issuer or 'off'}")
-    for app in TITLE:
-        print(f"  {TITLE[app]:<10} {'Okta and local accounts' if used[app] else 'local accounts'}")
+    for app in installed():
+        both = "Okta" if app == "flows" else "Okta and local accounts"
+        print(f"  {TITLE[app]:<10} {both if used[app] else 'local accounts'}")
 
 
 COMMANDS = {"sheet": sheet, "check": check, "on": on, "off": off, "status": status}

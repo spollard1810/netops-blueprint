@@ -11,6 +11,7 @@
 #   sh setup.sh access           the same for people and roles only (automation/access.yml), quicker
 #   sh setup.sh push-login       the switch login for configuration pushes: tried first, then stored (docs/intent-push.md)
 #   sh setup.sh okta sheet|check|on|off|status    sign in with Okta (docs/okta.md)
+#   sh setup.sh flows            add Node-RED, for flows between systems (docs/flows.md)
 #   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
 #   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
 # Run it as a normal user who may use sudo. Safe to run again at any time: what is done is skipped, nothing is reset.
@@ -27,7 +28,7 @@ case $NO_PROXY in "$inside"*) ;; *) NO_PROXY=$inside${NO_PROXY:+,$NO_PROXY} ;; e
 export NO_PROXY no_proxy="$NO_PROXY"
 [ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
-case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,18p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login|flows) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,19p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
@@ -45,7 +46,7 @@ suitable() {
   [ "$cpus" -ge 4 ] || fail "needs 4 CPUs, this server has $cpus."
   [ "$memory" -ge 15 ] || fail "needs 16 GB of memory, this server has $memory GB."
   [ "$disk" -ge 40 ] || fail "needs 40 GB of free disk here, there are $disk GB."
-  used=$(ss -Hlnt | awk '{print $4}' | grep -oE ':(2222|300[01]|5000|8081|8443|800[1-6])$' | sort -u | tr -d ':' | xargs)
+  used=$(ss -Hlnt | awk '{print $4}' | grep -oE ':(2222|300[01]|5000|8081|8443|800[1-7])$' | sort -u | tr -d ':' | xargs)
   [ -z "$used" ] || fail "these ports are already in use: $used. Use a server for this platform alone."
   for site in https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://docker.gitea.com/v2/ https://pypi.org/simple/pip/ \
     https://files.pythonhosted.org https://github.com https://galaxy.ansible.com https://registry.opentofu.org http://deb.debian.org; do
@@ -135,7 +136,7 @@ UNIT
 if [ "$action" = upkeep ]; then
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup upkeep
 fi
-case $action in address|okta|access|push-login)
+case $action in address|okta|access|push-login|flows)
   [ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$@" ;;
 esac

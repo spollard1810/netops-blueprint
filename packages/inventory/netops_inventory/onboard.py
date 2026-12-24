@@ -102,7 +102,9 @@ def start_with(path):
 
 def placeholder_descriptions(path):
     """Port descriptions that say nothing, which an automatic one may replace (`placeholder_descriptions`)."""
-    words = _settings(path).get("placeholder_descriptions", ["CAM"])
+    words = (
+        _settings(Path(path)).get("placeholder_descriptions", ["CAM"]) if Path(path).is_file() else []
+    )
     if not isinstance(words, list) or not all(isinstance(word, str) and word for word in words):
         raise ValueError(f"{path}: placeholder_descriptions is a list of descriptions")
     return set(words)

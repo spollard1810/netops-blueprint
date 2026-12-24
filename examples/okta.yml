@@ -15,3 +15,7 @@ gitea:
 semaphore:
   client_id:
   client_secret:
+
+flows:                            # Node-RED, only after sh setup.sh flows
+  client_id:
+  client_secret:

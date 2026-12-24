@@ -1,5 +1,6 @@
 """python -m tools.setup install | fetch | merged | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
-                       address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login   (started by setup.sh)
+                       address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login | flows
+                                                          (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
 --answers runs the onboarding without screens from a JSON file ("-" for stdin): {"step": {"field": "value"}}.
@@ -73,6 +74,12 @@ def main(arguments):
             from .push_login import main as push_login
 
             push_login()
+        case ["flows"]:
+            from .flows import on
+            from .upkeep import alone
+
+            with alone(wait=True):
+                on()
         case ["okta", verb] if verb in ("sheet", "check", "on", "off", "status"):
             from .okta import COMMANDS
             from .upkeep import alone

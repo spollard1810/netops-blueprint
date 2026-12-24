@@ -38,6 +38,9 @@ flowchart LR
   nd -->|current endpoint ports| nb
   cp[ClearPass or SIEM] -.->|syslog: what it is| sl[AxoSyslog] -.-> nb
   sw -.->|syslog: I was changed| sl -->|fetch it now| ox
+  sl -.->|your filters| nr[Node-RED, optional]
+  nb -.->|endpoint new, moved| nr -->|port actions only| sem
+  nr <-->|a commit per deploy| flw[(Gitea: network/flows)]
   nb -->|device list| ox
   nb -->|device list| run
   ox -->|age-encrypted configs| arch[(Gitea: network/config-archive)]
@@ -66,7 +69,8 @@ flowchart LR
 | **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
-| **AxoSyslog** (profile `syslog`) | `services/syslog.yaml` | Receiving syslog. A switch says its configuration was changed: asks `oxidized-trigger` to fetch it. ClearPass's last messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts a switch; starts a job; keeps or forwards other messages | `deploy/compose/syslog/syslog-ng.conf` |
+| **AxoSyslog** (profile `syslog`) | `services/syslog.yaml` | Receiving syslog, and the filters on it. A switch says its configuration was changed: asks `oxidized-trigger` to fetch it, and keeps who did it for a day. ClearPass's last messages about endpoints, which NetBox's job *Endpoint types* reads. What your own filters pick goes to Node-RED | Contacts a switch; starts a job; keeps other messages | Your filters `inventory/syslog/*.conf` (`examples/syslog.conf`); the rest `deploy/compose/syslog/syslog-ng.conf` |
+| **Node-RED** (profile `flows`, optional) | `services/nodered.yaml`, image `nodered/Dockerfile` | What happens after an event: the flows people draw ([flows.md](flows.md)) | Logs in to a switch; writes to NetBox; starts anything but a [port action](actions.md) | The flows: in its web page, or by pull request in `network/flows`. Sign-in and limits: `nodered/*.js` |
 | **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)) |
 | **Prisma SD-WAN** (existing, external) | — | ION routers: which exist, their site, interfaces, LAN networks and WAN circuits (job `onboard_ion`), live BGP and VPN state (job `ion_status`) | Changes anything in Prisma SD-WAN | `connectors/ion/`, `inventory/mappings/ion.yml` |
 | **Arista CloudVision** (existing, external, optional) | — | Changes on the switches it manages. The configuration of the switches named in `read_from_cloudvision`, which Oxidized asks it for instead of using SSH | Is changed from here | `inventory/onboarding.yml`, [cloudvision](../connectors/cloudvision/README.md) |
@@ -166,7 +170,7 @@ collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) 
 ## Commands on the server
 
 `sh setup.sh apply` and `install` run what they need of these; they are here for repairs. Every service listens on 127.0.0.1
-only, except two that also listen on the addresses in `state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and the syslog
+only, except two that also listen on the addresses in `state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8007) and the syslog
 receiver (514 for switches, 5140 for ClearPass). `EDGE_LAN_ADDRESS` is the host's LAN address, which `setup.sh` fills in; `EDGE_TAILNET_ADDRESS` its
 Tailscale address. Run `foundation.sh up` after changing them. Empty means local only: use an SSH tunnel. Who may reach
 these ports: [server.md](server.md#who-can-reach-the-web-pages).
@@ -180,7 +184,7 @@ sh automation/foundation.sh logins      # every web UI address and first login (
 sh automation/openbao.sh admin NAME     # a person's administrator account for OpenBao, or a new password for it
 sh setup.sh upkeep                      # what the timer runs: heal, report, and at night backup, renewal, cleanup
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
-sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (approle auto and write for the other two)
+sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (auto, write and act for the others)
 sh automation/semaphore-objects.sh plan && sh automation/semaphore-objects.sh apply <sha256>
 sh automation/review-setup.sh           # once (safe to repeat): observed-state repo, keys, CI secret, NetBox data sources
 sh automation/gitea-objects.sh plan && sh automation/gitea-objects.sh apply <sha256>   # branch protection
@@ -190,7 +194,7 @@ sh automation/standards-objects.sh plan && sh automation/standards-objects.sh ap
 From your PC, add one line to your hosts file and trust `state/foundation/caddy-root.crt` once:
 
 ```text
-ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal openbao.netops.internal health.netops.internal
+ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal semaphore.netops.internal openbao.netops.internal health.netops.internal flows.netops.internal
 ```
 
 `ADDRESS` is `EDGE_LAN_ADDRESS` or `EDGE_TAILNET_ADDRESS`, or `127.0.0.1` with a tunnel:
@@ -199,6 +203,6 @@ ADDRESS  netbox.netops.internal gitea.netops.internal netdisco.netops.internal s
 No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TAILNET_ADDRESS`
 (the browser warns about the certificate until `caddy-root.crt` is trusted):
 
-| App | NetBox | Gitea | Semaphore | Netdisco | OpenBao | Health |
-|---|---|---|---|---|---|---|
-| URL | `https://ADDRESS:8001` | `:8002` | `:8003` | `:8004` | `:8005` | `:8006` |
+| App | NetBox | Gitea | Semaphore | Netdisco | OpenBao | Health | Node-RED |
+|---|---|---|---|---|---|---|---|
+| URL | `https://ADDRESS:8001` | `:8002` | `:8003` | `:8004` | `:8005` | `:8006` | `:8007` |

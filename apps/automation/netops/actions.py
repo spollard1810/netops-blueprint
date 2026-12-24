@@ -13,14 +13,13 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 from connectors.netdisco import connector as netdisco
-from netops_inventory import onboard
+from netops_inventory import descriptions, onboard
 
 from . import Refused, change
 from .netbox import NetBox
 
 SETTINGS = "inventory/onboarding.yml"
 FLOWS = "flows"  # the Semaphore account of Node-RED (automation/access.yml)
-MARKS = ("CAM: ", "AP: ", "SW: ", "DEV: ")  # an automatic description starts with one of these
 NOTE = "Port action"
 HOURLY = 10  # automatic restarts of ports in an hour, over all switches: a flow gone wild stops here
 PHYSICAL = re.compile(r"(?:[A-Za-z]*Ethernet|[A-Za-z]*GigE)\d+(?:/\d+)*")
@@ -156,9 +155,9 @@ def decide(device, action, port, raw, *, text="", by="", who="", before=None, se
         return {"write": write | {"test": test, "show": [show]}}
     if action == "description":
         now = _description(lines)
-        if automatic and now and not now.startswith(MARKS):
-            if now not in onboard.placeholder_descriptions(settings):
-                raise Refused(f"somebody wrote the description {now!r}, so it stays")
+        words = onboard.placeholder_descriptions(settings)
+        if automatic and not descriptions.replaceable(now, words):
+            raise Refused(f"somebody wrote the description {now!r}, so it stays")
         if now == text:
             return {"converged": True, "write": write}
         send, more = [f"description {text}"], {}

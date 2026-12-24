@@ -53,6 +53,11 @@ health.netops.internal, health.netops.internal:8443 {
 	reverse_proxy health:8080
 }
 
+flows.netops.internal, flows.netops.internal:8443 {
+	import app
+	reverse_proxy node-red:1880
+}
+
 # Direct, no hosts file: https://<PUBLIC_NAME, EDGE_LAN_ADDRESS or EDGE_TAILNET_ADDRESS>:<port>, one app per port.
 # PUBLIC_NAME and its certificate (PUBLIC_TLS): sh setup.sh address NAME [CERTIFICATE KEY].
 # Published only on those addresses (services/caddy.yaml). Unset addresses fall back to 127.0.0.1 / localhost.
@@ -84,4 +89,9 @@ https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8005, https://{$EDGE_TAILNET_ADDRESS:local
 https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8006, https://{$EDGE_TAILNET_ADDRESS:localhost}:8006, https://{$PUBLIC_NAME:netops.internal}:8006 {
 	import direct
 	reverse_proxy health:8080
+}
+
+https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8007, https://{$EDGE_TAILNET_ADDRESS:localhost}:8007, https://{$PUBLIC_NAME:netops.internal}:8007 {
+	import direct
+	reverse_proxy node-red:1880
 }

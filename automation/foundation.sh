@@ -74,7 +74,7 @@ case $1 in
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
     addresses=$(printf '%s ' "$(setting PUBLIC_NAME)" "$(setting EDGE_LAN_ADDRESS)" "$(setting EDGE_TAILNET_ADDRESS)" | xargs)
     echo "Web UIs. Hosts-file line in docs/platform.md, pointing at: ${addresses:-127.0.0.1 (ssh -N -L 8443:127.0.0.1:8443 <this host>)}"
-    [ -z "$addresses" ] || echo "  Without a hosts file: https://ADDRESS:8001 NetBox, :8002 Gitea, :8003 Semaphore, :8004 Netdisco, :8005 OpenBao, :8006 Health"
+    [ -z "$addresses" ] || echo "  Without a hosts file: https://ADDRESS:8001 NetBox, :8002 Gitea, :8003 Semaphore, :8004 Netdisco, :8005 OpenBao, :8006 Health, :8007 Node-RED"
     printf '  %-10s %-42s %-10s %s\n' \
       NetBox "$(url netbox)" admin "$(secret "$admin/netbox-admin")" \
       Gitea "$(url gitea)" bootstrap "$(secret "$admin/gitea-bootstrap")" \
@@ -82,6 +82,7 @@ case $1 in
       Netdisco "$(url netdisco)" admin "$(secret "$admin/netdisco-admin")" \
       OpenBao "$(url openbao)" 'your own' '(make one: sh automation/openbao.sh admin NAME)' \
       Health "$(url health)" - -
+    ! enabled flows || printf '  %-10s %-42s %-10s %s\n' Node-RED "$(url flows)" admin "$(setting FLOWS_ADMIN_PW)"
     if [ -s state/lab/semaphore-users.json ]; then
       echo 'Lab people in Semaphore (NAME-adm is the elevated account):'
       python3 -c 'import json, sys; [print(f"  {k:<14} {v}") for k, v in json.load(open(sys.argv[1])).items()]' \

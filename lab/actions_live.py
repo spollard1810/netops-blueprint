@@ -51,7 +51,7 @@ def journal(asset, port):
 def eos():
     before = shown(EOS, EOS_PORT)
     expect("a port is shown", f"{EOS_PORT} is up" in before)
-    old = re.search(r"Description: ([^\"]*)", before)[1].strip()
+    old = re.search(r"Description: ([^\"\\]*)", before)[1].strip()
     notes = journal(EOS, EOS_PORT)
     act("port_description", EOS, EOS_PORT, text="CAM: lab test")
     expect("a description is on the switch", "Description: CAM: lab test" in shown(EOS, EOS_PORT))
@@ -97,7 +97,13 @@ def code():
     does not have; this notices when a later version no longer does."""
     inside("runner", "rm", "-f", "/tmp/ran")
     run = "{{ lookup('pipe', 'touch /tmp/ran') }}"
-    refused("an answer with code in it is only text", "Device name", "port_show", run, EOS_PORT)
+    refused(
+        "an answer with code in it is only text",
+        "refused: Device: Device name",
+        "port_show",
+        run,
+        EOS_PORT,
+    )
     refused(
         "an answer nobody asked for", "not declared", "port_show", EOS, EOS_PORT, automation_dir=run
     )

@@ -34,6 +34,7 @@ policy needs a hard wall between them, give *NetOps write* a runner of its own.
 | `devices/write` | the same, an account that may change switches | pushes |
 | `ion/read`, `meraki/read`, `cloudvision/read`, `panos/read` | see the README of each [connector](connectors.md) | reading those systems |
 | `netbox/read`, `netbox/write` | `url`, `token` | made by the installer |
+| `netbox/journal` | made by the installer | noting port actions in NetBox's journal |
 | `netdisco/read`, `netdisco/queue` | made by the installer | reading Netdisco; asking it to read a switch now |
 | `archive/write` | made by the installer | storing configurations encrypted |
 | `archive/read` | made by the installer | decrypting them; for people only, no job can read it |
@@ -67,6 +68,6 @@ password safe. Jobs never use a person's account.
 
 ## What reaches what
 
-- Web pages: only through Caddy, encrypted, on ports 8443 and 8001 to 8006. [Limit who can open them](server.md#who-can-reach-the-web-pages).
+- Web pages: only through Caddy, encrypted, on ports 8443 and 8001 to 8007. [Limit who can open them](server.md#who-can-reach-the-web-pages).
 - Everything else listens only inside the server. The services trust each other by password, not by certificate.
 - Only the job runner, Oxidized and Netdisco can reach the switches.
