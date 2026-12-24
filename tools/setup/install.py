@@ -26,6 +26,7 @@ from .services import (
     git,
     gitea,
     inside,
+    merge,
     netbox,
     password,
     reviewed,
@@ -361,6 +362,26 @@ def backups():
     _start("up")
 
 
+def version():
+    """A newer version of this checkout goes into Git like every change: the jobs run what Git has, not these files."""
+    if git("status", "--porcelain"):
+        if git("remote"):
+            raise Stopped(
+                "This folder has changes that are not committed. Commit or discard them (git status)."
+            )
+        # Unpacked over the old version, not pulled.
+        git("add", "-A")
+        git("commit", "-q", "-m", "Update")
+    git("fetch", "-q", GITEA_REPO, "main")
+    if not git("diff", "--name-only", "FETCH_HEAD", "HEAD"):
+        return
+    if git("rev-list", "-n1", "HEAD..FETCH_HEAD"):
+        git("merge", "-q", "--no-edit", "FETCH_HEAD")
+    branch = "version-" + git("rev-parse", "--short", "HEAD").strip()
+    git("push", "-q", "--force", GITEA_REPO, f"HEAD:refs/heads/{branch}")
+    merge(branch, "Version of this installation", lambda text: print("   ", text, flush=True))
+
+
 STAGES = (
     ("Starting the services (the first time takes 10 to 20 minutes)", services),
     ("Git server", git_server),
@@ -372,6 +393,7 @@ STAGES = (
     ("Jobs", jobs),
     ("NetBox fields, standard and permissions", netbox_objects),
     ("Backups", backups),
+    ("Version in Git", version),
 )
 
 

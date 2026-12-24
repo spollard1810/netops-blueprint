@@ -56,6 +56,16 @@ To import more devices later, run the same command and change step 4.
 **Back up `state/foundation/`** to a safe place: it holds the passwords of the services and the key that decrypts the
 configuration backups.
 
+## Install a newer version
+
+```sh
+git pull
+sh setup.sh install
+```
+
+The running services are updated, and the new version goes into the platform's own Git as a pull request that merges when
+its checks pass: jobs run what Git has. Your settings and logins stay. If the secrets store is locked, unlock it first.
+
 ## After a restart of the server
 
 Everything starts by itself, but the secrets store stays locked, so jobs fail until three people unlock it:

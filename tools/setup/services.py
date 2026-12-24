@@ -317,6 +317,13 @@ def publish(files, title, say=lambda text: None, timeout=1500):
         f"{repo}/contents",
         {"branch": "main", "new_branch": branch, "message": title, "files": changes},
     )
+    merge(branch, title, say, timeout)
+    return True
+
+
+def merge(branch, title, say=lambda text: None, timeout=1500):
+    """Pull request for a branch, its checks, merge; then this checkout follows."""
+    api, repo = gitea(), f"/repos/{BLUEPRINT}"
     pull = api.call("POST", f"{repo}/pulls", {"head": branch, "base": "main", "title": title})
     say(f"Pull request {pull['number']} opened, waiting for its checks")
     deadline, state = time.monotonic() + timeout, "pending"
@@ -336,7 +343,6 @@ def publish(files, title, say=lambda text: None, timeout=1500):
         {"Do": "merge", "delete_branch_after_merge": True},
     )
     follow()
-    return True
 
 
 def follow():
