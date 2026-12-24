@@ -134,6 +134,23 @@ design. The place for it is one task, *Publish job_env and device_login* in `aut
 switch user and password there is used for exactly one job. Oxidized and Netdisco read all day and keep a fixed read-only
 login either way.
 
+### Short-lived switch logins, later
+
+Today switch logins are stored accounts. When your security team offers logins that are made for one job and expire (just in
+time, for example with Okta and ClearPass), only where the login comes from changes. Nothing about this is built yet: it
+depends on what they offer.
+
+| Login | Read in one place | What would change |
+|---|---|---|
+| Plan and push | `automation/_secrets.yml` sets `device_login`; `automation/write/_target.yml` uses it | instead of the stored `devices/read` and `devices/write`, ask for a login there. The rest of the job stays as it is |
+| Configuration backup | `state/oxidized/secrets/device-user` and `device-password`, read when Oxidized starts | stays a stored read-only account: it logs in every hour, around the clock. Or no login at all for Arista: [CloudVision](../connectors/cloudvision/README.md) |
+| SNMP | `state/foundation/compose.env` | stays: SNMP has no short-lived logins |
+
+Ask the security team: *Can a program, not a person, get a login for one switch for 15 minutes, by which interface, and does the
+switch accept it by TACACS+ or RADIUS?* If ClearPass checks switch logins against Active Directory, OpenBao can make such
+accounts there itself (its LDAP secrets engine). If a person has to approve each login in Okta, pushes work, but nothing that
+runs on a schedule can use it.
+
 ## Move to a new server, or start again after a disaster
 
 On an empty server that can reach the backup folder:
