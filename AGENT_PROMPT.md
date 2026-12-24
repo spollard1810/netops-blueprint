@@ -5,25 +5,20 @@
 Use this first for new infrastructure. Give the agent a reviewed private copy containing `automation/foundation.sh`. No existing jobs or application data are needed.
 
 ```text
-Stand up empty infrastructure, not a migration. Read AGENTS.md and docs/ubuntu.md.
-Target a dedicated, approved Ubuntu 24.04 VM (8 vCPU, 32 GB RAM, ~100 GB).
+Stand up empty infrastructure, not a migration. Read AGENTS.md and docs/setup.md.
+Target a dedicated, approved Ubuntu 24.04 or 26.04 VM (8 vCPU, 32 GB RAM, ~100 GB).
 Confirm the host, local Docker context, free ports, disk and install path. Do not
 stop anything to free ports. If the target isn't confirmed fresh, report the
 conflict and stop. No changes to existing systems, DNS, remotes or accounts.
 
-From the reviewed private checkout run sh automation/foundation.sh init once
-on the approved new host. On a repeat use status or up, never recreate state.
-Report service readiness, loopback URLs, secret escrow location (not values),
-and operator steps for first local admin login. Have the operator create
-accounts privately. Check persistence after stop/up. No job migration, switch
-or SolarWinds credentials, inventory, polling, webhooks, triggers, SSO, secret
-values, or production data. Do not point automation at the public repository.
+From the reviewed private checkout run sh setup.sh check, then sh setup.sh
+install (docs/setup.md). It is safe to repeat and never resets state. Report
+service readiness, web addresses and where the secrets are (not their values).
+Logins, field mapping and unlock keys are entered by the operator in
+sh setup.sh onboard; do not ask for them or run that step yourself. Do not
+point automation at the public repository.
 
-Stop after the base is healthy. Separately propose the Semaphore, OpenBao and
-Caddy stage (profiles jobs, secrets, edge in state/foundation/compose.env) on
-the same host; no OpenBao init or unseal without the operators present, no
-secret values, no application sync or job runs. Report what was verified vs
-deferred.
+Stop after the base is healthy. Report what was verified vs deferred.
 ```
 
 ## Existing environment
