@@ -76,7 +76,7 @@ Nothing has to be done after a restart: everything starts, and the secrets store
 - replaces the logins of the jobs once a month
 - removes what upgrades left behind, if this server runs nothing else in Docker
 
-You get an alert when a service stays down, the backup fails, a job fails twice in a row (for example because the SolarWinds
+You get an alert when a service stays down, the backup fails, a scheduled job fails twice in a row (for example because the SolarWinds
 password expired), or the disk fills up, and also when these reports themselves stop. `journalctl -u netops-upkeep` shows
 every run.
 
