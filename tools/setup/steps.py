@@ -188,7 +188,7 @@ class Networks(Step):
             network, name, used = clash
             return Result(
                 f"{network} overlaps {used}, which Docker uses on this server for {name}: the server could not reach "
-                "your switches there. docs/setup.md (Address conflicts) shows how to move Docker to other addresses.",
+                "your switches there. docs/server.md (Address conflicts) shows how to move Docker to other addresses.",
                 ok=False,
             )
         write_settings(management_networks=[str(network) for network in found])

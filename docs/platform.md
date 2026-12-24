@@ -1,4 +1,4 @@
-# Platform map · start here
+# What runs where, and everyday changes
 
 What runs, what owns what, and where to edit it. Every long-running service is a container in one Docker Compose
 project. Jobs are not services: Semaphore starts them on its runner container. All configuration lives in Git and
@@ -66,7 +66,7 @@ flowchart LR
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
 | **Telegraf** (profile `syslog`, optional) | `services/syslog.yaml` | The last syslog messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts anything; starts a job; keeps other messages | `deploy/compose/syslog/telegraf.conf` |
-| **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)); `automation/reconcile.yml` |
+| **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)) |
 | **Prisma SD-WAN** (existing, external) | — | ION routers: which exist, their site, interfaces, LAN networks and WAN circuits (job `onboard_ion`), live BGP and VPN state (job `ion_status`) | Changes anything in Prisma SD-WAN | `connectors/ion/`, `inventory/mappings/ion.yml` |
 | **Arista CloudVision** (existing, external, optional) | — | Changes on the switches it manages. The configuration of the switches named in `read_from_cloudvision`, which Oxidized asks it for instead of using SSH | Is changed from here | `inventory/onboarding.yml`, [cloudvision](../connectors/cloudvision/README.md) |
 | **ClearPass** (existing, external) | — | What an endpoint is, sent here by syslog | Is asked anything; says where a device is plugged in (that is Netdisco's) | the export filter in ClearPass, `inventory/mappings/clearpass.yml` |
@@ -79,18 +79,10 @@ merge the branch (the approval, privileged account), then on the device page Pla
 Semaphore runs `intent`: re-checks the plan's SHA256, sends only the hier_config lines for the owned sections, reads
 the switch back, saves to startup.
 
-**Other writers (hostname, MAC notifications, NetBox registration; a reviewed file in Git)**:
-
-1. **Pull request** with the reviewed input (e.g. `changes/CHG-N.yml` for a new device, `inventory/sites/*.yml`).
-2. **Merge = approval.** `main` takes no direct pushes; offline acceptance must pass; `required_approvals` in
-   `gitops/gitea/branches.yml` (0 today: the author merges; 1: another person must approve).
-3. **Run**, signed in with your privileged account (`automation/access.yml`): `<job> plan` (project **NetOps**,
-   read-only login, prints a SHA256), then `<job>` in project **NetOps write** with that SHA256. Semaphore only checks
-   out `main`. netops re-reads the live switch, refuses on drift or other hardware, the vendor module writes once, the
-   result is read back, running is saved to startup (`write memory`) and startup must match. A switch that already
-   has unsaved changes is refused at plan and apply (`automation/write/_persist.yml`).
-4. **Closes the loop**: the job asks Oxidized to fetch the switch now; the new state lands in
-   `network/observed-state`, NetBox syncs it and re-runs the standard compliance, within about a minute.
+**Everything else** (the standard, settings, [other jobs](jobs.md)): a pull request in Gitea. The checks must be green, and
+merging is the approval (`required_approvals` in `gitops/gitea/branches.yml` is 0 today: the author may merge; 1 asks for a
+second person). Jobs run only what is merged. A job that changes something first prints a plan with a SHA256; a privileged account
+starts the second part with it, and it refuses when anything moved in between, reads the switch back and saves (`write memory`).
 
 ## How a job runs
 
@@ -102,58 +94,61 @@ the switch back, saves to startup.
    temp directory that is deleted at the end.
 4. `netops` runs the job; writers hand the reviewed lines to the vendor module (`arista.eos`, `cisco.ios`, ...).
 
-The NetOps project's AppRole can read every path except `*/write`. NetOps automatic (scheduled imports, API backups,
-reconciliation) can write to NetBox but reads no switch login. Only NetOps write can read `devices/write`, and nothing in
-it runs by itself: a merge alone never changes a switch. Semaphore rejects launch variables that a template's survey does not declare.
+Which project may read which login: [secrets.md](secrets.md#what-each-project-may-read). Semaphore rejects launch answers a job does not ask for.
 
 ## Repository layout
 
-::: tree
-- `automation/`
-  - `catalog.yml` — every job: survey, netops arguments, playbook, schedule
-  - `secrets.yml` — OpenBao paths per job (names only)
-  - `job.yml`, `run.yml`, `write/` — playbooks; `_survey.yml`, `_secrets.yml` shared tasks
-  - `collections.yml` — pinned Ansible collections (baked into the runner)
-  - `foundation.sh` — start/stop/status of every service; `openbao.sh` — secrets store; `semaphore-objects.sh` — jobs
-  - `gitea-objects.sh` — branch protection; `review-setup.sh` — one-time plumbing for the observed state and config views
-  - `push-setup.sh`, `netbox-access.sh`, `intent-baseline.sh` — Plan/Push from NetBox ([docs/intent-push.md](intent-push.md))
-  - `standards-objects.sh` — the standard's NetBox objects (template, contexts, plugin settings)
-- `standards/` — the configuration standard: configlets per platform and block, values per scope ([docs/standards.md](standards.md))
-- `gitops/`
-  - `netbox/` — custom fields, links, tags → `automation/netbox-objects.yml`
-  - `semaphore/` — projects, templates, schedules (OpenTofu) → `automation/semaphore-objects.sh`
-  - `gitea/branches.yml` — who may merge into main → `automation/gitea-objects.sh`
-- `.gitea/workflows/` — CI: `validate.yml` (offline acceptance)
-- `deploy/`
-  - `compose/compose.yaml` — list of service files; `compose/services/<service>.yaml` — one file per service
-  - `compose/postgres/databases` — every database and role; `compose/caddy/Caddyfile` — every web name
-  - `runner/Dockerfile` — the job image; `ci/Dockerfile` — the CI runner; `compose/netbox/Dockerfile` — NetBox + plugin
-- `inventory/` — networks, field mappings, sites, cameras; `changes/` — change tickets
-- `setup.sh` → `tools/setup/` — installer (`install.py`) and onboarding (`steps.py` what is asked and checked, `screens.py` the terminal screens)
-- `apps/automation/netops/` — Python gates; `commands/` holds one module per CLI area; `packages/inventory/` — models and connectors
-- `lab/devices/` — vEOS lab switches; `docs/` — this map and runbooks
-:::
+| Folder | Holds | You edit it to |
+|---|---|---|
+| `inventory/` | your settings: networks, field mappings, recorders, site policies | change what is imported and how |
+| `automation/access.yml` | people and roles | let somebody in |
+| `standards/` | the configuration standard: configlets per platform, values per company and site ([more](standards.md)) | change the standard |
+| `gitops/` | objects in NetBox, Semaphore and Gitea as code ([more](../gitops/README.md)) | add a field, a tag, a rule |
+| `automation/` | `catalog.yml`: every job. `secrets.yml`: which login each may read. Playbooks, and one script per part of the platform | add a job |
+| `deploy/compose/` | `compose.yaml` lists the services; `services/NAME.yaml` is one service each | change a version, a limit, a service |
+| `connectors/` | one folder per system we read from ([more](connectors.md)) | add a source |
+| `apps/automation/`, `packages/inventory/` | the Python behind the jobs (`netops`) and the shared data model | [fix something](code-map.md) |
+| `tools/`, `setup.sh` | installer, onboarding, backup and upkeep | |
+| `catalog/` | device types with their ports, from the NetBox community library | add a model |
+| `examples/`, `tests/`, `lab/` | made-up data, tests, [the lab](lab.md) | |
+| `state/` | this server's passwords and backups; never in Git | nothing |
 
 ## Everyday changes
 
-| I want to… | Do this |
+**Settings live in Git.** Change a file in Gitea (`network/blueprint` > the file > pencil icon), choose *Create a new branch for this
+commit and start a pull request*, and merge it when the checks are green. Then, on the server:
+
+```sh
+sh setup.sh apply      # makes the server match what is merged; only `access.yml` changed? `sh setup.sh access` is quicker
+```
+
+Jobs, the import and the field mappings read Git themselves and need no `apply`.
+
+| I want to | Do this |
 |---|---|
-| Add a switch | Add it in SolarWinds (the import creates it in NetBox) or in NetBox: name, site, role, platform, primary IP, status active. Polling and backups follow by themselves ([connectors](connectors.md#which-devices-are-contacted)). Pushes stay separate (`docs/intent-push.md`). |
-| Add a job | Entry in `automation/catalog.yml` (+ `secrets.yml` line), PR, then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. `tests/test_gitops.py` checks both files agree. |
-| Give a job a new credential | New path in `automation/secrets.yml`, `sh automation/openbao.sh policies`, `bao kv put netops/<path> field=...` |
-| Change a service version or limit | Edit its file in `deploy/compose/services/`, keep the `@sha256` pin, PR, then `sh automation/foundation.sh up`. |
-| Add or remove a service | Add/remove its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`. |
-| Change a port (description, up/down, access VLAN, trunk) or a VLAN | In NetBox: branch → edit → Branch preview → merge → Plan push → Push. [docs/intent-push.md](intent-push.md) |
-| Let someone edit, approve or push in NetBox | PR to `automation/access.yml` (same accounts as Semaphore), then `sh automation/netbox-access.sh plan` and `apply <sha256>`. What each group may do: `gitops/netbox/access.yml`. |
-| See a switch's config, its history, or how it differs from the standard | Device page buttons **Running config**, **Config history**, **Standard compliance**; the list of out-of-standard switches is Config Diff > Config Compliances. [docs/standards.md](standards.md) |
-| See where NetBox and the network disagree, or document the cables between switches | NetBox > Customization > Scripts > **Compare with the network**. It lists serial numbers, ports and neighbors that differ. Review the suggested cables, then run it again with *Create the suggested cables* and *Commit changes* (privileged account). Documented cables also tell a push which ports it must never cut. |
-| Change the standard (a server, a banner, a configlet) | PR under `standards/`, merge; the merge makes NetBox re-sync (Gitea push webhook). New contexts or platforms: `sh automation/standards-objects.sh plan` and `apply <sha256>`. |
-| Put a switch into NetBox | `sync plan` / `sync` (facts from Netdisco), or `sync_archive plan` / `sync_archive` (facts Oxidized proved; for switches whose SNMP reports no version, e.g. vEOS). |
-| Require a second person on every PR (recommended before the first push to a real switch) | `required_approvals: 1` in `gitops/gitea/branches.yml`, PR, `sh automation/gitea-objects.sh plan` and `apply <sha256>`. |
-| Give someone access, or let them run changes | Their account must exist in Semaphore (first Okta sign-in, or the admin creates it). PR to `automation/access.yml` (operator account; `privileged` = their separate privileged account), then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. Never add members in the UI: `plan` refuses while one is unlisted. |
-| Turn on Okta sign-in | [okta.md](okta.md) (prepared, off by default): `sh setup.sh okta sheet`, `check`, `on`, `off`. |
-| Bump a collection or Python dependency | `automation/collections.yml` or `uv lock`; `docker compose build runner` (via foundation `up`). Python code ships in the image, playbooks come from Git. |
-| Add a NetBox field or link | `gitops/netbox/*.yml`, run `automation/netbox-objects.yml --check --diff`, review, apply with the printed SHA256. |
+| Add a switch | in SolarWinds. Polling and backups [follow by themselves](connectors.md#which-devices-are-contacted) |
+| Find a device | search its MAC address, IP address or name in NetBox |
+| Change a port or a VLAN | [in NetBox](intent-push.md): branch, edit, preview, merge, plan, push |
+| See a switch's configuration, its history, or what differs from the standard | the buttons on its page in NetBox: **Running config**, **Config history**, **Standard compliance** |
+| List every switch that is out of standard | NetBox > Config Diff > Config Compliances |
+| See where NetBox and the network disagree | NetBox > Customization > Scripts > **Compare with the network**. Run it again with *Create the suggested cables* to document the cables it found: they also tell a push which ports it must never cut |
+| Change the standard (a server, a banner, a configlet) | [`standards/`](standards.md), then `apply` |
+| Let somebody in, or let them push | [`automation/access.yml`](secrets.md#people), then `access` |
+| Ask for a second person on every pull request (do this before the first push to a real switch) | `required_approvals: 1` in `gitops/gitea/branches.yml`, then `apply` |
+| Change a login | [this table](server.md#change-a-login) |
+| Add a source, or change where a value comes from | [connectors.md](connectors.md) |
+| Turn on Okta | [okta.md](okta.md) |
+
+**For whoever maintains the platform:**
+
+| I want to | Do this |
+|---|---|
+| Add a job | `automation/catalog.yml`, and its logins in `automation/secrets.yml`; then `apply` |
+| Give a job another login | a path in `automation/secrets.yml`, `apply`, then the value [in OpenBao](secrets.md#entries-in-openbao) |
+| Change a version or a limit of a service | `deploy/compose/services/NAME.yaml`; keep the `@sha256` part right; then `apply` |
+| Add or remove a service | its line in `deploy/compose/compose.yaml`, its file in `services/`, its database in `postgres/databases`, its web name in `caddy/Caddyfile`; then `apply` |
+| Add a field, link or tag in NetBox | `gitops/netbox/`, then `apply` |
+| Update a Python or Ansible dependency | `uv lock`, or `automation/collections.yml`; then `apply` |
 
 ## Licences
 
@@ -163,25 +158,22 @@ collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) 
 | Component | Licence | What it allows |
 |---|---|---|
 | NetBox Branching (`netbox/plugin-requirements.txt`) | NetBox Labs Limited Use License 1.0 | Use and modify inside your company, production included, free. Not: redistribute it, offer it to others, or build a product or service competing with NetBox Labs. |
-| Diode server (only if the `diode` job is used) | same | same |
 | vEOS lab image | Arista EULA | Lab only, downloaded under the company's Arista account |
 
-## Run it on a Docker host
+## Commands on the server
 
-[setup.sh](setup.md) does all of this on an empty Ubuntu server; the commands below are for repairs and changes.
-No root needed. Every service binds to 127.0.0.1, except two that also listen on the addresses in
-`state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and, with ClearPass, the syslog
+`sh setup.sh apply` and `install` run what they need of these; they are here for repairs. Every service listens on 127.0.0.1
+only, except two that also listen on the addresses in `state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and, with ClearPass, the syslog
 receiver (5140). `EDGE_LAN_ADDRESS` is the host's LAN address, which `setup.sh` fills in; `EDGE_TAILNET_ADDRESS` its
 Tailscale address. Run `foundation.sh up` after changing them. Empty means local only: use an SSH tunnel. Who may reach
-these ports: [setup.md](setup.md#who-can-reach-the-web-pages).
+these ports: [server.md](server.md#who-can-reach-the-web-pages).
 
 ```sh
-sh automation/foundation.sh init        # fresh host: random secrets in state/foundation/compose.env, then up
 sh automation/foundation.sh up          # later starts and upgrades (adds new secrets, never changes old ones)
 sh automation/foundation.sh park        # stop everything except Gitea (+ its PostgreSQL); `up` brings the rest back
 sh automation/foundation.sh stop        # stop everything; volumes and state/ stay
+sh automation/foundation.sh status      # what runs; `logs SERVICE` shows what one says, `exec SERVICE COMMAND` runs something in it
 sh automation/foundation.sh logins      # every web UI address and first login (+ lab logins); private terminal only
-sh automation/openbao.sh init           # once: create the secrets store
 sh automation/openbao.sh admin NAME     # a person's administrator account for OpenBao, or a new password for it
 sh setup.sh upkeep                      # what the timer runs: heal, report, and at night backup, renewal, cleanup
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
@@ -191,9 +183,6 @@ sh automation/review-setup.sh           # once (safe to repeat): observed-state 
 sh automation/gitea-objects.sh plan && sh automation/gitea-objects.sh apply <sha256>   # branch protection
 sh automation/standards-objects.sh plan && sh automation/standards-objects.sh apply <sha256>   # the standard in NetBox
 ```
-
-Change review needs the `ci` and `oxidized` profiles in `COMPOSE_PROFILES`. `review-setup.sh` adds `OBSERVED_REMOTE`
-to `compose.env`; run `foundation.sh up` afterwards so Oxidized starts publishing the observed state.
 
 From your PC, add one line to your hosts file and trust `state/foundation/caddy-root.crt` once:
 
@@ -210,42 +199,3 @@ No hosts file: each app also has its own port on `EDGE_LAN_ADDRESS` and `EDGE_TA
 | App | NetBox | Gitea | Semaphore | Netdisco | OpenBao | Health |
 |---|---|---|---|---|---|---|
 | URL | `https://ADDRESS:8001` | `:8002` | `:8003` | `:8004` | `:8005` | `:8006` |
-
-Generated bootstrap logins live only on the host in `state/foundation/admin/` (mode 0600). Escrow
-`state/foundation/compose.env` and `archive-age.key` off the host; change the bootstrap passwords after first login.
-## SNMP
-
-Netdisco reads the switches over SNMP: neighbors, MAC and ARP tables, ports. Use SNMPv3 with authentication and
-encryption; a v2c community works too, also next to v3 during a change. Both are set in `state/foundation/compose.env`,
-then `sh automation/foundation.sh up`. The onboarding writes them; by hand:
-
-```sh
-NETDISCO_RO_COMMUNITY=                       # v2c, empty when every switch has v3
-NETDISCO_WITH_CONFIGURATION={"discover_no":[],"discover_only":["10.0.0.0/24"],"device_auth":[{"tag":"snmpv3","user":"netops-snmp","auth":{"proto":"SHA","pass":"..."},"priv":{"proto":"AES","pass":"..."}}]}
-```
-
-`discover_only` must list the same networks as `management_networks` in `inventory/onboarding.yml`.
-
-On the switches, with the server's address in the access list:
-
-```text
-! Cisco IOS XE
-ip access-list standard NETOPS-SNMP
- permit host SERVER
-snmp-server view NETOPS iso included
-snmp-server group NETOPS v3 priv read NETOPS access NETOPS-SNMP
-snmp-server group NETOPS v3 priv context vlan- match prefix read NETOPS access NETOPS-SNMP
-snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes 128 PRIV-PASSWORD
-
-! Arista EOS
-snmp-server group NETOPS v3 priv
-snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes PRIV-PASSWORD
-
-! Cisco NX-OS
-snmp-server user netops-snmp network-operator auth sha AUTH-PASSWORD priv aes-128 PRIV-PASSWORD
-snmp-server user netops-snmp use-ipv4acl NETOPS-SNMP
-```
-
-The second Cisco group line lets SNMPv3 read the MAC table of each VLAN; without it a switch is polled but its
-endpoints stay empty. The onboarding tests this and names the switches that lack it. LLDP or CDP must be on between the switches, or their uplinks look like ports with many devices.
-The Arista lines are tested in the lab (`SNMPV3=1 sh lab/onboard_live.sh`), the Cisco lines are not: check one switch first.

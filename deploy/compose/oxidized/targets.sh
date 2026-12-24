@@ -5,7 +5,7 @@
 # A switch is a target only once its SSH host key is known: from the known-hosts secret, or recorded here on first
 # contact (inventory/onboarding.yml new_host_keys, default record). One read through CloudVision (read_from_cloudvision
 # there) needs none. A recorded key is never replaced: if the switch answers with another one, Oxidized refuses it. After replacing a switch, forget its key:
-#   docker compose exec oxidized targets forget ADDRESS
+#   sh automation/foundation.sh exec oxidized targets forget ADDRESS
 set -uo pipefail
 umask 077
 list=/srv/inventory/devices.yml settings=/srv/settings/onboarding.yml

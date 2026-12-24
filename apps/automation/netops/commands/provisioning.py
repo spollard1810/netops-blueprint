@@ -1,4 +1,4 @@
-"""Change tickets for new devices, SolarWinds enrollment, offline fact validation and snippet rendering."""
+"""Change tickets for new devices, SolarWinds enrollment, offline fact validation."""
 
 from pathlib import Path
 
@@ -6,10 +6,9 @@ from netops_inventory.model import Facts, load
 
 from .. import change, provision, solarwinds
 from ..catalog import components, definition
-from ..snippets import render
 from . import emit
 
-NAMES = ("register", "identity", "solarwinds-add", "validate", "render")
+NAMES = ("register", "identity", "solarwinds-add", "validate")
 
 
 def register(job):
@@ -21,7 +20,6 @@ def register(job):
         if name == "identity":
             change.writer_arguments(cmd)
     job("validate").add_argument("facts", type=Path)
-    job("render", target=True).add_argument("recipe", type=Path)
 
 
 def run(args, devices, device):
@@ -56,6 +54,4 @@ def run(args, devices, device):
                     raise ValueError("duplicate serial")
                 serials.add(facts.serial)
                 print(d.name, d.platform, row["slug"], sum(1 for _ in components(row)), "templates")
-        case "render":
-            print(render(Path("snippets"), device, args.recipe))
     return 0

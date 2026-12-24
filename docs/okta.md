@@ -49,7 +49,7 @@ sh setup.sh okta on        # checks again, then restarts the three services
 | `check` says | What to do |
 |---|---|
 | Cannot reach ... from this server | the firewall or proxy must allow the server to open that address |
-| shows a certificate this server does not trust | [company certificates](setup.md#company-certificates) |
+| shows a certificate this server does not trust | [company certificates](server.md#company-certificates) |
 | Okta calls this issuer ... | copy that value into `issuer` |
 | does not know this client ID with this secret | copy both again; a secret is shown only once in Okta, so perhaps ask for a new one |
 | does not allow the grant type | the Okta team ticks *Authorization Code* |

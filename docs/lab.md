@@ -1,4 +1,4 @@
-# Lab: vEOS switches, FRR routers and simulators
+# The lab
 
 ## Lab networks (vEOS switches and end hosts)
 
@@ -105,20 +105,15 @@ ones, and a case in `contract.py` when the platform relies on how it prints.
 
 Cisco IOU images need a host-bound `iourc` license file; add an IOU service only after it is provided.
 
-## Disposable FRR and NetBox lab
+## Throwaway labs
 
-## Maintenance rehearsal
+Each makes its own Docker project, prints what it proves and removes itself. Never point one at an installation in use.
 
-Run `python -m lab.operations` with the locked environment active. This starts a loopback HTTPS simulator, verifies the 13 SWIS identities, and rehearses upstream alert grouping, a same-model replacement and a retirement. `Lab/*` is a **private simulation contract**, not SWQL or Orion behavior. No production API enables these verbs. Replaying a ticket returns its receipt; conflicting tickets, reused serials and stale approvals stop the drill. The simulated replacement preserves a logical monitoring ID and prior serial in history. Real hardware requires a separate NetBox asset record and owner-approved mapping of the old record; do not assume an Orion ID is portable. Retirement marks a record inactive, never deletes history. Require final backup proof, independent impact review, no unresolved endpoints, downstream migration, scheduler freeze and an owner-approved recovery plan before any actual retirement. Use the [replacement gate](cutover.md) for infrastructure, not this device simulation.
-
-- `netops --inventory examples/inventory.yml hardware-matrix examples/facts.json examples/firmware.yml` returns 2 for pending evidence by design. Exact model, OS release and operation matter. Private evidence entries add `check`, `operator`, `reviewer`, `tested` and `expires` (quoted timezone-aware timestamps), `result: pass`, `evidence_sha256`, `revision` (full Git commit), and `ee` (`sha256:` digest) to a cohort identity. Pin the same revision and EE at the policy root. Manually verify the protected evidence signatures, commands, rollback and EE; the report validates metadata, never authorizes access. Wireless devices have a separate owner. `profile-preview` renders an SNMP location change and inverse only for supported switches; use `examples/location.yml` and the facts file. No new device write adapter.
-- `impact ASSET inventory/paths/SITE.yml SNAPSHOT.json` uses reviewed directed service paths, not every LLDP neighbor. The existing updater must export a complete site snapshot like `examples/site-snapshot.yml` with real UTC timestamps, normalized device states, device capacity pairs `[used,total]`, assigned physical site, mapped endpoints and Netdisco nodes. AWX reads the export from a protected read-only `/runner/observations/SITE.json` mount. All inventory devices at the site must be represented, including roots. No cross-site edges or cycles. Stale or incomplete snapshots fail; the static fixture works only via the fixed-time lab. Unknown or down devices contribute no free capacity. An alternate path is not proof of failover. Stale, conflicting and unmapped registered MACs require review. No port-level or routing simulation. Suppression candidates require a single reviewed upstream, never a learned MAC or discovery alone. Run `python -m lab.recovery` separately for disposable Restic and PostgreSQL recovery.
-
-## Device lifecycle lab
-
-From a clean workspace with Docker Compose, Git, OpenSSL, Python 3.12, `uv sync --locked --all-packages --all-extras` and the virtual environment activated, run `sh lab/lifecycle.sh`. It creates a new internal Compose project, tests actual NetBox APIs and the pinned Netdisco database schema with synthetic rows, renders two Mermaid site diagrams and exercises an ephemeral loopback HTTPS SWIS simulator. No credential or vendor firmware input. No management traffic. The simulator implements only the query and creation operations used here, not the Orion UI, permissions, real SNMP or poller execution. For a fast simulator-only test run `python -m unittest discover -s tests -p test_lifecycle.py`. Only use disposable databases; the full lab removes its own volumes at exit.
-
-For real compatibility, obtain an approved [SolarWinds evaluation](https://documentation.solarwinds.com/en/success_center/orionplatform/content/core-centralized-licensing-evaluation.htm) or existing staging tenant. Follow the [vendor installation guide](https://documentation.solarwinds.com/en/success_center/orionplatform/content/install-new-deployment.htm) and release-specific Windows Server/SQL requirements on a separate isolated VM, not the Ubuntu PoC. Use a trusted certificate, a nonproduction engine and a single owned lab address reachable by that engine. Review SWIS permissions, trial capacity and credential ID with the monitoring owner. Disable external alert delivery. Verify actual ICMP samples and optional SNMPv3 data from the console, correct NodeID and no duplicate after a repeat plan. The simulator alone is not a production gate.
+| Command | What |
+|---|---|
+| `sh lab/netbox_checks.sh` | the rules inside a real NetBox: pushes, endpoints, imports |
+| `sh lab/lifecycle.sh` | the [ticket jobs](jobs.md#a-new-switch-by-ticket) and site diagrams against NetBox, Netdisco's database and a simulated SolarWinds |
+| `sh lab/vm.sh up 24.04` | an empty Ubuntu server to try `setup.sh` on (needs `/dev/kvm`) |
 
 ## Routing lab
 

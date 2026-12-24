@@ -492,11 +492,33 @@ def merge(branch, title, say=lambda text: None, timeout=1500):
 
 
 def follow():
-    """Move this checkout to Gitea's main; its files already have that content."""
+    """Bring this folder to what is merged in the platform's Gitea. Uncommitted edits stay, or stop it when they clash."""
     git("fetch", "-q", GITEA_REPO, "main")
     if git("rev-list", "-n1", "FETCH_HEAD..HEAD"):
         raise Stopped(
             "This folder has commits the platform's Git does not have, so it cannot follow it. Bring them there first: "
             "sh setup.sh install"
         )
+
+    def names(*args):
+        return set(filter(None, git(*args, "-z").split("\0")))
+
+    before = git("rev-parse", "HEAD").strip()
+    merged = names("diff", "--no-renames", "--name-only", before, "FETCH_HEAD")
+    removed = names("diff", "--no-renames", "--name-only", "--diff-filter=D", before, "FETCH_HEAD")
+    edited = names("diff", "--name-only", "HEAD") | names("ls-files", "--others", "--exclude-standard")
     git("reset", "-q", "--mixed", "FETCH_HEAD")
+    # After publish() the published files already have the merged content. Everything else merged is still the old text.
+    behind = (names("diff", "--name-only") & merged) | {
+        name for name in removed if (ROOT / name).exists()
+    }
+    if clash := sorted(behind & edited):
+        git("reset", "-q", "--mixed", before)
+        raise Stopped(
+            "Edited here and also changed in Gitea. Put your edit there as a pull request, or discard it with "
+            "git checkout: " + ", ".join(clash)
+        )
+    for name in behind & removed:
+        (ROOT / name).unlink()
+    if changed := sorted(behind - removed):
+        git("checkout", "-q", "--", *changed)

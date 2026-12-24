@@ -80,11 +80,8 @@ A device's local context data would override all of them.
 After merging:
 - configlet changes reach NetBox when the merge lands (the push webhook syncs the Standards data source): the
   config template syncs itself;
-- value changes (`standards/contexts/`, `platforms/`, `models/`) and new or reassigned contexts or platforms:
-  `sh automation/standards-objects.sh plan`, then `apply <sha256>`. NetBox 4.7's API cannot switch on auto-sync for
-  config contexts, so the plan lists a re-sync for each context older than the last data source sync;
-- a new or changed `owns`: Oxidized reads it from the platform host's checkout, so update the checkout there; the
-  next fetch writes the new `standard/<device>.cfg`.
+- everything else (`contexts/`, `platforms/`, `models/`, `netbox.yml`): `sh setup.sh apply` on the server. NetBox 4.7 cannot
+  sync config contexts by itself. A changed `owns` shows after Oxidized's next fetch.
 
 Keys are never part of the standard (they live in OpenBao and are redacted in the observed state). A platform's
 `ignore` list removes the redacted remainder (e.g. ` key 7 <secret hidden>`) before comparing.

@@ -372,13 +372,18 @@ def _people():
             break
 
 
-def access():
-    """automation/access.yml as merged, applied to Semaphore and NetBox. The merge was the review."""
+def merged():
+    """This folder as it is in the platform's Git now. The merge was the review."""
     if git("status", "--porcelain"):
         raise Stopped(
             "This folder has changes that are not committed. Commit or discard them (git status)."
         )
     follow()
+
+
+def access():
+    """automation/access.yml as merged, applied to Semaphore and NetBox."""
+    merged()
     reviewed("semaphore-objects.sh")
     _people()
     people = yaml.safe_load((ROOT / "automation" / "access.yml").read_text(encoding="utf-8"))["people"]

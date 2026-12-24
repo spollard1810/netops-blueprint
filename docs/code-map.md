@@ -1,0 +1,53 @@
+# Where to fix what
+
+`I` is `packages/inventory/netops_inventory`, `A` is `apps/automation/netops`. Run one test file with
+`python -m unittest tests.test_NAME`; everything with `sh automation/validate.sh` ([set up a workspace](#work-on-the-code)).
+
+| What is wrong | Edit | Tests |
+|---|---|---|
+| A field from another system lands in the wrong place | `inventory/mappings/SOURCE.yml`, no code ([how](connectors.md)) | `test_onboard`, `test_connectors` |
+| Login, paging or errors of a source | `connectors/SOURCE/connector.py` | `test_solarwinds`, `test_ion`, `test_meraki`, `test_cloudvision`, `test_clearpass` |
+| Import into NetBox | `A/onboarding.py`, rules in `I/onboard.py`; router interfaces and circuits `A/router_details.py` | `test_onboard`, `test_onboard_command`, `lab/onboard_check.py`, `lab/ion_check.py` |
+| Which devices are contacted | `I/listing.py`, `deploy/compose/netbox/netops_netbox/device_list.py` | `test_listing` |
+| An endpoint is on the wrong port, or its state is wrong | `connectors/netdisco/`, `I/endpoints.py`, `deploy/compose/netbox/netops_netbox/sync.py` | `test_endpoints`, `lab/endpoints_check.py`, `lab/netdisco_check.py` |
+| **Refresh endpoints**, or Netdisco is not told about a device | `A/refresh.py` | `test_bootstrap` |
+| **Compare with the network** | `deploy/compose/netbox/netops_netbox/compare.py` | `lab/compare_check.py` |
+| Configuration backup | `deploy/compose/oxidized/`, `A/oxidized.py`, `A/backup.py` | `test_collection`, `test_workflows` |
+| Copies with passwords removed | `deploy/compose/oxidized/sanitize.rb`, `A/observed.py` | `test_review` |
+| The configuration standard | `standards/`; how it gets into NetBox `tools/standards.py` | `test_review` |
+| What a push sends or refuses | `A/sections.py`, `A/intent.py`; the playbook `automation/write/intent.yml` | `test_intent`, `test_ios_emulator`, `lab/intent_check.py` |
+| Baseline of a switch | `tools/intent_baseline.py` | `test_intent` |
+| Buttons, pages and scripts in NetBox | `deploy/compose/netbox/netops_netbox/`, `deploy/compose/netbox/scripts/netops.py` | `lab/netbox_checks.sh` |
+| Fields, links and tags in NetBox | `gitops/netbox/` | `test_gitops` |
+| A job, its questions or its schedule | `automation/catalog.yml` | `test_gitops` |
+| Which job reads which login | `automation/secrets.yml`, `tools/credentials.py` | `test_gitops` |
+| Who may do what | `automation/access.yml`, `tools/access.py`, `gitops/netbox/access.yml` | `test_gitops` |
+| Ticket jobs, MAC notifications | `A/provision.py`, `A/solarwinds.py`, `A/bootstrap.py` | `test_lifecycle`, `test_bootstrap` |
+| Cameras | `I/cameras.py`, `I/updater.py`, `I/axis.py`, `A/camera_sync.py`, `A/diagnostics.py` | `test_onboarding`, `test_recorder_targets`, `test_observations`, `test_diagnostics` |
+| Firewalls (PAN-OS) | `I/panos.py` | `test_workflows` |
+| Installation | `setup.sh`, `tools/setup/install.py`; details in `state/setup.log` | `test_setup`, `lab/vm.sh` |
+| A screen of the onboarding | `tools/setup/steps.py` (what is asked and checked), `screens.py` (how it looks) | `test_setup` |
+| Backup, restore, alerts, renewal | `tools/setup/upkeep.py` | `test_setup` |
+| Okta | `tools/setup/okta.py` | `lab/okta_check.py` |
+
+A change to Python reaches the jobs with `sh automation/foundation.sh up`, which builds the image again. Playbooks and settings
+reach them with the merge.
+
+## Work on the code
+
+With [uv](https://docs.astral.sh/uv/) and Git:
+
+```sh
+uv sync --locked --all-packages --all-extras
+source .venv/bin/activate               # PowerShell: .venv\Scripts\Activate.ps1
+python -m unittest discover -s tests    # seconds, no network
+sh automation/validate.sh               # what the pull request checks, on Linux
+```
+
+These need no server and contact nothing:
+
+```sh
+netops --inventory examples/inventory.yml validate examples/facts.json
+netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/observations.yml
+python -m connectors check solarwinds --sample
+```

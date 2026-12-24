@@ -12,7 +12,7 @@ read_from_cloudvision: true                  # every Arista switch
 read_from_cloudvision: [harbor, access-03]   # or only these sites and switches; the others by SSH
 ```
 
-Without the line: SSH. The change works within a minute.
+Without the line: SSH. Step **CloudVision** of the onboarding writes it. By hand: pull request, merge, `sh setup.sh apply`.
 
 | | SSH | CloudVision |
 |---|---|---|
@@ -37,7 +37,7 @@ Another region has another address. The server must reach it on TCP 443.
 
 ## Common errors
 
-They show in `docker compose logs oxidized` and in `sh setup.sh onboard`.
+They show in `sh automation/foundation.sh logs oxidized` and in `sh setup.sh onboard`.
 
 | Message | Cause |
 |---|---|

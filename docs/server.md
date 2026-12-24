@@ -1,54 +1,20 @@
-# Install on a new server
+# Look after the server
 
-One command installs everything and then walks you through connecting your network. Nothing about your company is in this
-repository; you enter it on the server.
+Installing it and connecting your network: [start.md](start.md). This page is for afterwards.
 
-## Before you start
-
-| You need | Details |
+| Command, in the folder `netops` | Does |
 |---|---|
-| A server for this alone | Ubuntu Server 24.04 or 26.04, 64-bit Intel/AMD, 4 CPUs, 16 GB memory, 40 GB free disk; better 8 CPUs, 32 GB, 100 GB |
-| A user who may use `sudo` | do not run it as root |
-| Internet access from the server, directly or through a [web proxy](#behind-a-web-proxy) | [these addresses](#addresses-to-open), for installing and upgrading |
-| Access from the server to the switches | SNMP (UDP 161) and SSH (TCP 22) |
-| Access from the server to SolarWinds | TCP 17774 (17778 before version 2023.1) |
-| A SolarWinds account | read-only, limited to the devices you want here: everything it sees is offered for import |
-| Two read-only switch logins | SNMP ([commands for Cisco and Arista](platform.md#snmp)) and SSH; the SSH user must be allowed `show running-config`, `show version`, `show inventory`, on IOS also `show vtp status`, and `terminal length 0` |
-| For Palo Alto SD-WAN | a service account: client ID, client secret, TSG ID. The server needs `auth.apps.paloaltonetworks.com` and `api.sase.paloaltonetworks.com` |
-| For ClearPass | it, or your SIEM, may send syslog to this server on port 5140, UDP or TCP ([what to set](../connectors/clearpass/README.md#set-it-up)) |
+| `sh setup.sh onboard` | the screens again: add switches, change a login, alerts |
+| `sh setup.sh upgrade`, `sh setup.sh rollback` | [a newer version](#install-a-newer-version), and back |
+| `sh setup.sh apply` | after a pull request was merged in Gitea: make this server match it |
+| `sh setup.sh access` | the same for people and roles only, quicker |
+| `sh automation/foundation.sh status` | what runs, and what is wrong |
+| `sh automation/foundation.sh logs SERVICE` | what a service says, for example `logs oxidized` |
+| `sh automation/foundation.sh logins` | addresses and first passwords |
+| `sh automation/foundation.sh park`, then `up` | stop everything but Gitea, and start it again |
 
-No login here can change a device. Pushing configuration is set up separately, later ([intent-push.md](intent-push.md)).
-
-## Install
-
-```sh
-git clone YOUR-COPY-OF-THIS-REPOSITORY netops && cd netops
-sh setup.sh check     # is this server suitable? changes nothing
-sh setup.sh           # install, then the onboarding screens
-```
-
-It stops with the reason when something is wrong. Correct it and run `sh setup.sh` again: finished parts are skipped and
-nothing is reset. Details are in `state/setup.log`.
-
-## The onboarding screens
-
-| Step | What you do | What it checks |
-|---|---|---|
-| 1. Management networks | list them | nothing outside is ever contacted |
-| 2. SolarWinds | username and password, or an API key | signs in at once. A self-signed certificate is shown so you can compare its fingerprint |
-| 3. Match the fields | say which SolarWinds field is the site, building, ... | shows every device as it would be imported |
-| 4. First devices | pick a few you know well | |
-| 5. Arista CloudVision | address and token, or skip | signs in and shows which switches it can read there |
-| 6. Switch logins | SNMP and SSH | tries both on those devices before saving |
-| 7. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
-| 8. ClearPass | the addresses it sends syslog from, or skip | starts the receiver and shows what arrived |
-| 9. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
-| 10. Start | turn on the recurring jobs | |
-| 11. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
-| 12. Your account | an OpenBao administrator account for its web page | signs in with it |
-
-Leave with `Ctrl+Q` at any time and continue with `sh setup.sh onboard`. Logins are never kept in the progress file.
-To import more devices later, run the same command and change step 4.
+Never run `docker compose down -v`, and never generate `state/foundation/compose.env` again: it is the only copy of the
+passwords between the services.
 
 ## Where the logins are kept
 
@@ -78,22 +44,6 @@ sh setup.sh rollback
 
 It asks first, then puts this server back to its last backup, with the version of that time. What happened since then is
 lost: changes in NetBox and Git, and what was seen on the ports.
-
-## Take it to another company or server through GitHub
-
-The repository you work in holds your networks and access list. `export.sh` makes a clean copy without them, with a history of
-its own:
-
-```sh
-printf '%s\n' 'myserver' 'mycompany' > state/private-words      # once: words that must not get out, one per line
-sh automation/export.sh ../netops-release                        # stops when it finds a key, a token or one of these words
-cd ../netops-release
-git remote add origin https://github.com/YOU/netops.git          # once: an empty private repository
-git push -u origin main
-```
-
-At the other end: `git clone`, then `sh setup.sh`. For a newer version, run `export.sh` and `git push` again; there it is
-`sh setup.sh upgrade`. Vendor switch images are never part of it.
 
 ## It looks after itself
 
@@ -144,11 +94,6 @@ this server. `sh automation/openbao.sh netdisco-queue` replaces the one the *Ref
 
 The health page reminds you when one of the first five is older than a year (`LOGIN_MAX_DAYS` in
 `state/foundation/compose.env`, 0 = never). Who read or changed which login: `sh automation/openbao.sh audit`; it is always on.
-
-**Passwords that exist for minutes only, through Okta and ClearPass:** not built, because it needs your ClearPass and Okta
-design. The place for it is one task, *Publish job_env and device_login* in `automation/_secrets.yml`: whatever puts the
-switch user and password there is used for exactly one job. Oxidized and Netdisco read all day and keep a fixed read-only
-login either way.
 
 ### Short-lived switch logins, later
 
@@ -249,6 +194,18 @@ then depends on that service to start.
 
 Lost your administrator account? `sh automation/openbao.sh admin NAME` makes a new one. `bao operator seal` locks the store
 in an emergency; jobs stop until OpenBao is restarted.
+
+## SNMP settings by hand
+
+The onboarding writes them. The commands for the switches are in [start.md](start.md#3-prepare-two-or-three-switches). In
+`state/foundation/compose.env`, then `sh automation/foundation.sh up`:
+
+```sh
+NETDISCO_RO_COMMUNITY=                       # v2c, empty when every switch has v3; both may be set during a change
+NETDISCO_WITH_CONFIGURATION={"discover_no":[],"discover_only":["10.0.0.0/24"],"device_auth":[{"tag":"snmpv3","user":"netops-snmp","auth":{"proto":"SHA","pass":"..."},"priv":{"proto":"AES","pass":"..."}}]}
+```
+
+`discover_only` must list the same networks as `management_networks` in `inventory/onboarding.yml`.
 
 ## Company certificates
 

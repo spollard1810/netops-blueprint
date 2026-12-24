@@ -82,7 +82,7 @@ python -m connectors check solarwinds            # the real server, read-only
 ## Import devices into NetBox
 
 ```bash
-# in the runner: docker compose exec runner bash, in a checkout
+# in the runner (sh automation/foundation.sh exec runner bash), in a clone of network/blueprint
 netops --inventory /srv/inventory/devices.yml onboard solarwinds           # report only (job onboard_check)
 netops --inventory /srv/inventory/devices.yml onboard solarwinds --apply   # write (job onboard, hourly once schedules are on)
 ```
@@ -91,7 +91,7 @@ netops --inventory /srv/inventory/devices.yml onboard solarwinds --apply   # wri
 Arista switches can be read through CloudVision instead of SSH, by site or switch: [cloudvision](../connectors/cloudvision/README.md).
 `onboard meraki` brings in what the Meraki dashboard manages ([meraki](../connectors/meraki/README.md)).
 
-Copy `examples/onboarding.yml` to `inventory/onboarding.yml` first. The import creates missing regions, sites, locations
+The onboarding writes `inventory/onboarding.yml` ([all settings](../examples/onboarding.yml)). The import creates missing regions, sites, locations
 and devices, and links a device NetBox already has. It deletes nothing. A problem with one device never stops the others,
 and is tried again on the next run.
 
@@ -119,7 +119,7 @@ Device list** in NetBox shows how many are listed and why each other device is l
 | never | a configuration change: that needs a merged branch, a plan, a push, and a host key a person added to OpenBao |
 
 To stop contacting a device, change its status in NetBox and delete it in Netdisco (`discover` reports devices only
-Netdisco knows). After replacing a switch: `docker compose exec oxidized targets forget ADDRESS`.
+Netdisco knows). After replacing a switch: `sh automation/foundation.sh exec oxidized targets forget ADDRESS`.
 
 **Nexus (NX-OS):** read, tracked and backed up like the others. There is no configuration standard and no push for it yet.
 
@@ -158,7 +158,7 @@ Add a name only when two sources need it.
 
 1. Copy `connectors/solarwinds/` and change the four files. `connector.py` offers `load_mapping()`, `read(fields)` and
    `records(rows, fields)`, and `FIELDS`: which of our names it fills.
-2. Name its login in `automation/secrets.yml`; the values go in OpenBao, never in these files.
+2. Name its login in `automation/secrets.yml` and its jobs in `automation/catalog.yml`; the values go in OpenBao, never in these files.
 3. Run the check command with `--sample`, then against the real system.
 
 CI refuses a connector that imports another connector, shared code that imports a connector's folder from

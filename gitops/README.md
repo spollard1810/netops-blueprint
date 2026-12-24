@@ -7,7 +7,7 @@ No secret value belongs here (tests/test_gitops.py rejects credential material).
 |---|---|---|---|
 | `netbox/custom-fields.yml` | custom fields (`orion_*` SolarWinds, `cam_*` cameras), `cam_state` choices | `automation/netbox-objects.yml` | `netbox.netbox` collection |
 | `netbox/custom-links.yml` | device buttons "Running config", "Standard compliance"; "Config history" / "Job history" only when `OBSERVED_URL` / `SEMAPHORE_URL` are set | same | same |
-| `netbox/tags.yml` | approval tags `netdisco-approved`, `mac-notify-approved`, `solarwinds-approved` | same | same |
+| `netbox/tags.yml` | the tags that allow a job to touch a device | same | same |
 | `netbox/extras.yml` | optional config and export templates (empty) | same | same |
 | `semaphore/*.tf` | Semaphore projects, repository, inventory, OpenBao variable groups, one template per catalog job, schedules | `automation/semaphore-objects.sh` | OpenTofu + `CruGlobal/semaphoreui` provider |
 | `gitea/branches.yml` | branch protection: no direct push to `main`, required checks, `required_approvals` | `automation/gitea-objects.sh` (plan / apply sha256) | Gitea API (`tools/gitea.py`) |
@@ -21,12 +21,12 @@ the templates from it. Add a job there (argv, survey, optional schedule) and its
 
 - **NetOps**: every read job, and `<job> plan` for each writer. Plans run with read-only credentials and have no
   approval question. Everyone who operates the network is a member (task runner).
-- **NetOps automatic**: jobs approved by a reviewed file (imports, API backups, `reconcile`). They run by schedule from
+- **NetOps automatic**: jobs approved by a reviewed file (imports, API backups). They run by schedule from
   `main`, so whoever may merge decides what they do; their OpenBao login therefore never reaches a switch login.
 - **NetOps write**: `<job>` apply templates (approval question required), nothing scheduled. Only privileged accounts
   are task runners here. The apply recomputes the plan and refuses unless the approval equals that plan's SHA256.
-- Each project has one variable group `openbao` (`BAO_ADDR`, `BAO_CACERT`, `BAO_ROLE_ID`; `BAO_SECRET_ID` is typed in
-  the UI). What each project's AppRole can read: header of `automation/secrets.yml`.
+- Each project has one variable group `openbao` (`BAO_ADDR`, `BAO_CACERT`, `BAO_ROLE_ID`; `BAO_SECRET_ID` is put
+  there by the setup). What each project's AppRole can read: header of `automation/secrets.yml`.
 
 Semaphore Community has no workflows: a writer is two launches (plan in NetOps, apply in NetOps write with the plan's
 SHA256), both of a change already merged to `main`. `register` then `solarwinds_add` are likewise two launches; pass
@@ -34,36 +34,23 @@ the NetBox ID from the register output.
 
 ## Change flow
 
-Semaphore (from the platform host):
+Pull request, merge, then `sh setup.sh apply` on the server: it runs all of the tools above. To see what one of them would do before it
+does it, run it alone:
 
 ```bash
-sh automation/semaphore-objects.sh plan               # prints the diff and "Plan sha256: ..."
-sh automation/semaphore-objects.sh apply <sha256>     # applies exactly the reviewed plan
+sh automation/semaphore-objects.sh plan               # prints the difference and "Plan sha256: ..."
+sh automation/semaphore-objects.sh apply <sha256>     # does exactly that, or refuses when something changed
 ```
 
-Site settings (Gitea URL, OpenBao address, AppRole role IDs, `schedules`) go in
-`state/gitops/semaphore.tfvars` on the host; defaults are in `semaphore/variables.tf`. After the first apply, type
-the Gitea read token into each project's `gitea read token` key and `BAO_SECRET_ID` into each `openbao` variable
-group (`sh automation/openbao.sh approle read|auto|write` prints them). OpenTofu never resets those two values.
+`gitea-objects.sh`, `standards-objects.sh` and `netbox-access.sh` work the same way. For fields, links and tags:
+`ansible-playbook -i localhost, automation/netbox-objects.yml --check --diff` with `NETBOX_URL` and `NETBOX_TOKEN` set.
 
-NetBox:
-
-```bash
-export NETBOX_URL=https://netbox.example.org NETBOX_TOKEN=...        # write token, never in Git
-ansible-playbook -i localhost, automation/netbox-objects.yml --check --diff
-ansible-playbook -i localhost, automation/netbox-objects.yml -e approval=<plan sha256>
-```
-
-1. Read the diff. An existing object with a different definition appears as a change: reconcile it with its owner.
-2. The digest covers the target and every definition, so any later edit needs a new review.
-3. Repeat the plan: it must show no changes.
-
-Run `automation/netbox-objects.yml` before `netops diagnostics`, which needs the fields.
+This server's own values (Gitea URL, OpenBao address, role IDs, which schedules are on) are in `state/gitops/semaphore.tfvars`; the setup writes
+them. OpenTofu never holds or resets the two secrets each project needs, the Gitea token and `BAO_SECRET_ID`.
 
 ## Not covered by the tools
 
 NetBox: `ui_visible` (`if-set`), `is_cloneable` and choice colors of custom fields, saved filters, table configs and
-the dashboard (`netops diagnostics`), NetBox users, permissions, tokens and the Data Files
-source (`tools/provision_apps.py`). Semaphore: user accounts (membership is `automation/access.yml`), secret values.
+the dashboard (`netops diagnostics`), NetBox users, permissions and tokens (`gitops/netbox/access.yml`, `tools/setup/install.py`). Semaphore: user accounts (membership is `automation/access.yml`), secret values.
 Gitea: repositories, users and tokens (`automation/review-setup.sh` creates the observed-state repository and its
 reader).

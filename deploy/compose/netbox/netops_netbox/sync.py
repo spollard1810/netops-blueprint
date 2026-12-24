@@ -57,7 +57,7 @@ WRITTEN = (
 
 
 def cameras():
-    """{mac: device id} of the cameras NetBox knows (custom field cam_mac, docs/onboarding.md)."""
+    """{mac: device id} of the cameras NetBox knows (custom field cam_mac, docs/cameras.md)."""
     rows = Device.objects.filter(custom_field_data__cam_mac__isnull=False).values_list(
         "pk", "custom_field_data"
     )

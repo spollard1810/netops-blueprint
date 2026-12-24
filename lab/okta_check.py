@@ -261,8 +261,11 @@ def main():
     doc["people"] = {"jdoe": {"operator": who, "privileged": "jdoe-adm@example.com"}}
     from tools.setup import services
 
-    path.write_text(yaml.safe_dump(doc, sort_keys=False))
-    services.publish({"automation/access.yml": path.read_text()}, "Access for jdoe")
+    # As a person does it: changed and merged in Gitea. This folder does not have it yet.
+    follow, services.follow = services.follow, lambda: None
+    services.publish({"automation/access.yml": yaml.safe_dump(doc, sort_keys=False)}, "Access for jdoe")
+    services.follow = follow
+    expect("this folder still has the old list", "jdoe" in path.read_text(), False)
     text = sh("sh", "setup.sh", "access")
     expect("roles are given from Git", "jdoe-adm@example.com approves and pushes" in text or text)
     session, _ = sign_in("netbox", who)

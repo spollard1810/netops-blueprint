@@ -1,4 +1,4 @@
-"""The name people open the web pages by: `sh setup.sh address NAME [CERTIFICATE KEY]` (docs/setup.md)."""
+"""The name people open the web pages by: `sh setup.sh address NAME [CERTIFICATE KEY]` (docs/server.md)."""
 
 import re
 import socket

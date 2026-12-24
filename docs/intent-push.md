@@ -78,7 +78,7 @@ cuts the path between Semaphore and the switch (its uplink's VLANs, for example)
 reload the switch to return to startup.
 
 A push refuses, with the reason in its output, when:
-- the switch has no merged [baseline](#set-up-once-per-platform) (tag `netbox-managed` on the device). Remove the tag to
+- the switch has no merged [baseline](#set-up) (tag `netbox-managed` on the device). Remove the tag to
   stop pushes to a switch;
 - CloudVision manages the switch (its configuration has `daemon TerminAttr` with a CloudVision address): change it there. For
   an exception, name the switch and the last day in `inventory/onboarding.yml` by pull request
@@ -107,30 +107,22 @@ People are listed once, in `automation/access.yml` (daily `operator` account, se
 | operator | netops-operators | create/edit/sync branches, edit ports and VLANs in a branch, Branch preview, Plan push |
 | privileged | netops-privileged | merge or revert a branch (approve), Plan push, Push |
 
-What each group may do is `gitops/netbox/access.yml`; apply both files with `sh automation/netbox-access.sh plan`
-and `apply <sha256>`. Members added in the UI are removed by the next apply. NetBox starts Semaphore jobs as the
+What each group may do is `gitops/netbox/access.yml`; `sh setup.sh apply` puts both files into effect. Members added in the UI are removed by the next apply. NetBox starts Semaphore jobs as the
 service account `netbox` (`services:` in access.yml); it never holds a device login.
 
-## Set up (once per platform)
+## Set up
 
-1. `sh automation/foundation.sh up` (NetBox with Branching and the netops plugin).
-2. `sh automation/standards-objects.sh plan` / `apply <sha256>` (contexts carry the `push` lists).
-3. `sh automation/push-setup.sh` (Semaphore account `netbox` and its token for NetBox).
-4. `sh automation/semaphore-objects.sh plan` / `apply <sha256>` (templates `intent plan`, `intent`; `netbox` in
-   both projects).
-5. `sh automation/netbox-access.sh plan` / `apply <sha256>` (groups, permissions, members).
-6. Baseline: `sh automation/intent-baseline.sh baseline-<site> <switch> ...` writes what those switches have today
+The installation prepares everything but these two:
+
+1. Baseline: `sh automation/intent-baseline.sh baseline-<site> <switch> ...` writes what those switches have today
    (ports, modes, VLANs, from Oxidized's last fetch) into a new branch. Review its changes and Branch preview
    (nothing to send means NetBox matches the switch; a VLAN that only some switches of a site have is reported as
    out of standard and would be removed), then merge. The branch also tags the devices `netbox-managed`; without that tag
    Plan and Push refuse. On IOS, a port with an access VLAN but no `switchport mode` line gets `switchport mode access`
    with the first push, and a port in a `dynamic` mode must be set to access or trunk on the switch first.
-
-7. The login: `sh setup.sh push-login`. It shows the switches with a baseline and their SSH host keys, tries the login on
+2. The login: `sh setup.sh push-login`. It shows the switches with a baseline and their SSH host keys, tries the login on
    each, and stores it. Use a separate account with privilege 15 for this. Until then no push can reach a switch. Run it
    again after more switches got a baseline, and to change the password.
-
-`setup.sh` does 1 to 5.
 
 ## Add a section later
 

@@ -6,5 +6,5 @@
 # Use your existing role and inventory-only device type IDs, not the example IDs.
 # No secrets, camera exports or observations. Empty by default: no targets.
 recorders: {}
-# Optional reviewed annotations keyed by recorder + external_id. See docs/onboarding.md.
+# Optional reviewed annotations keyed by recorder + external_id. See docs/cameras.md.
 cameras: {}

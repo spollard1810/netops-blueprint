@@ -453,6 +453,51 @@ class Files(unittest.TestCase):
             if sys.platform != "win32":
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_the_folder_gets_what_was_merged_and_keeps_local_edits(self):
+        def git(folder, *args):
+            who = ("-c", "user.name=x", "-c", "user.email=x@x", "-c", "core.autocrlf=false")
+            subprocess.run(["git", "-C", str(folder), *who, *args], check=True, capture_output=True)
+
+        with tempfile.TemporaryDirectory() as folder:
+            gitea, here = Path(folder, "gitea"), Path(folder, "here")
+            gitea.mkdir()
+            git(gitea, "init", "-q", "-b", "main")
+            for name in ("access.yml", "old.yml", "kept.yml"):
+                (gitea / name).write_text("1\n", newline="\n")
+            git(gitea, "add", "-A")
+            git(gitea, "commit", "-q", "-m", "1")
+            git(folder, "clone", "-q", str(gitea), str(here))
+            git(here, "config", "core.autocrlf", "false")
+            # In the browser: one file changed, one removed, one added.
+            (gitea / "access.yml").write_text("2\n", newline="\n")
+            (gitea / "old.yml").unlink()
+            (gitea / "new name.yml").write_text("2\n", newline="\n")
+            git(gitea, "add", "-A")
+            git(gitea, "commit", "-q", "-m", "2")
+            (here / "kept.yml").write_text("mine\n", newline="\n")
+            with (
+                patch.object(services, "ROOT", here),
+                patch.object(services, "GITEA_REPO", str(gitea)),
+                patch.object(services, "LOG", Path(folder, "log")),
+                patch.object(services, "stored", lambda name: "x"),
+            ):
+                services.follow()
+                self.assertEqual((here / "access.yml").read_text(), "2\n")
+                self.assertEqual((here / "new name.yml").read_text(), "2\n")
+                self.assertFalse((here / "old.yml").exists())
+                self.assertEqual((here / "kept.yml").read_text(), "mine\n")
+                self.assertEqual(services.git("status", "--porcelain").split(), ["M", "kept.yml"])
+                (gitea / "kept.yml").write_text("theirs\n", newline="\n")
+                git(gitea, "commit", "-qam", "3")
+                head = services.git("rev-parse", "HEAD")
+                with self.assertRaisesRegex(services.Stopped, "Edited here and also changed.*kept.yml"):
+                    services.follow()
+                self.assertEqual((here / "kept.yml").read_text(), "mine\n")
+                self.assertEqual(services.git("rev-parse", "HEAD"), head)
+                (here / "kept.yml").write_text("theirs\n", newline="\n")  # what publish() leaves behind
+                services.follow()
+                self.assertEqual(services.git("status", "--porcelain"), "")
+
     def test_a_failed_command_never_shows_its_secrets(self):
         with (
             tempfile.TemporaryDirectory() as folder,

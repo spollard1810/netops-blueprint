@@ -101,7 +101,7 @@ def _ask(method, url, **kwargs):
         )
     except requests.exceptions.SSLError:
         raise Stopped(
-            f"{url} shows a certificate this server does not trust: docs/setup.md, Company certificates"
+            f"{url} shows a certificate this server does not trust: docs/server.md, Company certificates"
         ) from None
     except requests.exceptions.RequestException:
         raise Stopped(

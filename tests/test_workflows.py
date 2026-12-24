@@ -8,11 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pyrage
-from jsonschema import ValidationError
 
 from netops import backup, change, collectors, config_diff, netbox
 from netops.catalog import components, definition
-from netops.snippets import render
 from netops_inventory.model import Facts, inventory, load
 
 EX = Path("examples")
@@ -46,30 +44,15 @@ def records():
 
 
 class InventoryTests(unittest.TestCase):
-    def test_all_poc_hardware_and_renderers(self):
+    def test_every_example_model_is_in_the_catalog(self):
         self.assertEqual(len(DEV), 13)
         self.assertEqual({d.platform for d in DEV}, set(SWITCH) | {"panos", "ion"})
         for device, _facts, row in records():
             with self.subTest(device=device.name):
                 self.assertIn("dcim/interface-templates", {p for p, _ in components(row)})
-                result = render(Path("snippets"), device, EX / "identity.yml")
-                self.assertIn("lab-edge-01", result)
-                if device.platform == "ion":
-                    self.assertEqual(json.loads(result), [{"name": "lab-edge-01"}])
                 self.assertEqual(row["model"], device.model)
-        self.assertEqual(
-            render(Path("snippets"), DEV[4], EX / "description.yml"),
-            "interface Ethernet1\n description Camera uplink",
-        )
 
-    def test_invalid_description_and_unknown_model(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "bad.yml"
-            path.write_text(
-                '- snippet: description\n  inputs: {interface: Ethernet1, description: "text;next"}'
-            )
-            with self.assertRaises(ValidationError):
-                render(Path("snippets"), DEV[4], path)
+    def test_unknown_model(self):
         with self.assertRaises(ValueError):
             definition(Path("catalog"), DEV[0], Facts("other", "ABC", "1"))
 

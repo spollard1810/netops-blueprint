@@ -1,4 +1,4 @@
-"""python -m tools.setup install | fetch | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
+"""python -m tools.setup install | fetch | merged | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
                        address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login   (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
@@ -57,6 +57,12 @@ def main(arguments):
 
             with alone(wait=True):
                 set_address(name, *files)
+        case ["merged"]:
+            from .install import merged
+            from .upkeep import alone
+
+            with alone(wait=True):
+                merged()
         case ["access"]:
             from .install import access
             from .upkeep import alone

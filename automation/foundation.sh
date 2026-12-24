@@ -8,6 +8,8 @@
 #   down    remove containers and networks (volumes stay), for example to move Docker to other addresses
 #   park    stop everything except Gitea and the PostgreSQL it uses (Git stays reachable on 127.0.0.1:3000)
 #   logins  print every web UI address with its first login, and the lab logins (reads state/: private terminal only)
+#   logs SERVICE         what a service printed last, for example: logs oxidized (names: status)
+#   exec SERVICE COMMAND...   run a command inside a service
 #   admin gitea|netbox   create the first administrator interactively
 #   admin netdisco       create Netdisco's administrator "admin" with a random password in state/foundation/admin/netdisco-admin
 # Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
@@ -21,8 +23,9 @@ file=$state/compose.env
 admin=$state/admin
 case ${1:-} in
   init|up|status|stop|down|park|logins) [ "$#" = 1 ] || exit 2 ;;
-  admin) [ "$#" = 2 ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|admin {gitea|netbox|netdisco}' >&2; exit 2 ;;
+  admin|logs) [ "$#" = 2 ] || exit 2 ;;
+  exec) [ "$#" -ge 3 ] || exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|logs SERVICE|exec SERVICE COMMAND|admin {gitea|netbox|netdisco}' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -56,6 +59,11 @@ enabled() { echo ",$profiles," | grep -q ",$1,"; }
 
 case $1 in
   stop) dc stop; exit ;;
+  logs) dc logs --tail=200 "$2"; exit ;;
+  exec)
+    service=$2; shift 2
+    if [ -t 0 ] && [ -t 1 ]; then dc exec "$service" "$@"; else dc exec -T "$service" "$@"; fi
+    exit ;;
   down)
     dc down
     mgmt=$(setting MGMT_NETWORK)

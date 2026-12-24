@@ -295,7 +295,7 @@ def renew():
         semaphore.set_secret(project, secret)
 
 
-# Logins of other systems, which nobody here can renew: where each is changed (docs/setup.md, Change a login).
+# Logins of other systems, which nobody here can renew: where each is changed (docs/server.md, Change a login).
 BORROWED = {
     "solarwinds/read": "SolarWinds",
     "ion/read": "Palo Alto SD-WAN",
@@ -314,7 +314,7 @@ def aged(stored, limit, now):
         days = (now - datetime.fromisoformat(when[:19] + "+00:00")).days if when else 0
         if limit and days > limit:
             old.append(f"{name} ({days} days)")
-    return f"change these logins, docs/setup.md#change-a-login: {', '.join(old)}" if old else ""
+    return f"change these logins, docs/server.md#change-a-login: {', '.join(old)}" if old else ""
 
 
 def ages():
