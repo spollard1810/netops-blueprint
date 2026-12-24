@@ -148,7 +148,11 @@ page = client.get(f"/dcim/devices/{access.pk}/planned-config/")
 html = page.content.decode()
 expect("the planned configuration opens", page.status_code, 200)
 expect("a jump to the first change", ('href="#change"' in html, html.count('id="change"')), (True, 1))
-expect("the old line is red", 'bg-red-lt" id="change">-  description desk</span>' in html, True)
+expect(
+    "the old line is red",
+    'bg-red-lt" id="change" style="scroll-margin-top: 12rem">-  description desk</span>' in html,
+    True,
+)
 expect("the new line is green", 'bg-green-lt">+  description desk 12</span>' in html, True)
 expect("other lines are there without a colour", 'px-3">  hostname access-1</span>' in html, True)
 only = client.get(f"/dcim/devices/{access.pk}/planned-config/?changes").content.decode()
