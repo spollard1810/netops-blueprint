@@ -78,6 +78,28 @@ class NewBlock(Copy):
         )
         self.assertEqual(self.block("vty", access_01=RUNNING)["different"], 0)
 
+    def test_what_no_template_covers_is_counted_by_topic(self):
+        port = "interface GigabitEthernet1/0/1\n description desk\n switchport mode access\n authentication port-control auto\n dot1x pae authenticator\n"
+        texts = {
+            "access-01": RUNNING + port,
+            "access-02": "hostname access-02\nip domain-name x.example\n",
+        }
+        devices = [switch(name) for name in texts]
+        found = standard.compare(self.root, devices, texts, {name: said() for name in texts})
+        topics = {row["starts"]: (row["switches"], row["lines"]) for row in found["not_covered"]}
+        self.assertEqual(topics["ip domain-name"], (2, 2))
+        self.assertEqual(topics["line vty"], (1, 3))
+        self.assertEqual(topics["(port) dot1x"], (1, 1))
+        self.assertFalse({"hostname access-01", "ntp server", "(port) description"} & topics.keys())
+        self.assertEqual(
+            found["not_covered"][0]["starts"], "ip domain-name", "what most switches have comes first"
+        )
+        before = found["covered"]["ios"]
+        self.draft("domain", "ip domain-name")
+        after = standard.compare(self.root, devices, texts, {name: said() for name in texts})
+        self.assertNotIn("ip domain-name", {row["starts"] for row in after["not_covered"]})
+        self.assertGreater(after["covered"]["ios"], before)
+
     def test_lines_no_switch_may_have(self):
         self.draft("no_http", "ip http server", absent=True)
         found = self.block("no_http", access_01=RUNNING, access_02=RUNNING + "ip http server\n")

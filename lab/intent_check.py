@@ -4,6 +4,9 @@ What only a real NetBox can show: which edits are refused outside a branch, that
 and that the preview knows a switch's documented uplinks. The rules themselves: tests/test_intent.py.
 """
 
+import tempfile
+from pathlib import Path
+
 from core.models import DataFile, DataSource
 from dcim.models import Cable, Device, DeviceRole, DeviceType, Interface, Manufacturer, Platform, Site
 from django.conf import settings
@@ -11,7 +14,8 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from extras.models import ConfigTemplate, Tag
 from ipam.models import IPAddress
-from netops_netbox import device_list, preview, sections
+from netbox_branching.models import Branch
+from netops_netbox import approval, device_list, preview, sections
 from netops_netbox.template_content import DeviceButtons
 from utilities.exceptions import AbortRequest
 
@@ -180,4 +184,47 @@ expect(
     403,
 )
 expect("nor the branch's", client.get("/plugins/netops/branch-changes/").status_code, 403)
+
+# Who may approve: a real branch, changed by one person through the API, merged by others.
+folder = Path(tempfile.mkdtemp())
+settings_file, approval.ACCESS = folder / "onboarding.yml", folder / "access.yml"
+device_list.SETTINGS = settings_file
+settings_file.write_text("management_networks: [192.0.2.0/24]\n")
+approval.ACCESS.write_text(
+    "people:\n  jane: {operator: jane, privileged: jane-adm}\n  ann: {operator: ann, privileged: ann-adm}\n"
+)
+people = {
+    name: get_user_model().objects.create_superuser(name, f"{name}@example.org", "x")
+    for name in ("jane", "jane-adm", "ann-adm")
+}
+branch = Branch(name="approval", owner=people["jane"])
+branch.save(provision=False)
+branch.provision(user=people["jane"])
+branch.refresh_from_db()
+client.force_login(people["jane"])
+answer = client.patch(
+    f"/api/dcim/interfaces/{desk.pk}/",
+    {"description": "approved"},
+    content_type="application/json",
+    headers={"X-NetBox-Branch": branch.schema_id},
+)
+expect("jane changes a port in a branch", answer.status_code, 200)
+
+
+def merge(name):
+    fresh = Branch.objects.get(pk=branch.pk)
+    try:
+        fresh.merge(user=people[name])
+    except PermissionError as why:
+        return str(why)
+    return Interface.objects.get(pk=desk.pk).description
+
+
+expect("she may not approve it", "somebody else has to merge it" in merge("jane"), True)
+expect("not with her other account either", "somebody else has to merge it" in merge("jane-adm"), True)
+client.force_login(people["jane-adm"])
+said = client.get(f"/plugins/branching/branches/{branch.pk}/merge/", follow=True).content.decode()
+expect("the merge page says so", "somebody else has to merge it" in said, True)
+expect("the branch is still there to be approved", Branch.objects.get(pk=branch.pk).status, "ready")
+expect("ann approves", merge("ann-adm"), "approved")
 print("INTENT PASSED")

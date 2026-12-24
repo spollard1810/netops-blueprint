@@ -305,7 +305,15 @@ class CheckTemplates(Script):
         self.log_info(f"{found['in_standard']} of {found['switches']} switches meet the whole standard")
         if found["not_read_yet"]:
             self.log_info(f"no backup yet: {', '.join(found['not_read_yet'])}")
-        return _blocks(self, found["blocks"])
+        text = _blocks(self, found["blocks"])
+        for platform, share in found["covered"].items():
+            self.log_info(f"{platform}: templates cover {share}% of the lines; the rest is left alone")
+        rows = [
+            f"{row['platform']:<6} {row['starts']:<40} {row['switches']:>5} {row['lines']:>7}"
+            for row in found["not_covered"]
+        ]
+        head = f"{'':<6} {'Lines no template covers, most common first':<40} switches  lines"
+        return "\n".join([text, "", head, *rows])
 
 
 class Push(Script):

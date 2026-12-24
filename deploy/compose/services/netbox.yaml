@@ -13,7 +13,10 @@ x-nb: &nb
   cpus: 1.25
   volumes:
     - media:/opt/netbox/netbox/media
-    - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
+    - &okta {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
+    # What may be contacted and who approves (inventory/onboarding.yml), and who is who (automation/access.yml).
+    - &settings {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
+    - &people {type: bind, source: ../../automation, target: /srv/automation, read_only: true, bind: {create_host_path: false}}
   secrets: [netbox_semaphore_token]
   environment: &nb-env
     SEMAPHORE_INTERNAL: http://semaphore:3000
@@ -92,11 +95,12 @@ services:
     # inventory: the worker writes the device list there, the runner and Oxidized read it (netops_netbox/device_list.py).
     volumes:
       - media:/opt/netbox/netbox/media
-      - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
+      - *okta
+      - *settings
+      - *people
       - inventory:/srv/inventory
       # What ClearPass said about endpoints (services/syslog.yaml); empty without it.
       - syslog:/srv/syslog:ro
-      - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
     mem_limit: 1024m
     cpus: 0.75
     healthcheck:

@@ -23,6 +23,7 @@ from . import Refused, sections
 # File name prefix -> (what NetBox assigns the config context to, weight: the heavier one wins).
 KINDS = {"site": ("sites", 3000), "role": ("roles", 3500)}
 NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
+TOPICS = 40  # of what no template covers
 SHOWN = 12  # differing lines per block
 
 
@@ -90,6 +91,7 @@ def compare(root, devices, configs, facts):
     """How every switch meets the standard in `root`. Blocks NetBox pushes are left out: Branch preview shows those."""
     blocks = defaultdict(lambda: {"same": 0, "different": 0, "lines": defaultdict(list)})
     result = {"switches": 0, "in_standard": 0, "not_read_yet": []}
+    lines, topics = {}, defaultdict(lambda: defaultdict(int))
     for device in devices:
         if not (Path(root) / f"standards/platforms/{device.platform}.yml").is_file():
             continue
@@ -118,13 +120,46 @@ def compare(root, devices, configs, facts):
                 block["lines"][line].append(device.name)
         result["switches"] += 1
         result["in_standard"] += equal
+        left = sections.uncovered(configs[device.name], standard)
+        total = lines.setdefault(device.platform, [0, 0])
+        total[0] += sum(map(len, sections.blocks(configs[device.name])))
+        total[1] += len(left)
+        for topic in {_topic(*line) for line in left}:
+            topics[device.platform, topic][device.name] = sum(_topic(*line) == topic for line in left)
     for block in blocks.values():
         most = sorted(block["lines"].items(), key=lambda item: (-len(item[1]), item[0]))[:SHOWN]
         block["lines"] = {
             line: names if len(names) <= 5 else [*names[:5], f"and {len(names) - 5} more"]
             for line, names in most
         }
-    return result | {"blocks": dict(sorted(blocks.items()))}
+    most = sorted(topics.items(), key=lambda item: (-len(item[1]), -sum(item[1].values()), item[0]))
+    return result | {
+        "blocks": dict(sorted(blocks.items())),
+        "covered": {
+            name: 100 * (all_ - left) // all_ for name, (all_, left) in sorted(lines.items()) if all_
+        },
+        "not_covered": [
+            {
+                "platform": platform,
+                "starts": topic,
+                "switches": len(found),
+                "lines": sum(found.values()),
+            }
+            for (platform, topic), found in most[:TOPICS]
+        ],
+    }
+
+
+def _topic(head, line):
+    """What a line without a template is about, short enough to count over many switches: `spanning-tree mode`, `line vty`,
+    `(port) authentication`."""
+    if head.startswith("interface "):
+        kind = "port" if re.search(r"Ethernet|GigE", head) else re.split(r"\d", head.split()[1])[0]
+        words = line.split()
+        return (
+            f"({kind}) {' '.join(words[:2] if words[0] in ('no', 'ip', 'switchport') else words[:1])}"
+        )
+    return " ".join(word for word in head.split()[:2] if not re.match(r"[\d<]", word))
 
 
 def draft(root, platform, name, starts, config, absent=False):

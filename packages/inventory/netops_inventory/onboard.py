@@ -36,11 +36,12 @@ def _settings(path):
             "start_with",
             "cloudvision_exceptions",
             "read_from_cloudvision",
+            "change_approval",
         }
     ):
         raise ValueError(
             f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with, "
-            "cloudvision_exceptions and read_from_cloudvision"
+            "cloudvision_exceptions, read_from_cloudvision and change_approval"
         )
     listed = settings.get("cloudvision_exceptions") or {}
     if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):

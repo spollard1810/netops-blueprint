@@ -58,7 +58,8 @@ proposal in Gitea. Merging it makes it part of the standard. Nothing is sent to 
 | No switch may have lines that start like this | `ip http server`, `snmp-server community`, telnet |
 
 **Check templates**, on the same page, shows how all switches meet the standard. Give it the branch of a proposal to see the
-effect *before* you merge.
+effect *before* you merge. It also lists what no template covers yet, the lines most switches have first: that is the template to
+write next. Such lines are neither compared nor changed.
 
 **By hand:** every template is one file, and its name says where it applies.
 

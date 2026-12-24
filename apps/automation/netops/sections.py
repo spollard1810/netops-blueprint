@@ -279,6 +279,25 @@ def render(changes):
     return "".join(line + "\n" for line in out)
 
 
+def uncovered(running_config, standard):
+    """[(first line of the block, line)] no block of the standard owns: nothing compares or pushes them."""
+    out = []
+    for block in blocks(running_config):
+        spec = next(
+            (
+                s
+                for s in map(standard["blocks"].get, standard["order"])
+                if re.match(s["owns"], block[0])
+            ),
+            None,
+        )
+        if spec is None:
+            out += [(block[0], line) for line in block]
+        elif children := spec.get("children"):
+            out += [(block[0], line) for line in block[1:] if not re.match(children, line)]
+    return out
+
+
 def highlight(running_config, standard, intended_config):
     """The whole running configuration as [(mark, line)]: `-` for a line a push would remove, `+` for one it would add,
     a space for all others. Lines no pushed block owns are never marked."""

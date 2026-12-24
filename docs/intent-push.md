@@ -68,8 +68,10 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
    as commands, with their rollback.
    It compares with the config Oxidized last fetched (after a push or a reported change, at the latest within the hour); the push itself
    reads the switch.
-4. **Approve.** Branches > your branch > Merge (privileged account). Merging is the approval; reverting a merged
-   branch undoes it in NetBox (push again to undo it on the switch).
+4. **Approve.** Somebody else opens the branch and presses Merge (privileged account). Merging is the approval, and nobody can
+   approve their own change: a person's daily and privileged account count as one. A pilot with one person sets
+   `change_approval: same_person` in `inventory/onboarding.yml`. Reverting a merged branch undoes it in NetBox and needs no
+   second person (push again to undo it on the switch).
 5. **Plan.** Deactivate the branch (main). Device page > **Plan push**. Semaphore runs `intent plan` with the
    read-only login: it reads the switch, renders it from NetBox main and prints the lines and a SHA256. Nothing is
    sent. The output links to Push with the SHA256 filled in.

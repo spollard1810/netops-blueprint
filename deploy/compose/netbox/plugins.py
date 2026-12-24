@@ -31,6 +31,8 @@ PLUGINS_CONFIG = {
     "netbox_branching": {
         # Merged branches are archived (schema dropped, history kept) after 30 days; until then they can be reverted.
         "auto_archive_days": 30,
+        # Says on the merge page that somebody else has to approve; the merge itself checks it again.
+        "merge_validators": ["netops_netbox.approval.shown"],
         # Observed state, not intent: tens of thousands of rows that would otherwise be copied into every branch.
         "exempt_models": ["netops_netbox.endpoint"],
     },

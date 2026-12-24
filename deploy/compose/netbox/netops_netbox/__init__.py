@@ -2,6 +2,7 @@
 
   guard.py      intent (interfaces, VLANs) changes only inside a branch: the gap the commercial NetBox Changes
                 plugin fills (`protect_main`), nothing more
+  approval.py   who may merge a branch: by default nobody approves their own change
   sections.py   copied at build from apps/automation/netops/sections.py: owned lines and the exact changes, shared
                 with the push job; `vlan_list` and `site_vlans` are the Jinja filters the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
@@ -47,8 +48,9 @@ class NetOpsConfig(PluginConfig):
 
     def ready(self):
         super().ready()
-        from . import compliance, guard, jobs  # noqa: F401 - jobs registers the endpoint sync
+        from . import approval, compliance, guard, jobs  # noqa: F401 - jobs registers the endpoint sync
 
+        approval.connect()
         guard.connect()
         compliance.connect()
 
