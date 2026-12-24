@@ -15,27 +15,20 @@ from tools.migration.ownership import assess
 
 
 class IdentityTests(unittest.TestCase):
-    def test_custody_pins_cluster_and_refuses_weaker_or_missing_store(self):
+    def test_custody_pins_the_store_and_refuses_another_or_missing_one(self):
         with tempfile.TemporaryDirectory() as directory:
             custody = Path(directory) / "external-custody"
-            status = {"sealed": False, "t": 1, "n": 1, "type": "shamir", "cluster_id": "alpha"}
-            quorum = status | {"t": 2, "n": 3}
+            status = {"sealed": False, "cluster_id": "alpha"}
             with patch.object(identity, "CUSTODY", custody), patch.object(identity, "bao") as bao:
-                bao.side_effect = [{"initialized": True}, status]
-                with self.assertRaisesRegex(ValueError, "quorum"):
-                    identity.custody()
-                bao.side_effect = [{"initialized": True}, quorum | {"sealed": True}]
+                bao.side_effect = [{"initialized": True}, status | {"sealed": True}]
                 identity.custody()
                 self.assertFalse(custody.exists())
-                bao.side_effect = [{"initialized": True}, quorum]
+                bao.side_effect = [{"initialized": True}, status]
                 identity.custody()
-                self.assertEqual(
-                    json.loads(custody.read_text()), {"cluster_id": "alpha", "threshold": 2}
-                )
-                for invalid in (quorum | {"cluster_id": "other"}, quorum | {"t": 2, "n": 2}):
-                    bao.side_effect = [{"initialized": True}, invalid]
-                    with self.assertRaises(ValueError):
-                        identity.custody()
+                self.assertEqual(json.loads(custody.read_text()), {"cluster_id": "alpha"})
+                bao.side_effect = [{"initialized": True}, status | {"cluster_id": "other"}]
+                with self.assertRaisesRegex(ValueError, "not the OpenBao"):
+                    identity.custody()
                 bao.side_effect = [{"initialized": False}]
                 with self.assertRaisesRegex(ValueError, "missing OpenBao data"):
                     identity.custody()

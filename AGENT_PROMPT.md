@@ -14,7 +14,7 @@ conflict and stop. No changes to existing systems, DNS, remotes or accounts.
 From the reviewed private checkout run sh setup.sh check, then sh setup.sh
 install (docs/setup.md). It is safe to repeat and never resets state. Report
 service readiness, web addresses and where the secrets are (not their values).
-Logins, field mapping and unlock keys are entered by the operator in
+Logins, field mapping and the backup folder are entered by the operator in
 sh setup.sh onboard; do not ask for them or run that step yourself. Do not
 point automation at the public repository.
 

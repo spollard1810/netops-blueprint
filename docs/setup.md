@@ -41,7 +41,8 @@ nothing is reset. Details are in `state/setup.log`.
 | 6. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
 | 7. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
 | 8. Start | turn on the recurring jobs | |
-| 9. Unlock keys | hand 5 keys to people and choose your own OpenBao account | signs in with that account before deleting the first login |
+| 9. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
+| 10. Your account | an OpenBao administrator account for its web page | signs in with it |
 
 Leave with `Ctrl+Q` at any time and continue with `sh setup.sh onboard`. Logins are never kept in the progress file.
 To import more devices later, run the same command and change step 4.
@@ -53,8 +54,8 @@ To import more devices later, run the same command and change step 4.
 | SolarWinds, SD-WAN, SSH, NetBox, Netdisco | OpenBao, encrypted; each job may read only its own |
 | SNMP, and a copy of the read-only SSH login | files only the installing user can read: `state/foundation/compose.env`, `state/oxidized/secrets/`. Netdisco and Oxidized read them at start |
 
-**Back up `state/foundation/`** to a safe place: it holds the passwords of the services and the key that decrypts the
-configuration backups.
+The nightly backup holds all of these. The server's user can reach every login, so treat an account on this server like an
+administrator of everything it manages.
 
 ## Install a newer version
 
@@ -64,19 +65,49 @@ sh setup.sh install
 ```
 
 The running services are updated, and the new version goes into the platform's own Git as a pull request that merges when
-its checks pass: jobs run what Git has. Your settings and logins stay. If the secrets store is locked, unlock it first.
+its checks pass: jobs run what Git has. Your settings and logins stay.
 
-## After a restart of the server
+## It looks after itself
 
-Everything starts by itself, but the secrets store stays locked, so jobs fail until three people unlock it:
+Nothing has to be done after a restart: everything starts, and the secrets store unlocks itself. Every 15 minutes the timer
+`netops-upkeep` restarts services that hang and reports to the health page (`https://SERVER:8006`). Every night it also:
+
+- saves everything to the backup folder and checks it: 14 daily, 8 weekly and 12 monthly backups are kept
+- replaces the logins of the jobs once a month
+- removes what upgrades left behind, if this server runs nothing else in Docker
+
+You get an alert when a service stays down, the backup fails, a job fails twice in a row (for example because the SolarWinds
+password expired), or the disk fills up, and also when these reports themselves stop. `journalctl -u netops-upkeep` shows
+every run.
+
+**Keep one thing outside this server: the backup password** shown in step 9 (`BACKUP_PASSWORD` in
+`state/foundation/compose.env`). Without it nobody can read the backups.
+
+What still needs you: installing Ubuntu's and this platform's updates, and changing passwords that expire elsewhere
+(SolarWinds, switches): `sh setup.sh onboard`, the same step again.
+
+## Move to a new server, or start again after a disaster
+
+On an empty server that can reach the backup folder:
 
 ```sh
-sh automation/openbao.sh unseal
+git clone YOUR-COPY-OF-THIS-REPOSITORY netops && cd netops
+sh setup.sh restore /mnt/backups/netops     # asks for the backup password
 ```
 
-The keys only unlock. Changing a login needs your OpenBao account from step 9, and **nothing can replace that account**: put
-its password in your password safe too, and add a second administrator (OpenBao web page: Access, userpass, policy
-`netops-admin`).
+It comes back with the version, data, logins and schedules of the latest backup. **Keep the old server off**: two of them
+would both poll, back up and change NetBox. Restoring only the backup folder's local copy (`state/backups`) works too; copy
+it over first.
+
+## The secrets store
+
+OpenBao encrypts its data and unlocks itself with a key in `state/foundation/compose.env`. This protects a copied data
+volume, not the server itself: whoever has administrator rights on it can read the logins. If your security team wants the key
+elsewhere, OpenBao can use Azure Key Vault, AWS KMS or an HSM instead (`seal` in `deploy/compose/openbao/config.hcl`); it
+then depends on that service to start.
+
+Lost your administrator account? `sh automation/openbao.sh admin NAME` makes a new one. `bao operator seal` locks the store
+in an emergency; jobs stop until OpenBao is restarted.
 
 ## Company certificates
 

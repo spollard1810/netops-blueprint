@@ -1,6 +1,6 @@
-"""OpenBao custody rules and a small HTTP client. Unseal shares belong to people, never to this host.
+"""A check that OpenBao is still the same store, and a small HTTP client.
 
-OpenBao runs as a Compose service. `automation/openbao.sh` initializes, unseals and sets up policies; this module
+OpenBao runs as a Compose service. `automation/openbao.sh` initializes it and sets up policies; this module
 only checks that the same cluster still answers (so a wiped volume is never silently re-initialized) and reads
 secrets with AppRole logins. Clients reach OpenBao through Caddy, which holds the only certificate authority.
 """
@@ -59,28 +59,21 @@ def bao(path, body=None, token=None):
 
 
 def custody():
-    """Check the seal status against the pinned cluster and return it. Never initializes or unseals.
+    """Check the seal status against the pinned cluster and return it. Never initializes or unlocks.
 
-    The first unsealed check pins cluster id and threshold in state/external-custody. After that, missing
-    data, a different cluster, or a lower threshold stops the operation instead of starting a new store.
+    The first unlocked check pins the cluster id in state/external-custody. After that, missing data or a different
+    cluster stops the operation instead of starting a new store.
     """
     if not bao("sys/init")["initialized"]:
         if CUSTODY.exists():
             raise ValueError("Refusing to start with missing OpenBao data; restore the original volume")
         raise ValueError("OpenBao is not initialized: run sh automation/openbao.sh init")
     status = bao("sys/seal-status")
-    if status["type"] != "shamir" or not 2 <= status["t"] < status["n"]:
-        raise ValueError("expected a Shamir quorum of at least 2 shares out of more shares")
-    if CUSTODY.exists():
-        pin = json.loads(CUSTODY.read_text())
-        if (
-            status["t"] < pin["threshold"]
-            or not status["sealed"]
-            and status["cluster_id"] != pin["cluster_id"]
-        ):
-            raise ValueError("changed OpenBao custody")
-    elif not status["sealed"]:
-        save(CUSTODY, {"cluster_id": status["cluster_id"], "threshold": status["t"]})
+    if not status["sealed"]:
+        if not CUSTODY.exists():
+            save(CUSTODY, {"cluster_id": status["cluster_id"]})
+        elif status["cluster_id"] != json.loads(CUSTODY.read_text())["cluster_id"]:
+            raise ValueError("this is not the OpenBao this installation was set up with")
     return status
 
 

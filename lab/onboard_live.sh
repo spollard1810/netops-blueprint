@@ -18,8 +18,8 @@ name=lab-sw3 address=172.31.0.15 mac=52:54:00:31:1a:01
 work=$(mktemp -d)
 chmod 700 "$work"
 
-root() { python3 -c 'import json; print(json.load(open("state/foundation/admin/openbao-init.json"))["root_token"])'; }
-bao() { BAO_TOKEN=$(root) docker exec -i -e BAO_TOKEN "$project-openbao-1" bao "$@"; }
+BAO_TOKEN=$(PYTHONPATH=. state/venv/bin/python -m tools.setup token); export BAO_TOKEN
+bao() { docker exec -i -e BAO_TOKEN "$project-openbao-1" bao "$@"; }
 sql() { docker exec "$project-postgres-1" psql -U postgres -d "$1" -Atc "$2"; }
 nb() { curl -fsS -K "$work/curl" -H 'Content-Type: application/json' "$@"; }
 

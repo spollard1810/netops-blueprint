@@ -63,8 +63,6 @@ case $1 in
   logins)
     secret() { if [ -s "$1" ]; then tr -d '\r\n' < "$1"; else printf '(none: %s)' "$1"; fi; }
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
-    root_token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["root_token"])' \
-      "$admin/openbao-init.json" 2>/dev/null || echo '(held by the key holders)')
     addresses=$(printf '%s ' "$(setting EDGE_LAN_ADDRESS)" "$(setting EDGE_TAILNET_ADDRESS)" | xargs)
     echo "Web UIs. Hosts-file line in docs/platform.md, pointing at: ${addresses:-127.0.0.1 (ssh -N -L 8443:127.0.0.1:8443 <this host>)}"
     [ -z "$addresses" ] || echo "  Without a hosts file: https://ADDRESS:8001 NetBox, :8002 Gitea, :8003 Semaphore, :8004 Netdisco, :8005 OpenBao, :8006 Health"
@@ -73,7 +71,7 @@ case $1 in
       Gitea "$(url gitea)" bootstrap "$(secret "$admin/gitea-bootstrap")" \
       Semaphore "$(url semaphore)" admin "$(setting SEMAPHORE_ADMIN_PW)" \
       Netdisco "$(url netdisco)" admin "$(secret "$admin/netdisco-admin")" \
-      OpenBao "$(url openbao)" token "$root_token" \
+      OpenBao "$(url openbao)" 'your own' '(make one: sh automation/openbao.sh admin NAME)' \
       Health "$(url health)" - -
     if [ -s state/lab/semaphore-users.json ]; then
       echo 'Lab people in Semaphore (NAME-adm is the elevated account):'
@@ -134,7 +132,7 @@ case $1 in
     rm -rf "$fresh"
     # Refuse to start on missing data volumes after the first start (it would silently create empty databases).
     if [ -f "$state/initialized" ]; then
-      for volume in pg git media valkey; do
+      for volume in pg git media valkey openbao; do
         docker volume inspect "${project}_$volume" >/dev/null 2>&1 || fail "Volume $volume missing. Restore it before starting."
       done
     fi

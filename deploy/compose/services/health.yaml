@@ -9,4 +9,13 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     ports: ['127.0.0.1:8083:8080']
+    environment:
+      HEALTH_TOKEN: ${HEALTH_TOKEN:?}
+      ALERT_SMTP_HOST: ${ALERT_SMTP_HOST:-}
+      ALERT_SMTP_PORT: ${ALERT_SMTP_PORT:-25}
+      ALERT_SMTP_USER: ${ALERT_SMTP_USER:-}
+      ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
+      ALERT_FROM: ${ALERT_FROM:-}
+      ALERT_TO: ${ALERT_TO:-}
+      ALERT_TEAMS_URL: ${ALERT_TEAMS_URL:-}
     volumes: [./gatus.yaml:/config/config.yaml:ro]

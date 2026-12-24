@@ -60,7 +60,7 @@ flowchart LR
 | **netops archive hook** | inside Oxidized | Encrypted archive format (`<device>.age` + receipt); observed state: whole config with secrets stripped, standard scope, facts | Commits when identity can't be proven; publishes anything that still looks like a secret | `apps/automation/netops/oxidized.py`, `backup.py`, `observed.py`; filters `oxidized/sanitize.rb` |
 | **Semaphore** | `services/semaphore.yaml` | Launching jobs, schedules, run history, who may run what | Stores job credentials (only the OpenBao login) | `gitops/semaphore/*.tf` (generated from the catalog) |
 | **Runner** | `services/runner.yaml`, image `deploy/runner/Dockerfile` | Running every job: pinned ansible-core, collections, netops | Holds secrets between jobs | `uv.lock`, `automation/collections.yml`, `automation/` playbooks |
-| **OpenBao** | `services/openbao.yaml` | Every job credential (device logins, API tokens, archive keys) | Starts unsealed after a restart | Paths and policies: `automation/secrets.yml` |
+| **OpenBao** | `services/openbao.yaml` | Every job credential (device logins, API tokens, archive keys) | Keeps its unlock key: that is in `compose.env` | Paths and policies: `automation/secrets.yml` |
 | **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
@@ -174,8 +174,9 @@ sh automation/foundation.sh up          # later starts and upgrades (adds new se
 sh automation/foundation.sh park        # stop everything except Gitea (+ its PostgreSQL); `up` brings the rest back
 sh automation/foundation.sh stop        # stop everything; volumes and state/ stay
 sh automation/foundation.sh logins      # every web UI address and first login (+ lab logins); private terminal only
-sh automation/openbao.sh init           # once: hand the 5 unseal shares to 5 people
-sh automation/openbao.sh unseal         # after every restart (3 shares)
+sh automation/openbao.sh init           # once: create the secrets store
+sh automation/openbao.sh admin NAME     # a person's administrator account for OpenBao, or a new password for it
+sh setup.sh upkeep                      # what the timer runs: heal, report, and at night backup, renewal, cleanup
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
 sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (approle write for NetOps write)
 sh automation/semaphore-objects.sh plan && sh automation/semaphore-objects.sh apply <sha256>

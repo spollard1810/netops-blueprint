@@ -1,29 +1,66 @@
-# Health page (Gatus): is each service up? Internal checks only; no device access, credentials or asset data.
+# Health page (Gatus): is each service up, and does the upkeep (tools/setup/upkeep.py) go well? Internal checks only; no
+# device access or asset data. Alerts go by email or to a Teams channel once ALERT_* is set in compose.env (onboarding step
+# "Backups and alerts"); without it they only show here.
+alerting:
+  email:
+    from: '${ALERT_FROM}'
+    username: '${ALERT_SMTP_USER}'
+    password: '${ALERT_SMTP_PASSWORD}'
+    host: '${ALERT_SMTP_HOST}'
+    port: ${ALERT_SMTP_PORT}
+    to: '${ALERT_TO}'
+    default-alert: &alert {description: The reason is on the health page (port 8006 of this server), failure-threshold: 5, success-threshold: 2, send-on-resolved: true}
+  teams-workflows:
+    webhook-url: '${ALERT_TEAMS_URL}'
+    title: NetOps
+    default-alert: *alert
 web:
   port: 8080
 storage:
   type: memory
   maximum-number-of-results: 120
   maximum-number-of-events: 30
+# Pushed by the upkeep job every 15 minutes, so one report is enough to alert; silence for an hour is a failure too.
+external-endpoints:
+  - &upkeep
+    name: Backup
+    group: Upkeep
+    token: '${HEALTH_TOKEN}'
+    heartbeat: {interval: 1h}
+    alerts:
+      - {type: email, failure-threshold: 1, success-threshold: 1}
+      - {type: teams-workflows, failure-threshold: 1, success-threshold: 1}
+  - {<<: *upkeep, name: Logins}
+  - {<<: *upkeep, name: Cleanup}
+  - {<<: *upkeep, name: Services}
+  - {<<: *upkeep, name: Disk}
+  - {<<: *upkeep, name: Jobs}
+  # Only for the onboarding, which sends a test alert.
+  - {<<: *upkeep, name: Test, heartbeat: {interval: 0s}}
 endpoints:
   - name: Gitea
     url: http://gitea:3000/api/healthz
     interval: 1m
     conditions: ['[STATUS] == 200', '[BODY].status == pass']
+    alerts: [{type: email}, {type: teams-workflows}]
   - name: NetBox
     url: http://netbox:8080/login/
     interval: 1m
     conditions: ['[STATUS] == 200']
+    alerts: [{type: email}, {type: teams-workflows}]
   - name: Netdisco
     url: http://nd-web:5000/health
     interval: 1m
     conditions: ['[STATUS] == 200', '[BODY].db == ok', '[BODY].workers > 0']
+    alerts: [{type: email}, {type: teams-workflows}]
   - name: Semaphore
     url: http://semaphore:3000/api/ping
     interval: 1m
     conditions: ['[STATUS] == 200']
-  - name: OpenBao (unsealed)
+    alerts: [{type: email}, {type: teams-workflows}]
+  - name: OpenBao (unlocked)
     url: https://openbao.netops.internal/v1/sys/health
     interval: 1m
     client: {insecure: true}
     conditions: ['[STATUS] == 200', '[BODY].sealed == false']
+    alerts: [{type: email}, {type: teams-workflows}]

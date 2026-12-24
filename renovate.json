@@ -49,6 +49,17 @@
       "datasourceTemplate": "docker"
     },
     {
+      "description": "Restic container pin (tag and digest) in tools/setup/upkeep.py",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/setup/upkeep\\.py$/"
+      ],
+      "matchStrings": [
+        "RESTIC_IMAGE = \"(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "uv pin in pyproject.toml; the uv image tags in deploy/**/Dockerfile follow through the uv group",
       "customType": "regex",
       "managerFilePatterns": [

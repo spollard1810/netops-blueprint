@@ -4,12 +4,14 @@
 #   sh setup.sh install          install or repair only
 #   sh setup.sh check            only say whether this server is suitable; changes nothing
 #   sh setup.sh onboard          only the onboarding screens
+#   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
+#   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
 # Run it as a normal user who may use sudo. Safe to run again at any time: what is done is skipped, nothing is reset.
 # EDGE_LAN_ADDRESS=10.1.2.3 sh setup.sh   the address people open the web pages on, if the detected one is wrong
 set -eu
 cd "$(dirname "$0")"
 action=${1:-all}
-case $action in all|install|check|onboard) ;; *) sed -n '2,8p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,10p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
@@ -45,7 +47,9 @@ packages() {
     # Membership counts for new logins only; `sg` starts this script again with it.
     [ -z "${NETOPS_REJOINED:-}" ] || fail "$(id -un) cannot use Docker. Log out and in again, then repeat."
     as_root usermod -aG docker "$(id -un)"
-    exec sg docker -c "NETOPS_REJOINED=1 sh setup.sh $action"
+    export NETOPS_REJOINED=1 NETOPS_FOLDER="${folder:-}"
+    # shellcheck disable=SC2016 # expanded by the new shell
+    exec sg docker -c 'sh setup.sh '"$action"' "$NETOPS_FOLDER"'
   fi
   version=$(docker compose version --short | tr -d v)
   [ "$(printf '2.30\n%s\n' "$version" | sort -V | head -1)" = 2.30 ] || fail "needs Docker Compose 2.30 or later, found $version."
@@ -66,15 +70,50 @@ tools() {
     state/bin/uv sync --quiet --locked --no-dev --no-editable --package netops-blueprint --extra setup
 }
 
+timer() {
+  # Backups, renewals and alerts. As this user; its Docker membership counts for a service at once.
+  as_root tee /etc/systemd/system/netops-upkeep.service > /dev/null << UNIT
+[Unit]
+Description=NetOps upkeep (tools/setup/upkeep.py)
+Wants=network-online.target
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+User=$(id -un)
+WorkingDirectory=$PWD
+ExecStart=/bin/sh setup.sh upkeep
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=8h
+UNIT
+  as_root tee /etc/systemd/system/netops-upkeep.timer > /dev/null << 'UNIT'
+[Unit]
+Description=NetOps upkeep every 15 minutes
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=15min
+[Install]
+WantedBy=timers.target
+UNIT
+  as_root systemctl daemon-reload
+  as_root systemctl enable --quiet --now netops-upkeep.timer
+}
+
+if [ "$action" = upkeep ]; then
+  PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup upkeep
+fi
 if [ "$action" != onboard ]; then
   suitable
   [ "$action" != check ] || { echo 'This server is suitable.'; exit 0; }
   packages
   tools
+  timer
   if [ -z "${EDGE_LAN_ADDRESS:-}" ]; then
     EDGE_LAN_ADDRESS=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
   fi
   export EDGE_LAN_ADDRESS
+  # This replaces the script it was started from, so nothing here may follow it.
+  [ "$action" != restore ] || PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup restore "$folder"
   PYTHONPATH=$PWD state/venv/bin/python -m tools.setup install
 fi
 [ "$action" != install ] || exit 0

@@ -80,5 +80,5 @@ systemctl daemon-reload
 systemctl enable netops-boot.service
 netopsctl initialize
 touch state/installed
-echo 'Services ready. Next (docs/appliance.md): sh automation/openbao.sh init, sudo netopsctl unseal,'
+echo 'Services ready. Next (docs/appliance.md): sh automation/openbao.sh init,'
 echo 'sudo netopsctl policies, store credentials, sudo netopsctl jobs plan, then sudo netopsctl verify.'

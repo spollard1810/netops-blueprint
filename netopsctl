@@ -12,11 +12,11 @@ platform() { /usr/bin/python3 -m tools.appliance "$@"; }
 case ${1:-help} in
   install) exec bash install.sh ;;
   initialize) platform initialize; bash automation/enable-sync.sh ;;
-  start) sh automation/foundation.sh up; sh automation/openbao.sh unseal; rm -f state/stopped; systemctl start netops-sync.timer ;;
+  start) sh automation/foundation.sh up; rm -f state/stopped; systemctl start netops-sync.timer ;;
   boot) sh automation/foundation.sh up ;;
   stop) touch state/stopped; systemctl stop netops-sync.timer netops-sync.service; sh automation/foundation.sh stop ;;
   status|doctor|verify) sh automation/foundation.sh status; platform "$1"; systemctl is-active netops-sync.timer ;;
-  unseal|policies|approle) shift 0; exec sh automation/openbao.sh "$@" ;;
+  policies|approle) shift 0; exec sh automation/openbao.sh "$@" ;;
   jobs) shift; exec sh automation/semaphore-objects.sh "$@" ;;
   environment|configure|sync|sources|reports|site-plan) platform "$@" ;;
   logs) [[ ${2:-} =~ ^[a-z-]+$ ]] || exit 2
@@ -30,5 +30,5 @@ case ${1:-help} in
     fi
     exec bash automation/release-ops.sh "$@" ;;
   upgrade|rollback) exec bash automation/release-ops.sh "$@" ;;
-  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | unseal | policies | approle read|write|collector | jobs plan|apply SHA | environment [example|validate FILE] | configure FILE | sync | sources | reports SOURCE | site-plan ... | backup | restore | upgrade | rollback'; exit 2 ;;
+  *) echo 'netopsctl install | status | doctor | verify | start | stop | logs SERVICE | policies | approle read|write|collector | jobs plan|apply SHA | environment [example|validate FILE] | configure FILE | sync | sources | reports SOURCE | site-plan ... | backup | restore | upgrade | rollback'; exit 2 ;;
 esac

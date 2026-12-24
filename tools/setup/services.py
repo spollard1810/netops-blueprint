@@ -11,6 +11,7 @@ import re
 import secrets
 import subprocess
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import requests
@@ -50,19 +51,24 @@ def password(name):
     return stored(name)
 
 
-def run(*command, data=None, env=None, check=True, timeout=1800):
-    """Output of a command. A failure is logged and shown with its last lines; `data` and `env` never are."""
-    done = subprocess.run(
-        [str(part) for part in command],
-        cwd=ROOT,
-        input=data,
-        text=True,
-        capture_output=True,
-        env={**os.environ, **(env or {})},
-        timeout=timeout,
-    )
+def run(*command, data=None, source=None, output=None, env=None, check=True, timeout=1800):
+    """Output of a command. A failure is logged and shown with its last lines; `data` and `env` never are.
+
+    For binary data: `source` is an open file to read from, `output` a path to write to.
+    """
+    with open(output, "wb") if output else nullcontext(subprocess.PIPE) as out:
+        done = subprocess.run(
+            [str(part) for part in command],
+            cwd=ROOT,
+            **({"stdin": source} if source else {"input": data}),
+            text=True,
+            stdout=out,
+            stderr=subprocess.PIPE,
+            env={**os.environ, **(env or {})},
+            timeout=timeout,
+        )
     if check and done.returncode:
-        text = (done.stdout + done.stderr).strip()
+        text = ((done.stdout or "") + done.stderr).strip()
         with LOG.open("a", encoding="utf-8") as log:
             log.write(f"\n$ {' '.join(str(part) for part in command[:6])}\n{text}\n")
         raise Stopped(
@@ -138,24 +144,62 @@ def sql(database, query):
 
 
 class Vault:
-    """OpenBao with the first administrator token, which exists until the unlock keys are handed over."""
+    """OpenBao, as an administrator for one hour at a time.
 
-    file = ADMIN / "openbao-init.json"
+    The store unlocks itself at start (deploy/compose/openbao/config.hcl). What this server keeps is the recovery key,
+    which makes administrator tokens and only works inside the container. No administrator token is ever stored.
+    """
 
-    def administrator(self):
-        return bool(os.environ.get("BAO_TOKEN")) or self.file.is_file()
+    file = ADMIN / "openbao-recovery.json"
+    issued = ("", 0.0)  # this process's token and when to stop using it
 
     def token(self):
-        if token := os.environ.get("BAO_TOKEN"):
-            return token
+        value, until = Vault.issued
+        if time.monotonic() > until:
+            value = self._new_token()
+            Vault.issued = (value, time.monotonic() + 3000)
+        return value
+
+    def _new_token(self):
+        import fcntl
+
         if not self.file.is_file():
-            raise Stopped(
-                "Sign in as OpenBao administrator first: sh setup.sh onboard asks for it at the start"
-            )
-        return json.loads(self.file.read_text())["root_token"]
+            raise Stopped(f"{self.file} is missing: restore it from the backup of this server")
+        self.ready()
+        with open(ADMIN / "openbao.lock", "w") as lock:  # one attempt at a time is all OpenBao keeps
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._recovery("delete", "attempt")
+            attempt = self._recovery("write", "attempt", {})
+            for key in json.loads(self.file.read_text())["keys"]:
+                answer = self._recovery("write", "update", {"key": key, "nonce": attempt["nonce"]})
+                if answer["complete"]:
+                    break
+        sealed = base64.b64decode(answer["encoded_token"] + "==")
+        root = bytes(a ^ b for a, b in zip(sealed, attempt["otp"].encode(), strict=True)).decode()
+        value = self._as(
+            root, "token", "create", "-policy=root", "-ttl=1h", "-orphan", "-field=token"
+        ).strip()
+        self._as(root, "token", "revoke", "-self")
+        return value
+
+    @staticmethod
+    def _recovery(verb, step, body=None):
+        command = ("openbao", "bao", verb, "-address=http://127.0.0.1:8210")
+        path = f"sys/generate-root/{step}"
+        if body is None:
+            return inside(*command, path, check=False)
+        return json.loads(inside(*command, "-format=json", path, "-", data=json.dumps(body)))["data"]
+
+    @staticmethod
+    def _as(token, *args, data=""):
+        return inside("openbao", "bao", *args, env={"BAO_TOKEN": token}, data=data)
 
     def add_administrator(self, name, secret):
-        """An account that may do everything, tried before anything relies on it."""
+        """A person's account that may do everything, or a new password for it; tried before saying it works."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            raise Stopped("Enter a name of letters, digits, dots and dashes")
+        if len(secret) < 14:
+            raise Stopped("Choose a password of 14 characters or more")
         if "userpass/" not in json.loads(self.bao("auth", "list", "-format=json")):
             self.bao("auth", "enable", "userpass")
         body = {
@@ -169,9 +213,7 @@ class Vault:
 
     @staticmethod
     def sign_in(name, secret):
-        """A one-hour token, or Stopped."""
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
-            raise Stopped("not a user name")
+        """A token of this account, or Stopped."""
         token = inside(
             *("openbao", "bao", "write", "-field=token", f"auth/userpass/login/{name}", "password=-"),
             data=secret,
@@ -184,28 +226,41 @@ class Vault:
     def status(self):
         return json.loads(inside("openbao", "bao", "status", "-format=json", check=False) or "{}")
 
+    def ready(self):
+        """Wait until the store serves requests: a few seconds after every start."""
+        health = ("openbao", "wget", "-q", "-O", "-", "http://127.0.0.1:8200/v1/sys/health")
+        for _ in range(30):
+            if inside(*health, check=False).strip():  # answers 200 only when unlocked and active
+                return
+            time.sleep(2)
+        if self.status().get("sealed"):
+            raise Stopped(
+                "The secrets store is locked. If an administrator locked it on purpose, find out why first. To open it: "
+                "docker compose restart openbao, or restart this server. If it stays locked, OPENBAO_SEAL_KEY in "
+                f"{settings.path} is not the one this store was made with: restore that file."
+            )
+        raise Stopped("The secrets store does not answer: docker compose logs openbao")
+
     def bao(self, *args, data=None):
-        return inside("openbao", "bao", *args, env={"BAO_TOKEN": self.token()}, data=data or "")
+        return self._as(self.token(), *args, data=data or "")
 
     def initialize(self):
-        """Create the store once and open it. Keys go to a private file until the onboarding hands them over."""
-        status = self.status()
-        if not status.get("initialized"):
-            answer = inside(
-                *("openbao", "bao", "operator", "init", "-key-shares=5", "-key-threshold=3"),
-                "-format=json",
-            )
-            save(self.file, answer)
-            status = self.status()
-        if status.get("sealed"):
-            if not self.file.is_file():
+        """Create the store once. The first administrator token is replaced by the recovery key at once."""
+        if not self.status().get("initialized"):
+            if self.file.exists():
                 raise Stopped(
-                    "The secrets store is locked, as after every restart. "
-                    "Unlock it with 3 of the 5 keys: sh automation/openbao.sh unseal"
+                    "The data of the secrets store is gone. Restore it; do not start a new one."
                 )
-            keys = json.loads(self.file.read_text())["unseal_keys_b64"]
-            for key in keys[: status["t"]]:
-                inside("openbao", "bao", "operator", "unseal", key)
+            made = json.loads(
+                inside(
+                    *("openbao", "bao", "operator", "init", "-recovery-shares=1"),
+                    *("-recovery-threshold=1", "-format=json"),
+                )
+            )
+            save(self.file, json.dumps({"keys": made["recovery_keys_b64"]}) + "\n")
+            self.ready()
+            self._as(made["root_token"], "token", "revoke", "-self")
+        self.ready()
 
     def put(self, path, **fields):
         self.bao("kv", "put", "-mount=netops", path, "-", data=json.dumps(fields))
@@ -261,8 +316,8 @@ class Jobs:
     def project(self, name):
         return next(p["id"] for p in self.http.call("GET", "/projects") if p["name"] == name)
 
-    def set_login(self, project, git_password, secret_id):
-        """The two values OpenTofu leaves to a person: the Git login and the project's OpenBao login."""
+    def set_git_login(self, project, git_password):
+        """OpenTofu never holds this or the next one: the login the project clones with."""
         base = f"/project/{self.project(project)}"
         key = next(k for k in self.http.call("GET", base + "/keys") if k["name"] == "gitea read token")
         self.http.call(
@@ -274,6 +329,10 @@ class Jobs:
                 "login_password": {"login": "semaphore", "password": git_password},
             },
         )
+
+    def set_secret(self, project, secret_id):
+        """The project's OpenBao login (BAO_SECRET_ID)."""
+        base = f"/project/{self.project(project)}"
         group = next(e for e in self.http.call("GET", base + "/environment") if e["name"] == "openbao")
         group = self.http.call("GET", f"{base}/environment/{group['id']}")
         secret = next(s for s in group["secrets"] if s["name"] == "BAO_SECRET_ID")

@@ -28,7 +28,7 @@ from connectors.ion import connector as ion
 from connectors.solarwinds import connector as solarwinds
 from netops_inventory import mapping, onboard
 
-from . import services
+from . import services, upkeep
 from .services import ROOT, STATE, Jobs, Stopped, Vault, compose, inside, save, settings, sql
 
 PROGRESS = STATE / "onboarding.json"
@@ -970,73 +970,156 @@ class Start(Step):
 # --- 9 ---------------------------------------------------------------------------------------------------------------
 
 
-class Keys(Step):
-    id = "keys"
-    title = "Unlock keys"
+class Safety(Step):
+    id = "safety"
+    title = "Backups and alerts"
     intro = (
-        "The secrets store locks itself at every restart of this server and opens with any 3 of these 5 keys. Until you do "
-        "this step they lie on this server, where they protect nothing. Give each one to a different person or put them in "
-        "your password safe. Then choose the account you will change logins with, and type any one of the keys to show that "
-        "you have them. The keys and the first administrator login are deleted here."
+        "Every night this server saves everything to one encrypted folder, and tells you when something needs attention: a "
+        "service, a backup or a job that fails, or a full disk. Put the backup password below in your password safe: "
+        "with it and the folder, an empty server becomes this one again (sh setup.sh restore FOLDER). Without it the "
+        "backups cannot be read."
     )
-    action = "I have the keys, delete them here"
-
-    def fields(self, session):
-        if not Vault.file.exists():
-            return []
-        return [
-            Field("name", "Administrator name", help="your own; add others later in OpenBao"),
-            Field("password", "New password", "secret", help="14 characters or more"),
-            Field("again", "The same again", "secret"),
-            Field("key", "One of the keys", "secret"),
-        ]
+    action = "Save, send a test alert, back up now"
 
     def reference(self, session):
-        if not Vault.file.exists():
-            return None
-        keys = json.loads(Vault.file.read_text())["unseal_keys_b64"]
-        return ("", "Key"), [(str(number), key) for number, key in enumerate(keys, 1)]
+        return ("Keep outside this server", ""), [("Backup password", settings.get("BACKUP_PASSWORD"))]
+
+    def fields(self, session):
+        email, teams = ("alerts", "email"), ("alerts", "teams")
+        return [
+            Field(
+                "folder",
+                "Backup folder",
+                help="a company file share mounted on this server; empty: on this server only, lost together with it",
+            ),
+            Field(
+                "alerts",
+                "Send alerts",
+                "choice",
+                default="email",
+                options=(("email", "by email"), ("teams", "to a Teams channel"), ("none", "nowhere")),
+            ),
+            Field("to", "To", help="one or more addresses, with commas", when=email),
+            Field("sender", "From", when=email),
+            Field(
+                "server", "Mail server", help="name:port, for example smtp.example.com:587", when=email
+            ),
+            Field("user", "Mail username", help="empty if the server needs none", when=email),
+            Field("password", "Mail password", "secret", when=email),
+            Field(
+                "url",
+                "Teams webhook",
+                "secret",
+                help="Teams: channel, Workflows, 'Post to a channel when a webhook request is received'",
+                when=teams,
+            ),
+        ]
 
     def run(self, session, answers):
-        if not Vault.file.exists():
-            return Result("The keys are no longer on this server.")
-        if (answers.get("key") or "").strip() not in json.loads(Vault.file.read_text())[
-            "unseal_keys_b64"
-        ]:
-            return Result("That is not one of the keys. Nothing was deleted.", ok=False)
+        given = {name: (answers.get(name) or "").strip() for name in answers}
+        kind = given.get("alerts", "none")
+        host, _, port = given.get("server", "").partition(":")
+        values = dict.fromkeys(
+            ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "FROM", "TO", "TEAMS_URL"), ""
+        ) | {"SMTP_PORT": "25"}
+        if kind == "email":
+            if not (host and given.get("to") and given.get("sender")):
+                return Result("Fill in To, From and Mail server", ok=False)
+            if port and not port.isdigit():
+                return Result("Mail server: name:port", ok=False)
+            values |= {
+                **{"SMTP_HOST": host, "SMTP_PORT": port or "25", "SMTP_USER": given.get("user", "")},
+                **{"SMTP_PASSWORD": answers.get("password") or ""},
+                **{"FROM": given["sender"], "TO": given["to"]},
+            }
+        elif kind == "teams":
+            if not given.get("url", "").startswith("https://"):
+                return Result("Paste the webhook address, https://...", ok=False)
+            values["TEAMS_URL"] = given["url"]
+        if any("'" in value or "\n" in value for value in values.values()):
+            return Result("None of these may contain a single quote (')", ok=False)
+        folder = given.get("folder", "")
+        if folder:
+            path = Path(folder)
+            if not path.is_absolute() or not path.is_dir():
+                return Result(f"There is no folder {folder} on this server", ok=False)
+            if path.resolve().is_relative_to(ROOT):
+                return Result("Choose a folder outside the installation, or leave it empty", ok=False)
+            upkeep.prepare(folder)
+        settings.set(
+            BACKUP_FOLDER=folder,
+            # Quoted: taken literally by Compose.
+            **{f"ALERT_{name}": f"'{value}'" if value else "" for name, value in values.items()},
+        )
+        compose("up", "-d", "--wait", "health")
+        if kind != "none" and (problem := self.try_alert()):
+            return Result(f"The test alert could not be sent: {problem}", ok=False)
+        session.say("Making the first backup")
+        with upkeep.alone(wait=True):
+            upkeep.backup()
+        where = f"in {folder}" if folder else "on this server only: choose a folder elsewhere soon"
+        sent = "" if kind == "none" else "A test alert is on its way; check that it arrived. "
+        return Result(f"{sent}The first backup is {where}. The next ones follow every night.")
+
+    @staticmethod
+    def try_alert():
+        """What the health page says went wrong when it sent one, or ""."""
+        for _ in range(15):  # it answers a moment after it started
+            if not (problem := upkeep.attempt(lambda: upkeep.report("test", "This is a test"))):
+                break
+            time.sleep(1)
+        else:
+            return problem
+        time.sleep(8)
+        log = compose("logs", "--no-color", "--no-log-prefix", "--tail", "40", "health")
+        failed = [line for line in log.splitlines() if "Failed to send an alert" in line]
+        upkeep.report("test", "")
+        return failed[-1].partition("key=upkeep_test: ")[2] if failed else ""
+
+
+class Account(Step):
+    id = "account"
+    title = "Your account"
+    intro = (
+        "An administrator account for OpenBao, the store that keeps every login, so that you can look at it and change "
+        "logins on its web page. Nothing else needs it: the store unlocks itself after a restart, and jobs have logins of "
+        "their own. Forgot the password? Do this step again."
+    )
+    action = "Create"
+    optional = True
+
+    def fields(self, session):
+        return [
+            Field("name", "Administrator name", help="your own; repeat this step for a second person"),
+            Field("password", "New password", "secret", help="14 characters or more"),
+            Field("again", "The same again", "secret"),
+        ]
+
+    def run(self, session, answers):
         name, secret = (answers.get("name") or "").strip(), answers.get("password") or ""
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
-            return Result("Enter a name of letters, digits, dots and dashes", ok=False)
-        if len(secret) < 14 or secret != answers.get("again"):
-            return Result("Type the same password twice, 14 characters or more", ok=False)
-        store = Vault()
-        token = store.add_administrator(name, secret)
-        # Only an account that really can do everything may replace the first login.
-        services.inside(
-            *("openbao", "bao", "kv", "put", "-mount=netops", "setup/handover", "-"),
-            env={"BAO_TOKEN": token},
-            data=json.dumps({"administrator": name}),
-        )
-        store.bao("token", "revoke", "-self")
-        Vault.file.unlink()
-        return Result(
-            f"Deleted. {name} now administers OpenBao. After every restart of this server, 3 people unlock it: "
-            "sh automation/openbao.sh unseal."
-        )
+        if secret != answers.get("again"):
+            return Result("The two passwords differ", ok=False)
+        Vault().add_administrator(name, secret)
+        return Result(f"{name} can sign in at OpenBao's web page (method: Username).")
 
 
-STEPS = (Networks(), SolarWinds(), Mapping(), Devices(), Logins(), Ion(), Import(), Start(), Keys())
+STEPS = (
+    Networks(),
+    SolarWinds(),
+    Mapping(),
+    Devices(),
+    Logins(),
+    Ion(),
+    Import(),
+    Start(),
+    Safety(),
+    Account(),
+)
 
 
 def unattended(given):
-    """Run the onboarding from {"step": {"field": value}} and print every result; stops at the first problem.
-
-    {"administrator": {"name", "password"}} signs in once the first login is gone.
-    """
+    """Run the onboarding from {"step": {"field": value}} and print every result; stops at the first problem."""
     session = Session(say=lambda text: print("   ", text, flush=True))
-    given = dict(given)
-    if login := given.pop("administrator", None):
-        os.environ["BAO_TOKEN"] = Vault.sign_in(login["name"], login["password"])
     unknown = given.keys() - {step.id for step in STEPS}
     if unknown:
         raise Stopped(f"unknown steps: {', '.join(sorted(unknown))}")

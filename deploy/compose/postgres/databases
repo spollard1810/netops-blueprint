@@ -1,4 +1,4 @@
-# One line per Postgres role. Read by postgres/init.sh (db-init service), automation/backup-databases.sh
+# One line per Postgres role. Read by postgres/init.sh (db-init service), tools/setup/upkeep.py (backups)
 # and lab/recovery.py; add a service's database here and nowhere else.
 #   database NAME PASSWORD_VARIABLE [extensions=a,b]   role NAME owns database NAME (backed up)
 #   reader   NAME PASSWORD_VARIABLE database=DB         login role, read-only by default, CONNECT on DB only;

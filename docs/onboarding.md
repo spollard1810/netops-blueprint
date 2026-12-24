@@ -103,4 +103,4 @@ MAC, expected port, serial and HTTP IP are optional. HTTP requires an exact appr
 
 ## Recovery
 
-Use Restic 0.18.1+ and a tested off-host repository. Protect `/etc/netops/restic.env` with `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`; install `deploy/ubuntu/netops-backup.service` and timer for the lab stack only. Verify four snapshots with `restic check` and restore `restic dump --tag netbox latest /netbox.dump` via `pg_restore` to a separate instance. Include persistent volumes (including the `openbao` volume and the unseal-share escrow) in separate backups. Run `sh automation/release-checks.sh` on a trusted builder. See [acceptance](acceptance.md) for production evidence.
+Backups are made every night and restored with one command: [setup.md](setup.md#it-looks-after-itself). Run `sh automation/release-checks.sh` on a trusted builder. See [acceptance](acceptance.md) for production evidence.

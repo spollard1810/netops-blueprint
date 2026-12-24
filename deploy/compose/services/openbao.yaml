@@ -1,6 +1,6 @@
 # OpenBao: secret store for job credentials (replaces HashiCorp Vault, which is no longer open source).
 # Which job may read which secret: automation/secrets.yml -> `sh automation/openbao.sh policies`.
-# Starts sealed after every restart: `sh automation/openbao.sh unseal` (operators hold the key shares).
+# Unlocks itself at every start with OPENBAO_SEAL_KEY (openbao/config.hcl).
 services:
   openbao:
     extends: {file: services/base.yaml, service: runtime}
@@ -13,13 +13,15 @@ services:
     tmpfs: [/tmp]
     environment:
       BAO_ADDR: http://127.0.0.1:8200
+      OPENBAO_SEAL_KEY: ${OPENBAO_SEAL_KEY:?}
     volumes:
       - ./openbao/config.hcl:/openbao/config/config.hcl:ro
       - openbao:/openbao/file
       - openbao-audit:/openbao/logs
     networks: [secrets]
     healthcheck:
-      # Healthy when the server answers, sealed or not (sealed = 503, uninitialized = 501).
+      # Healthy when the server answers. Sealed is not a fault here: an administrator can lock it on purpose, and it
+      # must not be restarted (and so unlocked) for that. The health page reports it.
       test: [CMD-SHELL, 'wget -q -O /dev/null "http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200&standbyok=true"']
       interval: 10s
       start_period: 20s
