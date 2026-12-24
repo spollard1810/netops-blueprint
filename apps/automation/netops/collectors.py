@@ -1,13 +1,13 @@
 """Facts and archives for one approved device.
 
-Switch facts come from Netdisco's database and switch configuration archives from Oxidized
-(see oxidized.py). PAN-OS and ION keep their vendor API collectors.
+Only PAN-OS and ION are read on demand, through their vendor API. Oxidized reads the switches (oxidized.py), which also
+proves what they are; `switch_facts` understands their answers.
 """
 
 import re
 
 from connectors.ion import connector as ion
-from netops_inventory import netdisco, panos
+from netops_inventory import panos
 from netops_inventory.model import PLATFORMS, SWITCH_ROLES, Device, Facts
 
 SWITCH_PLATFORMS = frozenset(name for name, p in PLATFORMS.items() if p.switch)
@@ -76,8 +76,4 @@ def collect(device: Device, *, backup: bool = False) -> tuple[Facts, bytes | Non
         return panos.collect(device, backup)
     if device.platform == "ion":
         return ion.collect(device, backup)
-    if not switch(device):
-        raise ValueError("endpoint is not eligible for collection")
-    if backup:
-        raise ValueError("switch archives are written by Oxidized, not on demand")
-    return netdisco.device_facts(device), None
+    raise ValueError("only firewalls and SD-WAN routers are read on demand")

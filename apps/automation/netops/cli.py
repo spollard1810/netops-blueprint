@@ -14,7 +14,6 @@ MODULES = (
     "archive",
     "policy",
     "writers",
-    "topology",
     "cameras",
     "diagnostics",
 )

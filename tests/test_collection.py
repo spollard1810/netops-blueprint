@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from netops import cli, collectors, oxidized
-from netops_inventory import netdisco
 from netops_inventory.model import Facts, inventory, load
 
 EX = Path("examples")
@@ -252,68 +251,11 @@ class IdentityTests(unittest.TestCase):
         save.assert_not_called()
 
 
-def discovery(**changes):
-    now = datetime.now(UTC)
-    row = {
-        "model": "C9300-24T",
-        "serial": "LAB1000",
-        "os_ver": "17.12.4",
-        "discovered": now - timedelta(hours=3),
-        "ports": ["GigabitEthernet1/0/1", "GigabitEthernet1/0/2"],
-    }
-    return [{**row, **changes}]
-
-
-class NetdiscoFactsTests(unittest.TestCase):
-    @patch("netops_inventory.netdisco.query")
-    def test_mapping(self, query):
-        query.return_value = discovery()
-        facts = collectors.collect(DEV["access-01"])
-        self.assertEqual(
-            facts,
-            (
-                Facts(
-                    "C9300-24T", "LAB1000", "17.12.4", ("GigabitEthernet1/0/1", "GigabitEthernet1/0/2")
-                ),
-                None,
-            ),
-        )
-        self.assertEqual(query.call_args.args[1][1], "192.0.2.1")
-
-    @patch("netops_inventory.netdisco.query")
-    def test_missing_stale_and_incomplete_are_errors(self, query):
-        old = datetime.now(UTC) - timedelta(days=3)
-        cases = {
-            "missing": [],
-            "duplicate": discovery() * 2,
-            "never discovered": discovery(discovered=None),
-            "stale": discovery(discovered=old),
-            "future": discovery(discovered=datetime.now(UTC) + timedelta(hours=1)),
-            "naive time": discovery(discovered=datetime.now()),
-            "no serial": discovery(serial=None),
-            "blank version": discovery(os_ver=" "),
-            "no ports": discovery(ports=[]),
-        }
-        for label, rows in cases.items():
-            query.return_value = rows
-            with self.subTest(case=label), self.assertRaises(ValueError):
-                collectors.collect(DEV["access-01"])
-
-    @patch("netops_inventory.netdisco.query")
-    def test_staleness_window_is_configurable(self, query):
-        query.return_value = discovery(discovered=datetime.now(UTC) - timedelta(hours=30))
-        with patch.dict(os.environ, {"NETDISCO_FACTS_MAX_AGE": "3600"}), self.assertRaises(ValueError):
-            netdisco.device_facts(DEV["access-01"])
-        with patch.dict(os.environ, {"NETDISCO_FACTS_MAX_AGE": "172800"}):
-            self.assertEqual(netdisco.device_facts(DEV["access-01"]).serial, "LAB1000")
-
-    @patch("netops_inventory.netdisco.query")
-    def test_switch_archive_is_not_an_on_demand_ssh_read(self, query):
-        with self.assertRaises(ValueError):
-            collectors.collect(DEV["access-01"], backup=True)
-        with self.assertRaises(ValueError):
-            collectors.collect(replace(DEV["access-01"], role="server"))
-        query.assert_not_called()
+class OnDemand(unittest.TestCase):
+    def test_a_switch_is_never_read_on_demand(self):
+        for backup in (True, False):
+            with self.subTest(backup=backup), self.assertRaises(ValueError):
+                collectors.collect(DEV["access-01"], backup=backup)
 
 
 class UnknownModel(unittest.TestCase):

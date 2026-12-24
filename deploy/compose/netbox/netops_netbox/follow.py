@@ -9,13 +9,14 @@ what the switch had when it was last looked at, what it has now, and what NetBox
   never looked at before                 an empty port takes everything; one with values keeps them and is named
 
 Source: the configuration Oxidized read last (data source "Observed state"), so no switch is contacted. Every change is in
-NetBox's change log under USER_NAME. VLANs belong to the site: a new one is
-added with the tag found-on-switch, so that no push gives it to the site's other switches. None is ever removed.
+NetBox's change log under USER_NAME, with the person the switch named (netops.observed). VLANs belong to the site: a new one
+is added with the tag found-on-switch, so that no push gives it to the site's other switches. None is ever removed.
 """
 
 import time
 import uuid
 
+import yaml
 from core.choices import ObjectChangeActionChoices
 from core.models import DataFile
 from dcim.models import Device
@@ -53,7 +54,8 @@ def _in_netbox(port):
 
 def _log(item, action, request):
     change = item.to_objectchange(action)
-    change.user_name, change.request_id = USER_NAME, request
+    change.user_name = USER_NAME
+    change.request_id, change.message = request
     change.save()
 
 
@@ -83,14 +85,15 @@ def _vlans(device, now, before, request):
 
 
 @transaction.atomic
-def one(device, text, digest):
+def one(device, text, digest, by=()):
     """{"taken": [port], "kept": [port]} for one switch, or None when its platform has no standard."""
     standard = device.get_config_context().get("standard") or {}
     if set(BLOCKS) - set(standard.get("blocks", {})):
         return None
     row = SwitchPorts.objects.filter(device=device).first() or SwitchPorts(device=device)
     found = sections.parse(sections.owned(text, standard, BLOCKS))
-    before, request = row.seen.get("ports", {}), uuid.uuid4()
+    before = row.seen.get("ports", {})
+    request = uuid.uuid4(), "Changed on the switch" + (f" by {', '.join(by)}" if by else "")
     after, taken, kept, absent = {}, [], [], False
     ports = {
         port.name: port
@@ -146,14 +149,17 @@ def run():
     source = settings.PLUGINS_CONFIG["netops_netbox"]["observed_source"]
     seen = dict(SwitchPorts.objects.values_list("device_id", "digest"))
     devices = {device.name: device for device in Device.objects.filter(platform__isnull=False)}
-    files = DataFile.objects.filter(source__name=source, path__startswith="configs/")
+    every = DataFile.objects.filter(source__name=source)
+    files = every.filter(path__startswith="configs/")
     done, start = {}, time.monotonic()
     for path, digest in files.values_list("path", "hash").order_by("path"):
         device = devices.get(path.removeprefix("configs/").removesuffix(".cfg"))
         if device is None or seen.get(device.pk) == digest:
             continue
         text = files.get(path=path).data_as_string
-        if (result := one(device, text, digest)) and (result["taken"] or result["kept"]):
+        facts = every.filter(path=f"facts/{device.name}.yml").first()
+        by = (yaml.safe_load(facts.data_as_string) or {}).get("changed_by", ()) if facts else ()
+        if (result := one(device, text, digest, by)) and (result["taken"] or result["kept"]):
             done[device.name] = result
         if time.monotonic() - start > BUDGET:
             break

@@ -18,15 +18,12 @@ surveys:
   ticket: {title: Change ticket, description: "Reviewed change ticket (^CHG-[0-9]+$)", pattern: '^CHG-[0-9]+$', required: true}
   approval: {title: Approval, description: "SHA256 printed by the plan run (64 hex). Leave empty to plan only.", pattern: '^[a-f0-9]{64}$', required: false}
   site_id: {title: Site, description: "Site slug (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
-  after_rev: {title: After revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}
-  before_rev: {title: Before revision, description: "Full 40-character archive commit", pattern: '^[a-f0-9]{40}$', required: true}
   recorder: {title: Recorder, description: "Registered recorder name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   branch: {title: Git branch, description: "Try an unmerged change. Empty: what is merged.", pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$', required: false}
   block: {title: Block, description: "Name of the new block, for example ntp", pattern: '^[a-z][a-z0-9_]{0,30}$', required: true}
   starts: {title: Lines start with, description: "For example: ntp server", pattern: '^[A-Za-z][A-Za-z0-9 ._/-]{1,60}$', required: true}
   rule: {title: Rule, description: "same: every switch has these lines. absent: no switch may have them", pattern: '^(same|absent)$', required: true}
   annotation: {title: Camera, description: "Registered camera annotation name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
-  mac_address: {title: MAC address, description: "One MAC address", pattern: '^[0-9A-Fa-f:.-]{12,32}$', required: true}
 
 # Per job:
 #   access/scope/target/output   what the job may touch (read: no device credential; write/archive: reviewed change)
@@ -45,8 +42,6 @@ jobs:
   register: {access: write, scope: one-ticket, target: planned-netbox-device, approval: plan-sha256, survey: [ticket, approval], argv: [register, "changes/{{ ticket }}.yml"]}
   identity: {access: write, scope: one-approved-switch, target: saved-hostname, approval: plan-sha256, survey: [asset, ticket, approval], argv: [identity, "changes/{{ ticket }}.yml"], playbook: automation/write/hostname.yml}
   solarwinds_add: {access: write, scope: one-active-approved-device, target: orion-node-and-pollers, approval: plan-sha256, survey: [ticket, approval], argv: [solarwinds-add, "changes/{{ ticket }}.yml"]}
-  config_diff: {access: read, scope: two-device-revisions, output: change-counts-only, survey: [asset, before_rev, after_rev], argv: [config-diff, "{{ asset }}", "{{ before_rev }}", "{{ after_rev }}"]}
-  site_image: {access: write, scope: one-site, target: netbox-image-attachment, approval: plan-sha256, survey: [site_id, approval], argv: [site-image, "topology/{{ site_id }}"]}
   # SolarWinds is the discovery source: what its import account can see is put into NetBox (docs/connectors.md). It
   # creates and links, never deletes. `onboard_check` reports the same without writing. The reviewed files are
   # inventory/onboarding.yml and inventory/mappings/solarwinds.yml.
@@ -71,8 +66,6 @@ jobs:
   refresh: {access: read, scope: one-polled-switch, output: netdisco-read-time, survey: [asset], argv: [refresh, "{{ asset }}"]}
   # Have Netdisco start polling the devices NetBox lists and it does not know yet.
   discover: {access: read, scope: netbox-device-list, output: requested-discoveries, survey: [], argv: [discover], schedule: "*/15 * * * *"}
-  facts: {access: read, scope: one-device-netdisco-or-controller-api, output: normalized-facts, survey: [asset], argv: [collect, "{{ asset }}"]}
-  mac: {access: read, scope: one-mac, output: location-history, survey: [mac_address], argv: [mac, "{{ mac_address }}"]}
   cameras: {access: read, scope: registered-assets, output: exception-report, survey: [], argv: [cameras, inventory/cameras.yml], schedule: "0 3 * * *"}
   camera_http: {access: read, scope: one-approved-camera, output: http-reachability, survey: [annotation], argv: [camera-http, inventory/cameras.yml, "{{ annotation }}"]}
   diagnostics_views: {access: write, scope: netbox-shared-views, approval: plan-sha256, survey: [approval], argv: [diagnostics, inventory/diagnostics.yml]}
@@ -81,15 +74,11 @@ jobs:
   camera_sync: {access: write, scope: one-approved-recorder, target: netbox, approval: plan-sha256, survey: [recorder, approval], argv: [camera-sync, inventory/cameras.yml, "{{ recorder }}"]}
   nvr_check: {access: read, scope: registered-recorders, output: netbox-identity-comparison, survey: [], argv: [nvr-check, inventory/cameras.yml], schedule: "15 3 * * *"}
   nvr_pull: {access: read, scope: one-registered-recorder, output: camera-inventory, survey: [recorder], argv: [nvr-pull, inventory/cameras.yml, "{{ recorder }}"]}
-  topology: {access: read, scope: known-links, output: link-proposal, survey: [], argv: [neighbors], schedule: "30 3 * * *"}
   backup: {access: archive, scope: one-panos-or-ion-device, output: encrypted-git-commit, approval: reviewed-policy-file, survey: [asset], argv: [backup, "{{ asset }}"]}
   # Daily encrypted backup of every device with a vendor API (PAN-OS, ION); Oxidized backs up the switches.
   backup_api: {access: archive, scope: listed-panos-and-ion-devices, output: encrypted-git-commits, approval: reviewed-policy-file, survey: [], argv: [backup-api], schedule: "10 2 * * *"}
-  sync: {access: write, scope: one-device, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}"]}
-  # Same, with the model/serial/firmware Oxidized proved at its last fetch instead of Netdisco's (switches whose SNMP
-  # reports no software version, e.g. the vEOS lab).
-  sync_archive: {access: write, scope: one-device, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}", --facts, archive]}
-  cables: {access: write, scope: approved-links, target: netbox, approval: plan-sha256, survey: [approval], argv: [cables, topology/approved.yml]}
+  # One firewall into NetBox, from its own API. Switches: `hardware`; SD-WAN routers: `onboard_ion`.
+  sync: {access: write, scope: one-firewall, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}"]}
   # NetBox-owned sections of one switch (standards/platforms/<platform>.yml `push`) from what NetBox renders on main.
   # Launched by the Plan / Push buttons on the NetBox device page (or here in Semaphore).
   intent: {access: write, scope: one-switch-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [asset, approval], argv: [intent, "{{ asset }}"], playbook: automation/write/intent.yml}

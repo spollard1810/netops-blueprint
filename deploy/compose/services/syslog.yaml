@@ -1,6 +1,6 @@
 # Syslog receiver (AxoSyslog). Switches say here that somebody changed their configuration, which starts a backup at once;
 # ClearPass, or the SIEM on its behalf, says what an endpoint is (only after the onboarding step ClearPass). What it takes
-# from whom: syslog/syslog-ng.conf.
+# from whom: syslog/syslog-ng.conf; your own filters: inventory/syslog/*.conf (examples/syslog.conf).
 services:
   syslog:
     extends: {file: services/base.yaml, service: runtime}
@@ -15,6 +15,7 @@ services:
     environment:
       # A filter; an empty one would mean everybody, so the default is nobody.
       SYSLOG_FROM: ${SYSLOG_FROM:-netmask("0.0.0.0/32")}
+      FLOWS_TOKEN: ${FLOWS_TOKEN:-none}
     # Only the address people use for the web pages, not every interface. Switches send to the usual port.
     ports:
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:514:5141/udp
@@ -22,6 +23,7 @@ services:
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:5140:5140/tcp
     volumes:
       - {type: bind, source: ./syslog/syslog-ng.conf, target: /etc/syslog-ng/syslog-ng.conf, read_only: true}
+      - {type: bind, source: ../../inventory/syslog, target: /etc/syslog-ng/own, read_only: true}
       - syslog:/srv/syslog
     healthcheck:
       test: [CMD, syslog-ng-ctl, healthcheck]

@@ -51,8 +51,8 @@ docker compose -p netops-lab stop                                   # power the 
 docker compose -p netops-lab start                                  # boot it again (~3 min until SSH answers)
 ```
 
-Into NetBox: run `sync_archive` (NetOps write, after its plan) for each switch once Oxidized has fetched it; the
-first sync creates the site `lab-branch`, then `sh automation/standards-objects.sh plan` / `apply <sha256>` assigns
+Into NetBox: the import creates the switches, and the job `hardware` completes them once Oxidized has fetched them. Then
+`sh automation/standards-objects.sh plan` / `apply <sha256>` assigns
 its standard values (`standards/contexts/site-lab-branch.yml`).
 
 `VEOS_IMAGE_DIR` holds `hda.qcow2` and `cdrom.iso` from the reviewed vEOS tgz (not in Git). `LAB_SECRETS` holds
@@ -113,7 +113,7 @@ Each makes its own Docker project, prints what it proves and removes itself. Nev
 | Command | What |
 |---|---|
 | `sh lab/netbox_checks.sh` | the rules inside a real NetBox: pushes, endpoints, imports |
-| `sh lab/lifecycle.sh` | the [ticket jobs](jobs.md#a-new-switch-by-ticket) and site diagrams against NetBox, Netdisco's database and a simulated SolarWinds |
+| `sh lab/lifecycle.sh` | the [ticket jobs](jobs.md#a-new-switch-by-ticket) against NetBox, Netdisco's database and a simulated SolarWinds |
 | `sh lab/vm.sh up 24.04` | an empty Ubuntu server to try `setup.sh` on (needs `/dev/kvm`) |
 
 ## Routing lab

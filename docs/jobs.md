@@ -13,16 +13,15 @@ The camera jobs are on [their own page](cameras.md#jobs).
 | `template`, `template_check` | behind the forms **New template** and **Check templates** ([standard](standards.md#add-or-change-a-template)) |
 | `discover` | tells Netdisco about new devices; runs every 15 minutes |
 | `refresh`, `intent` | behind the buttons **Refresh endpoints**, **Plan push** and **Push** in NetBox |
-| `facts`, `mac` | what Netdisco knows of one device; where a MAC address was |
-| `config_diff` | how much changed between two versions in the encrypted archive |
 | `backup`, `backup_api` | archive one, or every, firewall and SD-WAN router (Oxidized does the switches) |
-| `sync`, `sync_archive` | fill a device's serial, type and ports in NetBox from Netdisco, or from its last backup |
+| `sync` | fill in a firewall's serial, type and ports in NetBox from its own API (switches: `hardware`) |
 | `ion_status` | BGP and VPN state of one SD-WAN router, now |
 | `register`, `identity`, `solarwinds_add` | [a new switch by ticket](#a-new-switch-by-ticket) |
 | `bootstrap` | [a switch reports new devices at once](#a-switch-reports-new-devices-at-once) |
-| `topology`, `cables`, `site_image` | [site diagrams](#site-diagrams) |
 
-Normally you start none of them yourself. In particular you need no `register`, `sync` or `cables`: the import and **Compare with the network** in NetBox cover them.
+Normally you start none of them yourself. Three things that need no job at all: where a MAC address is or was (NetOps >
+**Endpoints**), what changed in a configuration (**Config history** on the switch), and cables the switches report (**Compare with
+the network**; Netdisco draws the map of a switch's neighbors).
 
 ## A new switch by ticket
 
@@ -65,12 +64,3 @@ front of `netops refresh`, and keep the normal schedule.
 
 **Wireless bridges** (switch, access point, air, access point, switch): both bridge ports carry the devices of the far side.
 Document that link as a cable in NetBox, so nothing is shown as plugged in there, and never change both ends at once. Access points and controllers are only read.
-
-## Site diagrams
-
-1. `topology/SITE/layout.yml`, from `examples/layout.yml`: labels, direction, what to hide or add.
-2. `sh automation/propose-topology.sh SITE` in a clean clone, on a machine with Docker: reads the neighbors from Netdisco, draws the
-   diagram and pushes a branch to review.
-3. After the merge, `site_image` puts the picture on the site's page in NetBox.
-
-Edit `layout.yml`, not the generated files. The cables documented in NetBox stay the reference; a neighbor Netdisco saw is a hint.

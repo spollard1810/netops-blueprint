@@ -10,7 +10,7 @@ from unittest.mock import patch
 import yaml
 
 from connectors.solarwinds import connector as swis
-from netops import bootstrap, camera_sync, collectors, refresh, topology
+from netops import bootstrap, camera_sync, collectors, refresh
 from netops_inventory import cameras, netdisco
 from netops_inventory.model import Device, inventory, load
 
@@ -334,10 +334,6 @@ class Brownfield(unittest.TestCase):
         )["create"][0]["custom_fields"]
         self.assertEqual(fields["cam_wireless"], "wlc-01 / ap1-radio1")
         self.assertIsNone(fields["cam_port"])
-        with self.assertRaises(ValueError):
-            topology.checked(
-                devices, [{"a": ["access-01", "Gi1/0/24"], "b": ["access-02", "Gi1/0/24"]}]
-            )
 
     @patch.dict(os.environ, SWIS_URL="https://swis.invalid", SWIS_USER="lab", SWIS_PASSWORD="lab")
     @patch("connectors.solarwinds.connector.request")

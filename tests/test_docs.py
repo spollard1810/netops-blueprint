@@ -22,7 +22,6 @@ DOCS = {name: (ROOT / name).read_text(encoding="utf-8") for name in FILES if nam
 OWN = (
     "inventory/",
     "changes/",
-    "topology/",
     "state/",
     "lab/generated/",
     "automation/access.yml",

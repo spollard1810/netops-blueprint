@@ -15,7 +15,6 @@ from netops import (
     diagnostics,
     netbox,
     recorders,
-    topology,
 )
 from netops.catalog import definition
 from netops_inventory.model import PLATFORMS, Device, Facts, Platform, inventory, load
@@ -230,11 +229,7 @@ def accept():
             assert not viewer.has_perm("dcim.change_device")
             client.force_authenticate(user=user)
             print("Scoped diagnostics filters, exact switch and reader isolation passed")
-        links = load(root / "examples/links.yml")
-        cabling = topology.cables(devices, links)
-        assert len(topology.cables(devices, links, apply=True, expected=cabling)) == 2
-        assert not topology.cables(devices, links)
-        print("Converged:", len(records), "devices,", len(applied), "REST writes, 2 cables")
+        print("Converged:", len(records), "devices,", len(applied), "REST writes")
         if os.environ.get("LIVE_FRR") == "1":
             # Register the virtual hardware only in this disposable process. No physical port inference.
             PLATFORMS["frr"] = Platform("FRRouting")

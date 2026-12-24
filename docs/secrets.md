@@ -35,7 +35,8 @@ policy needs a hard wall between them, give *NetOps write* a runner of its own.
 | `ion/read`, `meraki/read`, `cloudvision/read`, `panos/read` | see the README of each [connector](connectors.md) | reading those systems |
 | `netbox/read`, `netbox/write` | `url`, `token` | made by the installer |
 | `netdisco/read`, `netdisco/queue` | made by the installer | reading Netdisco; asking it to read a switch now |
-| `archive/read`, `archive/write` | made by the installer | decrypting and storing configurations |
+| `archive/write` | made by the installer | storing configurations encrypted |
+| `archive/read` | made by the installer | decrypting them; for people only, no job can read it |
 | `updater/read`, `recorders/NAME` | `dsn`; `username`, `password` | [cameras](cameras.md) |
 
 The onboarding fills most of them. By hand: the OpenBao page, `https://SERVER:8005`, **Secrets Engines > netops**.

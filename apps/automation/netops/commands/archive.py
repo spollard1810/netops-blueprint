@@ -1,4 +1,4 @@
-"""Facts, the encrypted configuration archive (backup, Oxidized hook, diff) and NetBox device sync."""
+"""The encrypted configuration archive (vendor API backups, Oxidized hook) and NetBox sync of firewalls."""
 
 import json
 from dataclasses import asdict
@@ -8,13 +8,11 @@ from connectors.cloudvision import connector as cloudvision
 from connectors.ion import connector as ion
 from netops_inventory import onboard, source
 
-from .. import Refused, backup, change, collectors, config_diff, netbox, oxidized
+from .. import Refused, backup, change, collectors, netbox, oxidized
 from ..catalog import definition
 from . import emit, reviewed
 
 NAMES = (
-    "config-diff",
-    "collect",
     "backup",
     "sync",
     "oxidized-targets",
@@ -26,11 +24,6 @@ NAMES = (
 
 
 def register(job):
-    cmd = job("config-diff", target=True)
-    cmd.add_argument("before")
-    cmd.add_argument("after")
-    cmd.add_argument("--output", type=Path)
-    job("collect", target=True)
     job("backup", target=True)
     job("backup-api")
     job("ion-status", target=True)
@@ -39,16 +32,11 @@ def register(job):
     )
     job("cloudvision-config", target=True)
     job("archive-store", target=True).add_argument("file", type=Path)
-    cmd = job("sync", target=True, write=True)
-    # netdisco: SNMP facts. archive: the identity Oxidized proved at its last fetch (switches whose SNMP does not
-    # report a software version, such as vEOS).
-    cmd.add_argument("--facts", choices=["netdisco", "archive"], default="netdisco")
+    job("sync", target=True, write=True)
 
 
 def run(args, devices, device):
     match args.cmd:
-        case "config-diff":
-            emit(config_diff.compare(device, args.before, args.after, args.output))
         case "ion-status":
             if device.platform != "ion":
                 raise ValueError("ion-status is for ION routers")
@@ -81,16 +69,8 @@ def run(args, devices, device):
             print(config, end="")
         case "archive-store":
             emit({"snapshot": oxidized.store(device, args.file, args.library)})
-        case "collect" | "backup" | "sync":
-            if args.cmd == "sync" and args.facts == "archive":
-                if not collectors.switch(device):
-                    raise ValueError("archive facts exist for switches only")
-                facts, config = config_diff.latest_facts(device), None
-            else:
-                facts, config = collectors.collect(device, backup=args.cmd == "backup")
-            if args.cmd == "collect":
-                emit(asdict(facts))
-                return 0
+        case "backup" | "sync":
+            facts, config = collectors.collect(device, backup=args.cmd == "backup")
             row = definition(args.library, device, facts)
             if args.cmd == "backup":
                 emit({"snapshot": backup.save(device, config, facts=facts)})

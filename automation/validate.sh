@@ -21,8 +21,8 @@
 #   tofu     tofu fmt -check + tofu validate for gitops/semaphore in the pinned OpenTofu container
 #   compose  docker compose config -q for deploy/compose (dummy generated env) and lab/generated/compose.json
 #   unit     python -m unittest discover -s tests
-#   domain   connector check on the sample, netops validate/oxidized-targets/site-check/neighbors/diagram, provision of every
-#            change, NVR registry checks, topology diff, MAC notification rehearsal
+#   domain   connector check on the sample, netops validate/oxidized-targets, provision of every change, NVR registry
+#            checks, MAC notification rehearsal
 #
 # REQUIRE_DOCKER=1 turns a skipped docker check into a failure.
 set -eu
@@ -159,9 +159,6 @@ check_domain() {
         python -m connectors check "$source" --sample > /dev/null
     done
     netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json > /dev/null
-    netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > "$work/links.yml"
-    netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
-    diff -u examples/topology.mmd "$work/topology.mmd"
     python -m netops_inventory.setup check-nvrs examples/cameras.yml --devices examples/inventory.yml
     python -m netops_inventory.setup check-nvrs
 }

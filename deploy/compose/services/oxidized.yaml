@@ -43,6 +43,8 @@ services:
       - oxidized-keys:/var/lib/oxidized-keys
       # What the archive has already, as checksums (netops.oxidized.archive).
       - oxidized-state:/var/lib/oxidized/archive-state
+      # Who changed a switch, as it said by syslog (services/syslog.yaml); empty without it.
+      - syslog:/srv/syslog:ro
       - {type: bind, source: ../../catalog, target: /run/catalog, read_only: true, bind: {create_host_path: false}}
       # Which lines the configuration standard owns per platform (standard/<device>.cfg in the observed state).
       - {type: bind, source: ../../standards, target: /run/standards, read_only: true, bind: {create_host_path: false}}
@@ -75,7 +77,7 @@ services:
       interval: 30s
       start_period: 10s
       retries: 3
-volumes: {inventory: {}, oxidized-keys: {}, oxidized-state: {}}
+volumes: {inventory: {}, oxidized-keys: {}, oxidized-state: {}, syslog: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
   oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}

@@ -48,6 +48,5 @@ These need no server and contact nothing:
 
 ```sh
 netops --inventory examples/inventory.yml validate examples/facts.json
-netops --inventory examples/inventory.yml mac 0200.0000.0001 --sample examples/observations.yml
 python -m connectors check solarwinds --sample
 ```

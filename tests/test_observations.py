@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from netops import topology
 from netops_inventory import axis, cameras, netdisco
 from netops_inventory.model import inventory, load
 
@@ -26,10 +25,6 @@ class Observations(unittest.TestCase):
             netdisco.sightings([row["mac"]], DEV, {"nodes": [row]})
 
     def test_lookup_and_camera_exceptions(self):
-        self.assertEqual(
-            [r["device"] for r in netdisco.history("0200.0000.0001", DEV, SAMPLE)],
-            ["leaf-01", "leaf-02"],
-        )
         rows = cameras.report(DEV, EX / "cameras.yml", SAMPLE)
         self.assertEqual(rows[0]["match"], "Reviewed")
         self.assertEqual(rows[2]["match"], "Netdisco IP")
@@ -89,41 +84,3 @@ class Observations(unittest.TestCase):
         self.assertTrue(report[1]["last"]["stale"])
         self.assertIn("no recent MAC observation", report[1]["issues"])
         self.assertEqual(query.call_count, 2)
-
-    def test_deterministic_diagram_and_override(self):
-        links = netdisco.neighbors(DEV, SAMPLE)
-        options = load(EX / "layout.yml")
-        options["hide"] = [links[0]]
-        text = topology.diagram(DEV, links, options)
-        self.assertIn("Lab Core", text)
-        self.assertNotIn("Ethernet1/1", text)
-        self.assertIn("Ethernet1/2", text)
-        self.assertEqual(len(links), 2)
-        with self.assertRaises(ValueError):
-            topology.checked(DEV, links * 2)
-        with self.assertRaises(ValueError):
-            topology.diagram(DEV, links, {"labels": {"leaf-01": 'bad"]'}})
-
-    @patch("netops.topology.NetBox")
-    def test_reject_changed_endpoint_ids(self, client):
-        links = netdisco.neighbors(DEV, SAMPLE)[:1]
-        api = client.return_value
-        api.one.side_effect = [
-            {"name": name, "id": i, "cable": None}
-            for i, name in enumerate(links[0]["a"] + links[0]["b"])
-        ]
-        with self.assertRaisesRegex(ValueError, "changed after approval"):
-            topology.cables(DEV, links, apply=True, expected=[])
-        api.write.assert_not_called()
-
-    @patch("netops.topology.NetBox")
-    def test_existing_cable_conflict(self, client):
-        links = netdisco.neighbors(DEV, SAMPLE)
-        api = client.return_value
-        api.one.side_effect = [
-            {"name": name, "id": i, "cable": {"id": i}}
-            for i, name in enumerate(links[0]["a"] + links[0]["b"])
-        ]
-        with self.assertRaises(ValueError):
-            topology.cables(DEV, links, True)
-        api.write.assert_not_called()

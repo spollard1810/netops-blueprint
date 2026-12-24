@@ -9,7 +9,7 @@ from unittest.mock import patch
 import yaml
 
 from lab.swis import simulator
-from netops import change, config_diff, provision, solarwinds
+from netops import change, provision, solarwinds
 from netops_inventory.model import inventory, load
 
 ROOT = Path("examples")
@@ -139,13 +139,3 @@ class Enrollment(unittest.TestCase):
         self.assertEqual(gate(raw(new), verify=True)["status"], "verified running hostname")
         with self.assertRaisesRegex(RuntimeError, "verification"):
             gate(raw(old), verify=True)
-
-    def test_structured_diff(self):
-        self.assertEqual(
-            config_diff._lines("ion", b'{"a":2,"b":1}'),
-            config_diff._lines("ion", json.dumps({"b": 1, "a": 2}).encode()),
-        )
-        self.assertNotEqual(
-            config_diff._lines("panos", b"<config><a/></config>"),
-            config_diff._lines("panos", b"<config><b/></config>"),
-        )

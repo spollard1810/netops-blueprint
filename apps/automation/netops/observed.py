@@ -11,8 +11,11 @@ archive keeps the exact configuration (restores); this repository gets copies pe
   standard/<device>.cfg   only the lines the configuration standard owns (standards/platforms/<platform>.yml,
                           netops.sections), in the standard's block order: netbox-config-diff compares it with the
                           rendered standard.
-  facts/<device>.yml      the switch that produced them (model, serial, firmware), the day it was read and the
-                          archive commit it came from
+  facts/<device>.yml      the switch that produced them (model, serial, firmware), the day it was read, the archive
+                          commit it came from and, right after a change, who made it
+
+Who changed a switch, as far as it says so by syslog (netops_inventory.changes), is the author of the commit: Gitea's
+history and blame show that name beside each line.
 
 One writer: the Oxidized hook, with its own deploy key.
 """
@@ -50,7 +53,7 @@ def standard_scope(text, standard):
     return sections.text(sections.owned(text, standard))
 
 
-def files(device, sanitized, facts, archive, standards):
+def files(device, sanitized, facts, archive, standards, by=()):
     """{repository path: content} for one device. `sanitized` is the whole configuration with secrets stripped."""
     leftovers = leftover_secrets(sanitized)
     if leftovers:
@@ -65,7 +68,7 @@ def files(device, sanitized, facts, archive, standards):
         "firmware": facts.version,
         "checked": datetime.now(UTC).date().isoformat(),
         "archive": archive,
-    }
+    } | ({"changed_by": list(by)} if by else {})
     content = {
         f"configs/{device.name}.cfg": sanitized.rstrip("\n") + "\n",
         f"facts/{device.name}.yml": yaml.safe_dump(about, sort_keys=False),
@@ -77,10 +80,10 @@ def files(device, sanitized, facts, archive, standards):
     return content
 
 
-def save(device, sanitized, facts, archive, standards):
+def save(device, sanitized, facts, archive, standards, by=()):
     """Commit one fetched configuration's readable copies; returns the observed-state commit."""
-    content = files(device, sanitized, facts, archive, standards)
-    return publish(backup.archive_remote("OBSERVED_REMOTE"), device, content)
+    content = files(device, sanitized, facts, archive, standards, by)
+    return publish(backup.archive_remote("OBSERVED_REMOTE"), device, content, by)
 
 
 def read():
@@ -97,12 +100,12 @@ def read():
     return result
 
 
-def publish(remote, device, content):
+def publish(remote, device, content, by=()):
     return backup.commit(
         remote,
         {path: text.encode() for path, text in content.items()},
-        f"Observed {device.name}",
+        f"Observed {device.name}" + (f", changed by {', '.join(by)}" if by else ""),
         drop=[f"*/{device.name}.*"],  # files of a retired layout go away
-        author="NetOps Observed",
+        author=", ".join(by) or "NetOps Observed",
         key_variable="OBSERVED_KEY_FILE",
     )

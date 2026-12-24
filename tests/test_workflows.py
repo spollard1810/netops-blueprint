@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pyrage
 
-from netops import backup, change, collectors, config_diff, netbox
+from netops import backup, change, collectors, netbox
 from netops.catalog import components, definition
 from netops_inventory.model import Facts, inventory, load
 
@@ -185,30 +185,17 @@ class WriteTests(unittest.TestCase):
                 GIT_CONFIG_VALUE_0=remote,
             ):
                 rev = backup.save(self.device, b"private configuration")
-                identity = Path(tmp) / "identity"
-                identity.write_text(str(key))
-                os.environ["AGE_IDENTITY_FILE"] = str(identity)
-                same = backup.save(self.device, b"private configuration")
-                after = backup.save(self.device, b"changed configuration")
-                self.assertFalse(config_diff.compare(self.device, rev, same)["changed"])
-                artifact = Path(tmp) / "patch.age"
-                report = config_diff.compare(self.device, rev, after, artifact)
-                self.assertEqual((report["added"], report["removed"], report["hunks"]), (1, 1, 1))
-                self.assertNotIn("configuration", json.dumps(report))
-                self.assertIn(b"-private configuration", pyrage.decrypt(artifact.read_bytes(), [key]))
-                with self.assertRaisesRegex(ValueError, "commit IDs"):
-                    config_diff.compare(self.device, "HEAD", after)
-                identity.write_text(str(pyrage.x25519.Identity.generate()))
-                with self.assertRaises(pyrage.DecryptError):
-                    config_diff.compare(self.device, rev, after)
-                os.environ["AGE_IDENTITY_FILE"] = str(identity)
-                identity.write_text(str(key))
                 evidence = Facts(self.device.model, "LAB1004", "4.32.2F")
                 config = b"hostname leaf-01\nntp server 192.0.2.50\n"
                 receipt = backup.save(self.device, config, facts=evidence)
-                meta, body = config_diff._snapshots(self.device, receipt, evidence=True)[receipt]
-                self.assertEqual(body, config)
-                self.assertEqual(meta["serial"], "LAB1004")
+
+            def stored(name):
+                blob = git("-C", str(repo), "show", f"{receipt}:{name}")
+                self.assertNotIn(b"192.0.2.50", blob)
+                return pyrage.decrypt(blob, [key])
+
+            self.assertEqual(stored("leaf-01.age"), config)
+            self.assertEqual(json.loads(stored("leaf-01.receipt.age"))["serial"], "LAB1004")
             blob = git("-C", str(repo), "show", rev + ":leaf-01.age")
             self.assertNotIn(b"private configuration", blob)
             self.assertEqual(pyrage.decrypt(blob, [key]), b"private configuration")
