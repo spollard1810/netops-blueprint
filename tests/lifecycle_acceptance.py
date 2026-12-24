@@ -4,7 +4,6 @@ import os
 from dataclasses import replace
 from unittest.mock import patch
 
-
 from lab.swis import simulator
 from netops import provision, solarwinds
 

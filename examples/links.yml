@@ -1,4 +1,0 @@
-- a: [core-01, Ethernet1/1]
-  b: [leaf-01, Ethernet2]
-- a: [core-01, Ethernet1/2]
-  b: [leaf-02, Ethernet2]

@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 from itertools import batched
 
 
-
 def mac(value):
     if not re.fullmatch(
         r"[0-9a-f]{12}|[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2}",
@@ -27,8 +26,6 @@ def query(sql, params):
         options="-c default_transaction_read_only=on -c statement_timeout=4000",
     ) as conn:
         return conn.execute(sql, params).fetchall()
-
-
 
 
 def resolve_addresses(addresses, sample=None):
@@ -160,5 +157,3 @@ def port_power(rows, devices, sample=None):
             (os.getenv("NETDISCO_TIMEZONE", "UTC"), list(addresses), list(names)),
         )
     return {(p["switch"], p["port"]): p for p in readings if (p["switch"], p["port"]) in ports}
-
-
