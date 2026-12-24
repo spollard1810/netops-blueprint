@@ -3,10 +3,24 @@
 --answers runs the onboarding without screens from a JSON file ("-" for stdin): {"step": {"field": "value"}}.
 """
 
+import getpass
 import json
+import os
 import sys
 
-from .services import LOG, Stopped
+from .services import LOG, Stopped, Vault
+
+
+def sign_in():
+    """The first login exists until the unlock keys are handed over; from then on a person signs in."""
+    if Vault().administrator():
+        return
+    if Vault().status().get("sealed"):
+        raise Stopped(
+            "The secrets store is locked. Unlock it with 3 keys: sh automation/openbao.sh unseal"
+        )
+    name = input("OpenBao administrator: ").strip()
+    os.environ["BAO_TOKEN"] = Vault.sign_in(name, getpass.getpass("Password: "))
 
 
 def main(arguments):
@@ -18,6 +32,7 @@ def main(arguments):
         case ["onboard"]:
             from .screens import Onboarding
 
+            sign_in()
             Onboarding().run()
         case ["onboard", "--answers", source]:
             from .steps import unattended

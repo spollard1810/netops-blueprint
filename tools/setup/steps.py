@@ -975,12 +975,20 @@ class Keys(Step):
     intro = (
         "The secrets store locks itself at every restart of this server and opens with any 3 of these 5 keys. Until you do "
         "this step they lie on this server, where they protect nothing. Give each one to a different person or put them in "
-        "your password safe. Then type any one of them below: the keys and the first administrator login are deleted here."
+        "your password safe. Then choose the account you will change logins with, and type any one of the keys to show that "
+        "you have them. The keys and the first administrator login are deleted here."
     )
-    action = "I have them, delete them here"
+    action = "I have the keys, delete them here"
 
     def fields(self, session):
-        return [Field("key", "One of the keys", "secret")] if Vault.file.exists() else []
+        if not Vault.file.exists():
+            return []
+        return [
+            Field("name", "Administrator name", help="your own; add others later in OpenBao"),
+            Field("password", "New password", "secret", help="14 characters or more"),
+            Field("again", "The same again", "secret"),
+            Field("key", "One of the keys", "secret"),
+        ]
 
     def reference(self, session):
         if not Vault.file.exists():
@@ -991,14 +999,28 @@ class Keys(Step):
     def run(self, session, answers):
         if not Vault.file.exists():
             return Result("The keys are no longer on this server.")
-        keys = json.loads(Vault.file.read_text())["unseal_keys_b64"]
-        if (answers.get("key") or "").strip() not in keys:
+        if (answers.get("key") or "").strip() not in json.loads(Vault.file.read_text())[
+            "unseal_keys_b64"
+        ]:
             return Result("That is not one of the keys. Nothing was deleted.", ok=False)
-        Vault().bao("token", "revoke", "-self")
+        name, secret = (answers.get("name") or "").strip(), answers.get("password") or ""
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            return Result("Enter a name of letters, digits, dots and dashes", ok=False)
+        if len(secret) < 14 or secret != answers.get("again"):
+            return Result("Type the same password twice, 14 characters or more", ok=False)
+        store = Vault()
+        token = store.add_administrator(name, secret)
+        # Only an account that really can do everything may replace the first login.
+        services.inside(
+            *("openbao", "bao", "kv", "put", "-mount=netops", "setup/handover", "-"),
+            env={"BAO_TOKEN": token},
+            data=json.dumps({"administrator": name}),
+        )
+        store.bao("token", "revoke", "-self")
         Vault.file.unlink()
         return Result(
-            "Deleted. After every restart of this server, 3 people unlock it: sh automation/openbao.sh unseal. "
-            "To change a login later, make an administrator token with 3 keys: sh automation/openbao.sh admin."
+            f"Deleted. {name} now administers OpenBao. After every restart of this server, 3 people unlock it: "
+            "sh automation/openbao.sh unseal."
         )
 
 
@@ -1006,8 +1028,14 @@ STEPS = (Networks(), SolarWinds(), Mapping(), Devices(), Logins(), Ion(), Import
 
 
 def unattended(given):
-    """Run the onboarding from {"step": {"field": value}} and print every result; stops at the first problem."""
+    """Run the onboarding from {"step": {"field": value}} and print every result; stops at the first problem.
+
+    {"administrator": {"name", "password"}} signs in once the first login is gone.
+    """
     session = Session(say=lambda text: print("   ", text, flush=True))
+    given = dict(given)
+    if login := given.pop("administrator", None):
+        os.environ["BAO_TOKEN"] = Vault.sign_in(login["name"], login["password"])
     unknown = given.keys() - {step.id for step in STEPS}
     if unknown:
         raise Stopped(f"unknown steps: {', '.join(sorted(unknown))}")

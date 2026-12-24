@@ -1,8 +1,9 @@
 """Reader for automation/secrets.yml (the single list of job credentials) and the OpenBao policies built from it.
 
-`python -m tools.credentials mount | policy read|write|collector|editor | paths` is called by automation/openbao.sh.
+`python -m tools.credentials mount | policy read|write|collector|editor|admin | paths` is called by automation/openbao.sh.
 Policies: read = every path except */write (project NetOps), write = every path (project NetOps write),
-collector = feed-source credentials for `netopsctl sync`, editor = may store values but never read them back.
+collector = feed-source credentials for `netopsctl sync`, editor = may store values but never read them back,
+admin = everything, for the people who run the platform (instead of the first root token, which is deleted).
 """
 
 import re
@@ -71,8 +72,12 @@ def policy(doc, role):
             rule.format(mount, "*", '"create", "update"'),
             f'path "{mount}/metadata/*" {{ capabilities = ["list"] }}',
         ]
+    elif role == "admin":
+        lines = [
+            'path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }'
+        ]
     else:
-        raise ValueError("role is read, write, collector or editor")
+        raise ValueError("role is read, write, collector, editor or admin")
     return "\n".join(lines) + "\n"
 
 
@@ -87,5 +92,5 @@ if __name__ == "__main__":
         print(policy(cfg, sys.argv[2]), end="")
     else:
         raise SystemExit(
-            "usage: python -m tools.credentials mount | paths | policy read|write|collector|editor"
+            "usage: python -m tools.credentials mount | paths | policy read|write|collector|editor|admin"
         )

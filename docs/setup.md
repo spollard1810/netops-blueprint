@@ -41,7 +41,7 @@ nothing is reset. Details are in `state/setup.log`.
 | 6. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
 | 7. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
 | 8. Start | turn on the recurring jobs | |
-| 9. Unlock keys | hand 5 keys to people, then delete them here | |
+| 9. Unlock keys | hand 5 keys to people and choose your own OpenBao account | signs in with that account before deleting the first login |
 
 Leave with `Ctrl+Q` at any time and continue with `sh setup.sh onboard`. Logins are never kept in the progress file.
 To import more devices later, run the same command and change step 4.
@@ -73,6 +73,10 @@ Everything starts by itself, but the secrets store stays locked, so jobs fail un
 ```sh
 sh automation/openbao.sh unseal
 ```
+
+The keys only unlock. Changing a login needs your OpenBao account from step 9, and **nothing can replace that account**: put
+its password in your password safe too, and add a second administrator (OpenBao web page: Access, userpass, policy
+`netops-admin`).
 
 ## Company certificates
 

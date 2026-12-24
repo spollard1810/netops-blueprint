@@ -52,7 +52,7 @@ Semaphore's `admin` password is `SEMAPHORE_ADMIN_PW` in `compose.env`; `up` save
 ```sh
 sh automation/openbao.sh init        # 5 shares, threshold 3: give each share to a different person
 sh automation/openbao.sh unseal      # after every restart
-sh automation/openbao.sh policies    # paste the root token once; revoke it after setup
+sh automation/openbao.sh policies    # paste the root token once; revoke it only after making an administrator account
 ```
 
 5. Jobs (Semaphore): store the AppRole role IDs in `state/gitops/semaphore.tfvars`, then

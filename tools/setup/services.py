@@ -7,6 +7,7 @@ state/foundation/admin (readable by the installing user only).
 import base64
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -149,10 +150,36 @@ class Vault:
             return token
         if not self.file.is_file():
             raise Stopped(
-                "The unlock keys were handed over, so logins can only be changed with a new administrator token. "
-                "Make one with 3 keys: sh automation/openbao.sh admin. Then: BAO_TOKEN=<token> sh setup.sh onboard"
+                "Sign in as OpenBao administrator first: sh setup.sh onboard asks for it at the start"
             )
         return json.loads(self.file.read_text())["root_token"]
+
+    def add_administrator(self, name, secret):
+        """An account that may do everything, tried before anything relies on it."""
+        if "userpass/" not in json.loads(self.bao("auth", "list", "-format=json")):
+            self.bao("auth", "enable", "userpass")
+        body = {
+            "password": secret,
+            "token_policies": "netops-admin",
+            "token_ttl": "1h",
+            "token_max_ttl": "8h",
+        }
+        self.bao("write", f"auth/userpass/users/{name}", "-", data=json.dumps(body))
+        return self.sign_in(name, secret)
+
+    @staticmethod
+    def sign_in(name, secret):
+        """A one-hour token, or Stopped."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            raise Stopped("not a user name")
+        token = inside(
+            *("openbao", "bao", "write", "-field=token", f"auth/userpass/login/{name}", "password=-"),
+            data=secret,
+            check=False,
+        ).strip()
+        if not token:
+            raise Stopped("OpenBao refused the name or password")
+        return token
 
     def status(self):
         return json.loads(inside("openbao", "bao", "status", "-format=json", check=False) or "{}")
