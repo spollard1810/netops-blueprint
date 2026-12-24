@@ -22,9 +22,12 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     security_opt: ['no-new-privileges:true']
     networks: [default, mgmt]
+    # 1,300 switches an hour: 20 sessions at once and about one second of work for each result.
+    mem_limit: 1024m
+    cpus: 2.0
     tmpfs:
       - /run/oxidized:mode=0755,size=8m
-      - /var/lib/oxidized:mode=0755,size=128m
+      - /var/lib/oxidized:mode=0755,size=256m
       - /tmp:mode=1777,size=64m
     environment:
       BACKUP_REMOTE: ${BACKUP_REMOTE:-}

@@ -6,7 +6,7 @@
 # archive gets a commit only when the config or the switch's identity changed, and at least once a day (the
 # receipt that proves the switch's identity, netops.oxidized.store).
 interval: 3600
-threads: 4
+threads: 20  # at most; Oxidized opens only as many as the interval needs
 timeout: 30
 retries: 2
 resolve_dns: false

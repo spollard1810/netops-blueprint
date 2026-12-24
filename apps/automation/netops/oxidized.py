@@ -131,8 +131,25 @@ def store(device: Device, path: Path, library: Path) -> str:
         raise ValueError("running configuration missing, paged or rejected")
     revision = archive(device, body, facts, os.environ.get("NETOPS_ARCHIVE_STATE"))
     if os.environ.get("OBSERVED_REMOTE"):
-        observed.save(device, sanitize(device, body), facts, revision)
+        publish(device, body, facts, revision, os.environ.get("NETOPS_ARCHIVE_STATE"))
     return revision
+
+
+def publish(device: Device, body: str, facts: Facts, revision: str, state: str | None) -> None:
+    """The readable copies, once per archive commit, day and version of the standard: those are all they depend on."""
+    standards = Path(os.environ.get("NETOPS_STANDARDS_DIR", "standards"))
+    standard = standards / "platforms" / f"{device.platform}.yml"
+    now = [
+        revision,
+        datetime.now(UTC).date().isoformat(),
+        sha256(standard.read_bytes()).hexdigest() if standard.is_file() else "",
+    ]
+    marker = Path(state, f"{device.name}.observed") if state else None
+    if marker and marker.is_file() and json.loads(marker.read_text(encoding="utf-8")) == now:
+        return
+    observed.save(device, sanitize(device, body), facts, revision, standards)
+    if marker:
+        marker.write_text(json.dumps(now), encoding="utf-8")
 
 
 def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:

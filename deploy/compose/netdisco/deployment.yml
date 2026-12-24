@@ -1,9 +1,10 @@
 ---
 no_auth: false
 health_path: /health
-workers: {tasks: 2}
+# Two per CPU, 16 at most. More than about 600 switches need more, or longer rounds: docs/scale.md#polling.
+workers: {tasks: 'AUTO * 2'}
 # The only scheduled poller of the switches. MAC and ARP tables every 10 minutes: NetBox shows a plugged, moved or
-# unplugged endpoint within 15. Many switches need more `workers.tasks` (docs/scale.md). Only devices inside the
+# unplugged endpoint within 15. Only devices inside the
 # site's discover_only networks are ever polled.
 schedule:
   discoverall: {when: '5 7 * * *'}

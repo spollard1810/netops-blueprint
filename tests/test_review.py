@@ -7,13 +7,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 from test_intent import Rows, port
 
-from netops import observed, sections
+from netops import backup, observed, sections
 from netops_inventory.model import Facts, inventory
 from tools import gitea
 
@@ -96,8 +97,8 @@ class ObservedState(unittest.TestCase):
             git(seed, "commit", "-q", "-m", "init")
             git(seed, "push", "-q", str(remote), "HEAD:refs/heads/main")
             content = observed.files(LAB["lab-sw1"], SANITIZED, FACTS, "a" * 40, ROOT / "standards")
-            first = observed._commit(str(remote), LAB["lab-sw1"], content)
-            self.assertEqual(observed._commit(str(remote), LAB["lab-sw1"], content), first)
+            first = observed.publish(str(remote), LAB["lab-sw1"], content)
+            self.assertEqual(observed.publish(str(remote), LAB["lab-sw1"], content), first)
             self.assertEqual(git(remote, "rev-list", "--count", "main"), "2")
             facts = yaml.safe_load(git(remote, "show", "main:facts/lab-sw1.yml"))
             self.assertEqual((facts["serial"], facts["archive"]), ("LABSW1000001", "a" * 40))
@@ -105,6 +106,26 @@ class ObservedState(unittest.TestCase):
             self.assertEqual(
                 git(remote, "ls-tree", "--name-only", "main", "retired/"), "retired/lab-sw10.cfg"
             )
+
+    def test_a_writer_that_lost_the_race_adds_its_commit_to_the_winners(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            remote, seed = Path(tmp, "remote.git"), Path(tmp, "seed")
+            git(tmp, "init", "-q", "--bare", str(remote))
+            git(tmp, "init", "-q", str(seed))
+            git(seed, "commit", "-q", "--allow-empty", "-m", "init")
+            git(seed, "push", "-q", str(remote), "HEAD:refs/heads/main")
+            real, raced = backup.archive_git, []
+
+            def meanwhile(directory, *args, **options):
+                if args[0] == "push" and not raced:
+                    raced.append(1)
+                    backup.commit(str(remote), {"b": b"2"}, "b", author="B")
+                return real(directory, *args, **options)
+
+            with patch.object(backup, "archive_git", meanwhile):
+                made = backup.commit(str(remote), {"a": b"1"}, "a", author="A")
+            self.assertEqual(git(remote, "rev-parse", "main"), made)
+            self.assertEqual(git(remote, "ls-tree", "--name-only", "main").split(), ["a", "b"])
 
 
 def merge(base, overlay):

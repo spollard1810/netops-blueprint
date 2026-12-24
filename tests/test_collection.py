@@ -203,6 +203,31 @@ class IdentityTests(unittest.TestCase):
             )
         self.assertEqual(save.call_count, 4)
 
+    @patch("netops.oxidized.sanitize", side_effect=lambda device, body: body)
+    @patch("netops.observed.save")
+    @patch("netops.backup.save", side_effect=["rev1", "rev2"])
+    def test_readable_copies_are_written_once_per_change(self, archived, published, _):
+        device, text = DEV["leaf-01"], OUTPUT["leaf-01"]
+        with tempfile.TemporaryDirectory() as state:
+            env = {"NETOPS_ARCHIVE_STATE": state, "OBSERVED_REMOTE": "x", "NETOPS_STANDARDS_DIR": state}
+            with patch.dict(os.environ, env):
+
+                def fetch(text):
+                    oxidized.store(device, written(device.name, text, self), LIBRARY)
+                    return published.call_count
+
+                self.assertEqual([fetch(text), fetch(text)], [1, 1])
+                Path(state, "platforms").mkdir()
+                Path(state, "platforms/eos.yml").write_text("standard: {}")
+                self.assertEqual([fetch(text), fetch(text)], [2, 2], "the standard changed")
+                published.side_effect = OSError("Git is down")
+                changed = text + "ntp server 192.0.2.99\n"
+                for _ in range(2):  # tried again until it worked
+                    with self.assertRaises(OSError):
+                        fetch(changed)
+                published.side_effect = None
+                self.assertEqual(fetch(changed), 5)
+
     @patch("netops.backup.save")
     def test_store_commits_nothing_when_identity_fails(self, save):
         cases = {

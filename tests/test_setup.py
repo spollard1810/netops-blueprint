@@ -467,6 +467,26 @@ class Upkeep(unittest.TestCase):
         )
         self.assertEqual(upkeep.down({"netbox"}, rows), {})
 
+    def test_polling_that_falls_behind_is_not_a_few_dead_switches(self):
+        self.assertEqual(upkeep.behind([60] * 100 + [9000] * 9, 2400), "")
+        self.assertEqual(upkeep.behind([60, 9000, 9000], 2400), "")
+        self.assertIn("40 of 100 switches", upkeep.behind([60] * 60 + [2401] * 40, 2400))
+
+    def test_a_switch_without_a_configuration_is_named_after_a_day(self):
+        start, since = datetime(2026, 1, 5, 12, tzinfo=UTC), {}
+
+        def look(hours, **saved):
+            now = start + timedelta(hours=hours)
+            times = {name: start + timedelta(hours=at) for name, at in saved.items()}
+            return upkeep.unsaved({"a", "b"}, times, since, now)
+
+        self.assertEqual(look(0, a=0), "", "new, or Oxidized just restarted")
+        self.assertEqual(look(25, a=23), "")
+        self.assertIn("over a day: b.", look(27, a=23))
+        self.assertEqual(look(28, a=23, b=28), "")
+        self.assertEqual(since, {})
+        self.assertEqual(look(60, a=23, b=58), "", "a is only now found late")
+
     def test_jobs_nothing_runs_are_named(self):
         now = datetime(2026, 1, 5, 12, tzinfo=UTC)
         tasks = [

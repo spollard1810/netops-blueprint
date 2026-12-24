@@ -31,6 +31,7 @@ from .services import (
     save,
     script,
     settings,
+    sql,
 )
 
 RESTIC_IMAGE = (
@@ -405,6 +406,58 @@ def jobs():
     return "; ".join(problems)
 
 
+def behind(ages, limit):
+    """What to say when Netdisco cannot keep up. `ages`: seconds since each switch was last read. A few old ones are
+    switches that do not answer, which SolarWinds reports; many at once are ours."""
+    late = [age for age in ages if age > limit]
+    if len(late) < 3 or len(late) * 10 < len(ages):
+        return ""
+    return (
+        f"{len(late)} of {len(ages)} switches were not read for {limit // 60} minutes: Netdisco has more to do than time, "
+        "or no way to them (docs/scale.md, Polling)"
+    )
+
+
+def polling():
+    if "netdisco" not in settings.get("COMPOSE_PROFILES").split(","):
+        return ""
+    query = "SELECT extract(epoch FROM now() - last_macsuck)::bigint FROM device WHERE last_macsuck IS NOT NULL"
+    ages = [int(row[0]) for row in sql("netdisco", query) if row[0]]
+    return behind(ages, int(settings.get("NETDISCO_MAX_AGE") or 2400))
+
+
+def unsaved(listed, saved, since, now, patience=timedelta(hours=26)):
+    """Switches without a new configuration for over a day. `saved`: {name: when it was last archived}; `since`: {name:
+    when it was first found missing}, kept between runs because a restart of Oxidized forgets `saved`."""
+    missing = {name for name in listed if name not in saved or now - saved[name] > patience}
+    for name in set(since) - missing:
+        del since[name]
+    for name in missing:
+        since.setdefault(name, now.isoformat(timespec="seconds"))
+    old = sorted(name for name in missing if now - datetime.fromisoformat(since[name]) > patience)
+    if not old:
+        return ""
+    more = f" and {len(old) - 8} more" if len(old) > 8 else ""
+    return (
+        f"no configuration for over a day: {', '.join(old[:8])}{more}. Why: docker compose logs oxidized "
+        "(login refused, another hostname, not reachable)"
+    )
+
+
+def configurations(notes, now):
+    if "oxidized" not in settings.get("COMPOSE_PROFILES").split(","):
+        return ""
+    look = (
+        "cut -d, -f1 /run/oxidized/home/router.db; echo; "
+        'cd /var/lib/oxidized/archive-state && for f in *.json; do [ ! -e "$f" ] || jq -c --arg n "${f%.json}" '
+        "'[$n, .archived]' \"$f\"; done"
+    )
+    listed, _, saved = inside("oxidized", "sh", "-c", look).partition("\n\n")
+    rows = (json.loads(line) for line in saved.splitlines() if line)
+    times = {name: datetime.fromisoformat(when) for name, when in rows}
+    return unsaved(set(listed.split()), times, notes.setdefault("unsaved", {}), now)
+
+
 def report(name, problem):
     reply = requests.post(  # setup.sh keeps 127.0.0.1 out of any proxy
         f"http://127.0.0.1:8083/api/v1/endpoints/upkeep_{name}/external",
@@ -457,7 +510,13 @@ def upkeep(now=None):
             save(NOTES, json.dumps(notes, indent=2) + "\n")
             print(name, note["problem"] or "ok", flush=True)
         problems[name] = note.get("problem", "")
-    problems |= {"disk": attempt(disk), "jobs": attempt(jobs)}
+    problems |= {
+        "disk": attempt(disk),
+        "jobs": attempt(jobs),
+        "polling": attempt(polling),
+        "configurations": attempt(lambda: configurations(notes, now)),
+    }
+    save(NOTES, json.dumps(notes, indent=2) + "\n")
     if "health" in settings.get("COMPOSE_PROFILES").split(","):
         for name, problem in problems.items():
             if trouble := attempt(lambda name=name, problem=problem: report(name, problem)):

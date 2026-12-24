@@ -1035,7 +1035,7 @@ def _listed():
 
 def _backed_up():
     text = inside("oxidized", "ls", "/var/lib/oxidized/archive-state", check=False)
-    return {name.removesuffix(".json") for name in text.split()}
+    return {name.removesuffix(".json") for name in text.split() if name.endswith(".json")}
 
 
 def _polled():

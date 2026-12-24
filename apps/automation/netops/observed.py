@@ -17,19 +17,14 @@ archive keeps the exact configuration (restores); this repository gets copies pe
 One writer: the Oxidized hook, with its own deploy key.
 """
 
-import os
 import re
-from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from subprocess import CalledProcessError
-from tempfile import TemporaryDirectory
 
 import yaml
 
 from . import backup, sections
 
-ATTEMPTS = 3
 # Safety net after sanitizing: a value that still looks like a secret stops the publish for that device.
 LEFTOVER = re.compile(
     r"\$(?:1|2[aby]?|5|6|8|9|y|sha512)\$[^\s<]+"  # crypt hashes
@@ -77,50 +72,18 @@ def files(device, sanitized, facts, archive, standards):
     return content
 
 
-def _commit(remote, device, content):
-    with TemporaryDirectory() as directory:
-
-        def git(*args):
-            return (
-                backup.archive_git(directory, *args, key_variable="OBSERVED_KEY_FILE").decode().strip()
-            )
-
-        git("clone", "--depth=1", "--branch", "main", "--no-checkout", "--", remote, ".")
-        git("read-tree", "HEAD")
-        before = git("write-tree")
-        # This device's files that the current layout no longer produces (e.g. a retired directory) go away.
-        stale = [
-            p for p in git("ls-files", "--", f"*/{device.name}.*").splitlines() if p not in content
-        ]
-        if stale:
-            git("rm", "--cached", "-q", "--", *stale)
-        scratch = Path(directory, ".netops-blob")
-        for path, text in content.items():
-            scratch.write_text(text, encoding="utf-8")
-            blob = git("hash-object", "-w", "--no-filters", scratch.name)
-            git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
-        if git("write-tree") == before:
-            return git("rev-parse", "HEAD")
-        git(
-            "-c",
-            "user.name=NetOps Observed",
-            "-c",
-            "user.email=netops@localhost",
-            "commit",
-            "-m",
-            f"Observed {device.name}",
-        )
-        git("push", "origin", "HEAD:refs/heads/main")
-        return git("rev-parse", "HEAD")
-
-
-def save(device, sanitized, facts, archive, standards=None):
+def save(device, sanitized, facts, archive, standards):
     """Commit one fetched configuration's readable copies; returns the observed-state commit."""
-    standards = Path(standards or os.environ.get("NETOPS_STANDARDS_DIR", "standards"))
     content = files(device, sanitized, facts, archive, standards)
-    remote = backup.archive_remote("OBSERVED_REMOTE")
-    # Oxidized fetches several switches at once; a push that lost the race to another device retries on top of it.
-    for _ in range(ATTEMPTS - 1):
-        with suppress(CalledProcessError):
-            return _commit(remote, device, content)
-    return _commit(remote, device, content)
+    return publish(backup.archive_remote("OBSERVED_REMOTE"), device, content)
+
+
+def publish(remote, device, content):
+    return backup.commit(
+        remote,
+        {path: text.encode() for path, text in content.items()},
+        f"Observed {device.name}",
+        drop=[f"*/{device.name}.*"],  # files of a retired layout go away
+        author="NetOps Observed",
+        key_variable="OBSERVED_KEY_FILE",
+    )

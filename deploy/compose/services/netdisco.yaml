@@ -56,7 +56,9 @@ services:
       NETDISCO_WITH_CONFIGURATION: ${NETDISCO_WITH_CONFIGURATION:-}
     volumes: [./netdisco:/home/netdisco/environments:ro]
     networks: [default, mgmt]
-    mem_limit: 1024m
+    # 16 workers of about 100 MB; reading a switch is mostly waiting for it.
+    mem_limit: 2560m
+    cpus: 2.0
     init: true
     healthcheck:
       test: [CMD-SHELL, 'pgrep -f "nd2: master" >/dev/null']

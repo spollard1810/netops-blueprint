@@ -52,12 +52,59 @@ def archive_git(directory, *args, key_variable="GIT_KEY_FILE"):
     ).stdout
 
 
+def commit(remote, files, message, *, drop=(), author, key_variable="GIT_KEY_FILE"):
+    """One commit on main with `files` ({path: bytes}) and without what matches `drop` and is not in `files`. Returns
+    its ID, or main's when that has exactly this already.
+
+    The repository holds every device, so only the list of files is fetched, never their contents. No checkout: nothing
+    in the repository decides where a file is written here. Several fetches and jobs write at once; whoever loses the
+    race starts again from the new main.
+    """
+    for last in (False, False, True):
+        with TemporaryDirectory() as directory:
+
+            def git(*args, directory=directory):
+                return archive_git(directory, *args, key_variable=key_variable).decode().strip()
+
+            git(
+                *("clone", "--depth=1", "--filter=blob:none", "--branch", "main", "--no-checkout"),
+                *("--", remote, "."),
+            )
+            git("read-tree", "HEAD")
+            before = git("rev-parse", "HEAD^{tree}")
+            stale = git("ls-files", "--", *drop).splitlines() if drop else []
+            if stale := [path for path in stale if path not in files]:
+                git("rm", "--cached", "-q", "--", *stale)
+            scratch = Path(directory, ".netops-blob")
+            for path, content in files.items():
+                scratch.write_bytes(content)
+                blob = git("hash-object", "-w", "--no-filters", scratch.name)
+                git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+            # --missing-ok: without it Git would now fetch every file to see that it exists.
+            tree = git("write-tree", "--missing-ok")
+            if tree == before:
+                return git("rev-parse", "HEAD")
+            made = git(
+                *("-c", f"user.name={author}", "-c", "user.email=netops@localhost"),
+                *("commit-tree", tree, "-p", "HEAD", "-m", message),
+            )
+            try:
+                git("push", "origin", f"{made}:refs/heads/main")
+            except subprocess.CalledProcessError:
+                if last:
+                    raise
+                continue
+            return made
+
+
 def save(device: Device, config: bytes, *, facts=None) -> str:
+    """Encrypted here, before anything is written to disk; returns the archive commit."""
     if not config:
         raise ValueError("cannot back up empty configuration")
     remote = archive_remote()
     keys = recipients()
-    encrypted = pyrage.encrypt(config, keys)
+    sidecar = f"{device.name}.receipt.age"
+    files = {f"{device.name}.age": pyrage.encrypt(config, keys)}
     if facts:
         metadata = {
             "name": device.name,
@@ -70,33 +117,6 @@ def save(device: Device, config: bytes, *, facts=None) -> str:
             "captured": datetime.now(UTC).isoformat(),
             "digest": sha256(config).hexdigest(),
         }
-    with TemporaryDirectory() as directory:
-
-        def git(*args):
-            return archive_git(directory, *args).decode().strip()
-
-        git("clone", "--depth=1", "--branch", "main", "--no-checkout", "--", remote, ".")
-        git("read-tree", "HEAD")
-        # Only ciphertext ever touches disk; no checkout of untrusted Git paths.
-        filename = f"{device.name}.age"
-        Path(directory, filename).write_bytes(encrypted)
-        blob = git("hash-object", "-w", "--no-filters", filename)
-        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{filename}")
-        sidecar = f"{device.name}.receipt.age"
-        if facts:
-            Path(directory, sidecar).write_bytes(pyrage.encrypt(json.dumps(metadata).encode(), keys))
-            receipt = git("hash-object", "-w", "--no-filters", sidecar)
-            git("update-index", "--add", "--cacheinfo", f"100644,{receipt},{sidecar}")
-        else:
-            git("update-index", "--force-remove", sidecar)
-        git(
-            "-c",
-            "user.name=NetOps Backup",
-            "-c",
-            "user.email=netops@localhost",
-            "commit",
-            "-m",
-            f"Snapshot {device.name} ({device.platform})",
-        )
-        git("push", "origin", "HEAD:refs/heads/main")
-        return git("rev-parse", "HEAD")
+        files[sidecar] = pyrage.encrypt(json.dumps(metadata).encode(), keys)
+    message = f"Snapshot {device.name} ({device.platform})"
+    return commit(remote, files, message, drop=[sidecar], author="NetOps Backup")

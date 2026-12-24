@@ -13,11 +13,12 @@
 # HTTPS_PROXY=http://proxy.example.com:3128 NO_PROXY=.example.com sh setup.sh   behind a web proxy; needed once, it is kept
 set -eu
 cd "$(dirname "$0")"
-kept() { sed -n "s/^$1=//p" state/foundation/compose.env 2> /dev/null; }
+kept() { [ ! -f state/foundation/compose.env ] || sed -n "s/^$1=//p" state/foundation/compose.env; }
 proxy=${HTTPS_PROXY:-${https_proxy:-$(kept NETOPS_PROXY)}}
 # Everything inside the company stays direct: private addresses, this platform, and what NO_PROXY names.
-NO_PROXY=127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.netops.internal,${NO_PROXY:-${no_proxy:-$(kept NETOPS_NO_PROXY)}}
-NO_PROXY=${NO_PROXY%,}
+inside=127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.netops.internal
+NO_PROXY=${NO_PROXY:-${no_proxy:-$(kept NETOPS_NO_PROXY)}}
+case $NO_PROXY in "$inside"*) ;; *) NO_PROXY=$inside${NO_PROXY:+,$NO_PROXY} ;; esac
 export NO_PROXY no_proxy="$NO_PROXY"
 [ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
@@ -63,6 +64,7 @@ packages() {
       as_root mkdir -p "${unit%/*}"
       printf '%s\n' "$want" | as_root tee "$unit" > /dev/null
       as_root systemctl daemon-reload
+      as_root systemctl reset-failed docker 2> /dev/null || true
       as_root systemctl restart docker
     fi
   fi
@@ -92,6 +94,7 @@ tools() {
     printf '%s\n' "$uv" > state/bin/uv.from
   fi
   UV_PROJECT_ENVIRONMENT=$PWD/state/venv UV_PYTHON_INSTALL_DIR=$PWD/state/python UV_PYTHON_PREFERENCE=only-managed UV_NO_PROGRESS=1 \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     state/bin/uv sync --quiet --locked --no-dev --package netops-blueprint --extra setup
 }
 

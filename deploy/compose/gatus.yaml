@@ -35,6 +35,8 @@ external-endpoints:
   - {<<: *upkeep, name: Services}
   - {<<: *upkeep, name: Disk}
   - {<<: *upkeep, name: Jobs}
+  - {<<: *upkeep, name: Polling}
+  - {<<: *upkeep, name: Configurations}
   # Only for the onboarding, which sends a test alert.
   - {<<: *upkeep, name: Test, heartbeat: {interval: 0s}}
 endpoints:
