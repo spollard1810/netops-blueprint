@@ -147,7 +147,7 @@ it runs by itself: a merge alone never changes a switch. Semaphore rejects launc
 | See a switch's config, its history, or how it differs from the standard | Device page buttons **Running config**, **Config history**, **Standard compliance**; the list of out-of-standard switches is Config Diff > Config Compliances. [docs/standards.md](standards.md) |
 | Change the standard (a server, a banner, a configlet) | PR under `standards/`, merge; the merge makes NetBox re-sync (Gitea push webhook). New contexts or platforms: `sh automation/standards-objects.sh plan` and `apply <sha256>`. |
 | Put a switch into NetBox | `sync plan` / `sync` (facts from Netdisco), or `sync_archive plan` / `sync_archive` (facts Oxidized proved; for switches whose SNMP reports no version, e.g. vEOS). |
-| Require a second person on every PR | `required_approvals: 1` in `gitops/gitea/branches.yml`, PR, `sh automation/gitea-objects.sh plan` and `apply <sha256>`. |
+| Require a second person on every PR (recommended before the first push to a real switch) | `required_approvals: 1` in `gitops/gitea/branches.yml`, PR, `sh automation/gitea-objects.sh plan` and `apply <sha256>`. |
 | Give someone access, or let them run changes | Their account must exist in Semaphore (first Okta sign-in, or the admin creates it). PR to `automation/access.yml` (operator account; `privileged` = their separate privileged account), then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. Never add members in the UI: `plan` refuses while one is unlisted. |
 | Turn on Okta for an application | `docs/identity.md#okta` (prepared, off by default). |
 | Bump a collection or Python dependency | `automation/collections.yml` or `uv lock`; `docker compose build runner` (via foundation `up`). Python code ships in the image, playbooks come from Git. |
@@ -167,10 +167,11 @@ collections GPL-3.0, psycopg/paramiko LGPL, all used internally and unmodified) 
 ## Run it on a Docker host
 
 [setup.sh](setup.md) does all of this on an empty Ubuntu server; the commands below are for repairs and changes.
-No root needed. Everything binds to 127.0.0.1. Only the web front end (Caddy, port 8443) can also listen on the
-addresses you set in `state/foundation/compose.env`: `EDGE_LAN_ADDRESS` (the host's LAN address) and
-`EDGE_TAILNET_ADDRESS` (its Tailscale address); run `foundation.sh up` after changing them. Without them, use an
-SSH tunnel.
+No root needed. Every service binds to 127.0.0.1, except two that also listen on the addresses in
+`state/foundation/compose.env`: the web front end (Caddy, ports 8443 and 8001 to 8006) and, with ClearPass, the syslog
+receiver (5140). `EDGE_LAN_ADDRESS` is the host's LAN address, which `setup.sh` fills in; `EDGE_TAILNET_ADDRESS` its
+Tailscale address. Run `foundation.sh up` after changing them. Empty means local only: use an SSH tunnel. Who may reach
+these ports: [setup.md](setup.md#who-can-reach-the-web-pages).
 
 ```sh
 sh automation/foundation.sh init        # fresh host: random secrets in state/foundation/compose.env, then up
@@ -237,8 +238,12 @@ snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes 128 PRIV-
 ! Arista EOS
 snmp-server group NETOPS v3 priv
 snmp-server user netops-snmp NETOPS v3 auth sha AUTH-PASSWORD priv aes PRIV-PASSWORD
+
+! Cisco NX-OS
+snmp-server user netops-snmp network-operator auth sha AUTH-PASSWORD priv aes-128 PRIV-PASSWORD
+snmp-server user netops-snmp use-ipv4acl NETOPS-SNMP
 ```
 
 The second Cisco group line lets SNMPv3 read the MAC table of each VLAN; without it a switch is polled but its
-endpoints stay empty. LLDP or CDP must be on between the switches, or their uplinks look like ports with many devices.
+endpoints stay empty. The onboarding tests this and names the switches that lack it. LLDP or CDP must be on between the switches, or their uplinks look like ports with many devices.
 The Arista lines are tested in the lab (`SNMPV3=1 sh lab/onboard_live.sh`), the Cisco lines are not: check one switch first.

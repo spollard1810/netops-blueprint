@@ -19,6 +19,34 @@ These are engineering targets, not a certification. Keep the PoC at 8 vCPU, 32 G
 
 If event damping is ever needed, use Event-Driven Ansible throttling (`throttle: once_within`) in front of `netops refresh`. This is an exception path, not a reason to own a second fleet scheduler.
 
+## Polling
+
+Netdisco reads every switch's MAC table every 10 minutes, with two workers per CPU, 16 at most. Whether that is enough
+depends on how long one switch takes:
+
+```text
+workers needed = switches x seconds per switch / 600, plus a quarter
+```
+
+| Seconds per switch | 300 switches | 600 | 1,300 |
+|---|---|---|---|
+| 2 (small lab switch) | 2 | 3 | 6 |
+| 8 | 5 | 10 | 22 |
+| 20 (large stack, many VLANs) | 13 | 25 | 55 |
+
+The real number, from your own switches:
+
+```sh
+docker compose exec postgres psql -U postgres -d netdisco -c "SELECT action, count(*), round(avg(extract(epoch FROM finished - started))::numeric, 1) AS seconds FROM admin WHERE status = 'done' AND finished > now() - interval '1 day' GROUP BY 1"
+```
+
+Add the seconds of `macsuck`, and of `arpnip` for the switches that route. When Netdisco falls behind, the health page says
+so. Then either set `workers.tasks` in `deploy/compose/netdisco/deployment.yml` (each worker needs about 100 MB:
+`mem_limit` in `services/netdisco.yaml`), or read less often: `macwalk` every 20 minutes and `NETDISCO_MAX_AGE=4800`.
+
+Oxidized fetches every configuration once an hour, 20 switches at a time. An unchanged one costs a login and nothing
+else; a changed one adds about a second. An archive commit fetches only the list of files, not the archive.
+
 ## Workload boundaries
 
 | Workload | Start here | Widen only when |

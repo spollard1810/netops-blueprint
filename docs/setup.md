@@ -9,11 +9,11 @@ repository; you enter it on the server.
 |---|---|
 | A server for this alone | Ubuntu Server 24.04 or 26.04, 64-bit Intel/AMD, 4 CPUs, 16 GB memory, 40 GB free disk; better 8 CPUs, 32 GB, 100 GB |
 | A user who may use `sudo` | do not run it as root |
-| Internet access from the server | `registry-1.docker.io`, `ghcr.io`, `docker.gitea.com`, `pypi.org`, `files.pythonhosted.org`, `github.com`, and Ubuntu's own package servers |
+| Internet access from the server, directly or through a [web proxy](#behind-a-web-proxy) | [these addresses](#addresses-to-open), for installing and upgrading |
 | Access from the server to the switches | SNMP (UDP 161) and SSH (TCP 22) |
 | Access from the server to SolarWinds | TCP 17774 (17778 before version 2023.1) |
 | A SolarWinds account | read-only, limited to the devices you want here: everything it sees is offered for import |
-| Two read-only switch logins | SNMP ([commands for Cisco and Arista](platform.md#snmp)) and SSH; the SSH user must be allowed `show running-config` |
+| Two read-only switch logins | SNMP ([commands for Cisco and Arista](platform.md#snmp)) and SSH; the SSH user must be allowed `show running-config`, `show version`, `show inventory`, on IOS also `show vtp status`, and `terminal length 0` |
 | For Palo Alto SD-WAN | a service account: client ID, client secret, TSG ID. The server needs `auth.apps.paloaltonetworks.com` and `api.sase.paloaltonetworks.com` |
 | For ClearPass | it, or your SIEM, may send syslog to this server on port 5140, UDP or TCP ([what to set](../connectors/clearpass/README.md#set-it-up)) |
 
@@ -62,12 +62,21 @@ administrator of everything it manages.
 ## Install a newer version
 
 ```sh
-git pull
-sh setup.sh install
+sh setup.sh upgrade
 ```
 
-The running services are updated, and the new version goes into the platform's own Git as a pull request that merges when
-its checks pass: jobs run what Git has. Your settings and logins stay.
+This fetches the newest version from where you cloned it, **makes a backup**, updates the services, and puts the version
+into the platform's own Git as a pull request that merges when its checks pass: jobs run what Git has. Your settings and
+logins stay. If a file was changed both here and in the new version, it names the file and changes nothing.
+
+Did it go wrong?
+
+```sh
+sh setup.sh rollback
+```
+
+It asks first, then puts this server back to its last backup, with the version of that time. What happened since then is
+lost: changes in NetBox and Git, and what was seen on the ports.
 
 ## It looks after itself
 
@@ -78,11 +87,19 @@ Nothing has to be done after a restart: everything starts, and the secrets store
 - replaces the logins of the jobs once a month
 - removes what upgrades left behind, if this server runs nothing else in Docker
 
-You get an alert when a service stays down, the backup fails, a scheduled job fails twice in a row (for example because the SolarWinds
-password expired), or the disk fills up, and also when these reports themselves stop. `journalctl -u netops-upkeep` shows
+You get an alert when:
+
+- a service does not run or does not answer
+- the nightly backup fails, or a disk fills up
+- a scheduled job fails twice in a row (for example because the SolarWinds password expired), or nothing starts it
+- a switch has had no configuration backup for over a day; the alert names it
+- Netdisco cannot keep up with reading the switches ([more workers](scale.md#polling))
+- these reports themselves stop
+
+If the whole server is down, it cannot tell you: let SolarWinds watch `https://SERVER:8006`. `journalctl -u netops-upkeep` shows
 every run.
 
-**Keep one thing outside this server: the backup password** shown in step 9 (`BACKUP_PASSWORD` in
+**Keep one thing outside this server: the backup password** shown in step 10 (`BACKUP_PASSWORD` in
 `state/foundation/compose.env`). Without it nobody can read the backups.
 
 What still needs you: installing Ubuntu's and this platform's updates, and changing passwords that expire elsewhere
@@ -100,6 +117,60 @@ sh setup.sh restore /mnt/backups/netops     # asks for the backup password
 It comes back with the version, data, logins and schedules of the latest backup. **Keep the old server off**: two of them
 would both poll, back up and change NetBox. Restoring only the backup folder's local copy (`state/backups`) works too; copy
 it over first.
+
+Behind a web proxy or with a company certificate, do [both](#behind-a-web-proxy) on the new server first.
+
+## Addresses to open
+
+Recorded during a complete installation. All are TCP 443 except the three package servers, which use 80.
+
+| For | Addresses |
+|---|---|
+| Images | `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` (Docker sometimes uses `production.cloudflare.docker.com` instead), `ghcr.io`, `pkg-containers.githubusercontent.com`, `docker.gitea.com` |
+| Python | `pypi.org`, `files.pythonhosted.org`, `github.com`, `release-assets.githubusercontent.com`, `releases.astral.sh` |
+| Ansible, OpenTofu | `galaxy.ansible.com`, `ansible-galaxy-ng.s3.dualstack.us-east-1.amazonaws.com`, `registry.opentofu.org` |
+| Packages | `archive.ubuntu.com`, `security.ubuntu.com`, `deb.debian.org` |
+
+Afterwards the platform needs them for upgrades and for the checks of a pull request. Polling, backups and the web pages
+work without internet.
+
+## Behind a web proxy
+
+Name it once; it is kept for later runs:
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:3128 NO_PROXY=.example.com sh setup.sh
+```
+
+`NO_PROXY` is for internal names, such as SolarWinds. Private addresses and the platform's own services never go through
+the proxy. Ubuntu's own updates need the proxy in `/etc/apt/apt.conf.d` as usual. If the proxy opens TLS connections, add
+its certificate authority first ([below](#company-certificates)).
+
+## Who can reach the web pages
+
+They listen on the server's own address, ports 8443 and 8001 to 8006, encrypted. Everyone in the company network can see
+the sign-in pages, and **`ufw` does not stop that**: Docker opens its ports in front of it. To allow only your admin
+network, put the rule in Docker's own chain, or use the firewall in front of the server:
+
+```sh
+sudo iptables -I DOCKER-USER -i LAN-INTERFACE -p tcp -m multiport --dports 8443,8001:8006 ! -s 10.1.0.0/16 -j DROP
+```
+
+Keep it over restarts with `iptables-persistent`. The syslog port 5140 is open only when ClearPass is set up, and takes
+messages only from the addresses you entered.
+
+## Send the audit trail to your SIEM
+
+| What | Where | Kept here |
+|---|---|---|
+| Changes in NetBox, with old and new value | NetBox > Operations > Change Log, also by API | 400 days (`NETBOX_CHANGELOG_DAYS` in `compose.env`) |
+| Who read or changed which login | `audit.log` in the Docker volume `PROJECT_openbao-audit` (`docker volume inspect` shows the folder) | 1 year |
+| Changes to this platform | Gitea, repository `network/blueprint` | for ever |
+| Pushes to switches: who, what, when | Semaphore history; the message names the person | for ever |
+| Sign-ins and errors | `docker logs SERVICE` | the last 30 MB of each service |
+
+Point the log agent your servers already have at the audit file and at Docker's logs. `PROJECT` is `COMPOSE_PROJECT_NAME`
+in `state/foundation/compose.env`.
 
 ## The secrets store
 

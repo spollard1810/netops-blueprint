@@ -441,11 +441,27 @@ def merge(branch, title, say=lambda text: None, timeout=1500):
         raise Stopped(
             f"The checks of pull request {pull['number']} failed; open it in Gitea to see why"
         )
-    api.call(
-        "POST",
-        f"{repo}/pulls/{pull['number']}/merge",
-        {"Do": "merge", "delete_branch_after_merge": True},
-    )
+    deadline, told = time.monotonic() + timeout, False
+    while True:
+        try:
+            api.call(
+                "POST",
+                f"{repo}/pulls/{pull['number']}/merge",
+                {"Do": "merge", "delete_branch_after_merge": True},
+            )
+            break
+        except Stopped as problem:
+            if "approval" not in str(problem).lower():
+                raise
+            # gitops/gitea/branches.yml `required_approvals`: somebody else has to look at it first.
+            if time.monotonic() > deadline:
+                raise Stopped(
+                    f"Pull request {pull['number']} still needs an approval in Gitea. Run this again afterwards."
+                ) from None
+            if not told:
+                say(f"Pull request {pull['number']} needs somebody's approval in Gitea; waiting")
+                told = True
+            time.sleep(10)
     follow()
 
 

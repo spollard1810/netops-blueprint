@@ -66,8 +66,8 @@ and is tried again on the next run.
 
 | In the report | Meaning | What to do |
 |---|---|---|
-| `created`, `linked`, `moved` | what changed in NetBox | nothing |
-| `differences` | NetBox and the source disagree on a name or address (or on the site, with `site_owner: netbox`) | correct the wrong side |
+| `created`, `linked`, `moved`, `renamed` | what changed in NetBox | nothing |
+| `differences` | NetBox and the source disagree on an address (or on the name or site, with `site_owner: netbox`; or on the site of a switch NetBox pushes to, because its VLANs come from its site) | correct the wrong side |
 | `held_back` | not imported, with the reason: no usable name or address, address outside `management_networks`, name or address used twice, unsupported model, or already linked to another node | correct it in the source, or add the model to your mapping |
 | `not_in_source` | in NetBox but no longer visible in the source; also happens when the account's limitation changed | retire it in NetBox if it is really gone |
 
@@ -89,6 +89,8 @@ Device list** in NetBox shows how many are listed and why each other device is l
 
 To stop contacting a device, change its status in NetBox and delete it in Netdisco (`discover` reports devices only
 Netdisco knows). After replacing a switch: `docker compose exec oxidized targets forget ADDRESS`.
+
+**Nexus (NX-OS):** read, tracked and backed up like the others. There is no configuration standard and no push for it yet.
 
 ## Our names
 

@@ -86,6 +86,7 @@ services:
       # Meaning: connectors/netdisco/README.md.
       NETDISCO_MAX_AGE: ${NETDISCO_MAX_AGE:-2400}
       NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
+      NETDISCO_UPLINK_MACS: ${NETDISCO_UPLINK_MACS:-5}
       NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
     # inventory: the worker writes the device list there, the runner and Oxidized read it (netops_netbox/device_list.py).
     # Inventory feed snapshots published by `netopsctl sync` (tools/synchronize.py), read as a NetBox Data Source.

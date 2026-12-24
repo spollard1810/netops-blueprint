@@ -43,7 +43,7 @@ Which running-config lines a block owns: `owns` (block header) and `children` (l
 ## Make a change
 
 1. **Branch.** NetBox > Branches > Add (name it after the ticket). Activate it (the banner shows the branch).
-   Edits to port descriptions, state, mode, VLANs, or to VLANs themselves are refused outside a branch.
+   Edits to port names, descriptions, state, mode, VLANs, or to VLANs themselves are refused outside a branch.
 2. **Edit.** Device > Interfaces > edit the port; IPAM > VLANs for VLANs (Site = the switch's site).
 3. **Preview.** On the device page (branch still active) **Branch preview**, or Customization > Scripts >
    Branch preview with no device: every switch the branch changes, the lines a push would send and their rollback.
@@ -78,10 +78,20 @@ cuts the path between Semaphore and the switch (its uplink's VLANs, for example)
 reload the switch to return to startup.
 
 A push refuses, with the reason in its output, when:
+- the switch has no merged [baseline](#set-up-once-per-platform) (tag `netbox-managed` on the device). Remove the tag to
+  stop pushes to a switch;
+- CloudVision manages the switch (its configuration has `daemon TerminAttr` with a CloudVision address): change it there;
+- it could cut off the switch: shutting down a port that may be the way to it, or changing that port's mode, access or
+  native VLAN, or taking the management VLAN off it. These ports are the ones with a documented cable to another network
+  device in NetBox; with none documented, every trunk that carries the management VLAN, or every routed port. Do such a
+  change by hand on the switch, then in NetBox;
+- it would remove a VLAN that something NetBox does not push still uses: an SVI, a voice VLAN, a port-channel;
+- it would change VLANs on a port that belongs to a port-channel;
 - an IOS switch is a VTP server or client: its running-config then hides its VLANs, so nothing could be checked. Set
   `vtp mode transparent` (or `off`) first;
 - a port exists on the switch but not in NetBox, or the reverse (fix NetBox; it never adds or removes a port);
-- a line would contain `?` or non-ASCII characters (the CLI would misread it);
+- a line would contain `?` or non-ASCII characters (the CLI would misread it), or be longer than 240 characters. VLAN
+  lists are no problem: a long one is sent as what is added and what is removed;
 - NetBox's serial for the device differs from the switch's (sync the device first);
 - anything moved between Plan and Push (plan again).
 
@@ -109,7 +119,9 @@ service account `netbox` (`services:` in access.yml); it never holds a device lo
 6. Baseline: `sh automation/intent-baseline.sh baseline-<site> <switch> ...` writes what those switches have today
    (ports, modes, VLANs, from Oxidized's last fetch) into a new branch. Review its changes and Branch preview
    (nothing to send means NetBox matches the switch; a VLAN that only some switches of a site have is reported as
-   out of standard and would be removed), then merge. Until then a push would remove what NetBox lacks.
+   out of standard and would be removed), then merge. The branch also tags the devices `netbox-managed`; without that tag
+   Plan and Push refuse. On IOS, a port with an access VLAN but no `switchport mode` line gets `switchport mode access`
+   with the first push, and a port in a `dynamic` mode must be set to access or trunk on the switch first.
 
 ## Add a section later
 
