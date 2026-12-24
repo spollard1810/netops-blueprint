@@ -45,9 +45,11 @@ GLOBAL_ORDER = (
     "hostname",
     "archive",
     "username",
+    "aaa",
     "ip name-server",
     "vtp",
     "mac address-table",
+    "dot1x",
     "spanning-tree",
     "interface",
     "ip access-list",
@@ -66,11 +68,15 @@ PORT_ORDER = (
     "switchport trunk allowed vlan",
     "switchport mode",
     "switchport nonegotiate",
+    "switchport voice vlan",
     "no ip address",
     "ip address",
     "power inline",
     "shutdown",
+    "authentication",
+    "mab",
     "snmp trap",
+    "dot1x",
     "spanning-tree",
 )
 
@@ -1073,6 +1079,35 @@ def _(shell, negated):
 @rule("port", "spanning-tree bpduguard enable", no=True)
 def _(shell, negated):
     shell._port(negated, "spanning-tree bpduguard enable")
+
+
+# 802.1X and voice: the lines of standards/ports/ios. They are kept and shown; nothing is authenticated here.
+@rule("config", "dot1x system-auth-control", no=True)
+def _(shell, negated):
+    shell._global(negated, "dot1x system-auth-control")
+
+
+@rule("config", "aaa authentication dot1x <line>", no=True)
+def _(shell, negated, text):
+    shell._global(negated, f"aaa authentication dot1x {text}", replaces="aaa authentication dot1x ")
+
+
+def _once(words, value=False):
+    """A port line with one value: a new one replaces the old one."""
+
+    @rule("port", f"{words} <line>" if value else words, no=True)
+    def setting(shell, negated, text=""):
+        shell._port(negated, f"{words} {text}".rstrip(), replaces=f"{words} " if value else None)
+
+
+for _words in ("authentication periodic", "authentication open", "mab", "dot1x pae authenticator"):
+    _once(_words)
+for _words in (
+    *("authentication event fail action", "authentication host-mode", "authentication order"),
+    *("authentication priority", "authentication timer reauthenticate", "authentication violation"),
+    *("authentication port-control", "dot1x timeout tx-period", "switchport voice vlan"),
+):
+    _once(_words, value=True)
 
 
 # Standard access list ----------------------------------------------------------------------------------------------

@@ -1,7 +1,8 @@
 """NetOps scripts (Customization > Scripts > netops). Who may run which is NetBox permissions (gitops/netbox/access.yml).
 
   Branch preview   inside a branch: for every switch the branch changes, the lines a push would send (from the last
-                   observed config; no device login). Run it before merging.
+                   observed config; no device login). Run it before merging. Without a branch: where any switch differs
+                   from NetBox.
   Plan push        on main, for one switch, many, or all a merged branch changed: the push job reads each live switch with the
                    read-only login and prints the exact lines and one SHA256. Nothing is sent. Links to Push. It takes ports
                    and VLANs, or the chosen blocks of the standard (NTP, SNMP, ...).
@@ -55,9 +56,7 @@ def _active_branch():
 class BranchPreview(Script):
     class Meta:
         name = "Branch preview"
-        description = (
-            "Lines a push would send for each switch this branch changes (run with the branch active)"
-        )
+        description = "Lines a push would send for each switch the active branch changes; without a branch, for every switch"
         commit_default = False
         scheduling_enabled = False
 
@@ -65,7 +64,7 @@ class BranchPreview(Script):
         model=Device,
         required=False,
         query_params=SWITCHES,
-        description="Only this switch (default: every switch the active branch changes)",
+        description="Only this switch (default: every switch the active branch changes, or every one without a branch)",
     )
 
     def run(self, data, commit):
@@ -75,8 +74,7 @@ class BranchPreview(Script):
         elif branch is not None:
             devices = preview.devices_changed(branch)
         else:
-            self.log_failure("Activate a branch first (or pick a switch to preview it against main).")
-            return ""
+            devices = Device.objects.filter(status="active", tags__slug=sections.MANAGED)
         where = f"branch **{branch}**" if branch else "**main**"
         if not devices:
             self.log_info(f"Nothing in {where} changes a pushed section (interfaces, VLANs).")

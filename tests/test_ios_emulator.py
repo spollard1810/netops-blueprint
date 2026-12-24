@@ -47,11 +47,15 @@ class Push(unittest.TestCase):
     def netbox(self):
         """The configuration NetBox renders for the values in self.now."""
         ports = [
-            port(n, v["description"], v["enabled"], v["mode"], v["untagged"], v["tagged"])
+            port(
+                *(n, v["description"], v["enabled"], v["mode"], v["untagged"], v["tagged"]),
+                template=v.get("template"),
+            )
             for n, v in self.now["ports"].items()
         ]
-        return render("ios", "vlans", vlans=self.now["vlans"].items()) + render(
-            "ios", "interfaces", ports
+        vlans = self.now["vlans"].items()
+        return render("ios", "vlans", vlans=vlans) + render(
+            "ios", "interfaces", ports, vlans, voice=30, for_push=True
         )
 
     def plan(self):
@@ -78,6 +82,41 @@ class Push(unittest.TestCase):
         self.assertIn(" switchport trunk allowed vlan 101-130\n", self.running())
         self.assertIsNone(send(self.shell, plan["rollback"]))
         self.assertEqual(contract.configuration(self.running()), before)
+
+    def test_port_templates_come_change_and_go(self):
+        ports = self.now["ports"]
+        names = ("GigabitEthernet1/0/1", "GigabitEthernet1/0/5", "GigabitEthernet1/0/6")
+        for name, template in zip(names, ("dot1x", "mab", "edge"), strict=True):
+            ports[name] |= {"mode": "access", "template": template}
+        with self.assertRaisesRegex(
+            ValueError, "missing: dot1x system-auth-control, aaa authentication dot1x"
+        ):
+            self.plan()
+        ready = ["dot1x system-auth-control", "aaa authentication dot1x default group radius"]
+        self.assertIsNone(send(self.shell, [{"parents": [], "lines": ready}]))
+        before = contract.configuration(self.running())
+        plan = self.plan()
+        self.assertIsNone(send(self.shell, plan["changes"]))
+        self.assertEqual(self.plan()["changes"], [], self.running())
+        self.assertIn(" switchport voice vlan 30\n", self.running())
+        lines = sections.template_lines(self.running(), STANDARD)
+        self.assertEqual(lines[names[2]], {"spanning-tree portfast", "spanning-tree bpduguard enable"})
+        self.assertIsNone(send(self.shell, plan["rollback"]))
+        self.assertEqual(contract.configuration(self.running()), before)
+
+        send(self.shell, plan["changes"])
+        ports[names[0]]["template"], ports[names[1]]["template"] = "plain", None
+        self.assertIsNone(send(self.shell, self.plan()["changes"]))
+        lines = sections.template_lines(self.running(), STANDARD)
+        self.assertEqual(lines[names[0]], set(), "plain takes the lines away")
+        self.assertIn("mab", lines[names[1]], "without a template they are nobody's business")
+
+    def test_no_port_template_that_could_cut_off_the_switch(self):
+        self.now["ports"]["GigabitEthernet1/0/23"]["template"] = "edge"
+        with self.assertRaisesRegex(ValueError, "1/0/23 may be the way to this switch"):
+            sections.plan(
+                *("ios", STANDARD, self.running(), self.netbox()), uplinks=["GigabitEthernet1/0/23"]
+            )
 
     def test_a_long_vlan_list_reaches_the_switch_and_comes_back(self):
         before = contract.configuration(self.running())

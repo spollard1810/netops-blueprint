@@ -14,8 +14,19 @@ custom_field_choice_sets:
       - [stale, Stale]
       - [unmapped, Unmapped]
       - [review, Review]
+  # One name per file in standards/ports/<platform>/ (docs/intent-push.md#port-templates).
+  - name: NetOps - port template
+    description: What a port is for; its lines are in standards/ports/
+    extra_choices:
+      - [dot1x, "Desk: 802.1X, else MAC address"]
+      - [dot1x-monitor, "Desk, watching only: nobody is kept out"]
+      - [mab, "Camera, printer: MAC address"]
+      - [edge, "One device, no authentication"]
+      - [plain, "None of these lines"]
 
 custom_fields:
+  # Which 802.1X, voice and spanning-tree lines a push gives a port (standards/ports/); empty: they are left alone
+  - {name: port_template, label: Port template, type: select, choice_set: NetOps - port template, filter_logic: exact, search_weight: 0, object_types: [dcim.interface]}
   # Which SolarWinds node a device is (netops/onboarding.py)
   - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}

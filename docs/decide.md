@@ -31,7 +31,6 @@ you. Each has a careful default and one place to change it. Files are changed in
 
 ## 802.1X ports
 
-NetBox pushes a port's description, state, mode and VLANs. Lines such as `authentication ...`, `dot1x ...` and `mab` are left as they
-are and appear in **Check templates** as not covered. Where ClearPass assigns the VLAN, the VLAN on the port is only the fallback.
-To compare those lines too, add them to `standards/configlets/ios/interfaces.j2` and to `children` of the block `interfaces` in
-`standards/platforms/ios.yml`. From then on a push also sends them, so try it on one spare switch first.
+NetBox leaves 802.1X, voice and spanning-tree lines alone until a port has a [port template](intent-push.md#port-templates). First make
+the templates equal to what your ports have today; NetBox then finds them. Where ClearPass assigns the VLAN, the VLAN on the port is
+only the fallback.

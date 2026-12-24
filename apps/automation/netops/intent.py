@@ -51,7 +51,7 @@ def rendered(device, facts):
             f"{device.name} has no merged baseline (tag {sections.MANAGED}), so a push would remove what NetBox does "
             "not know: run automation/intent-baseline.sh for it and merge that branch first"
         )
-    result = api.api("POST", f"dcim/devices/{found['id']}/render-config", json={"named_secrets": True})
+    result = api.api("POST", f"dcim/devices/{found['id']}/render-config", json={"for_push": True})
     if not isinstance(result, dict) or not isinstance(result.get("content"), str):
         raise ValueError("NetBox did not render a configuration")
     return result["content"]

@@ -13,6 +13,7 @@ standard:
     interfaces:
       owns: '^interface (?!(?:GigabitEthernet0/0|FastEthernet0)$)(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|FortyGigabitEthernet|HundredGigE)\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
+      template: '^\s+(?:authentication |access-session |dot1x |mab(?: |$)|service-policy type control |switchport (?:voice vlan|port-security)|spanning-tree |storm-control |device-tracking |ip (?:dhcp snooping|arp inspection|verify source))'
     aaa: {owns: '^tacacs server '}
     logging: {owns: '^logging host '}
     snmp: {owns: '^snmp-server (?:contact|location|chassis-id) '}

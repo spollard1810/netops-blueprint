@@ -1,6 +1,7 @@
 {#- Physical ports from NetBox interfaces. Pushed by NetBox (standards/platforms/ios.yml `push`).
     Owned per port: description, shutdown and the switchport mode/VLAN lines; everything else in the interface
-    (addresses, `no switchport`, speed, spanning-tree, encapsulation) stays on the switch untouched.
+    (addresses, `no switchport`, speed, spanning-tree, encapsulation) stays on the switch untouched, unless the
+    port has a port template in NetBox (standards/ports/): then its lines are owned as well.
       NetBox field            IOS lines
       Description             description ...
       802.1Q Mode: Access     switchport access vlan <untagged VLAN> (VLAN 1: none, the default), switchport mode access
@@ -32,5 +33,11 @@ interface {{ iface.name }}
 {% endif %}
 {% if not iface.enabled %}
  shutdown
+{% endif %}
+{% set template = (iface.custom_field_data | default({})).get('port_template') %}
+{% if for_push is defined and template %}
+ ! port template {{ template }}
+{% include 'standards/ports/ios/' ~ template ~ '.j2' %}
+
 {% endif %}
 {% endfor %}

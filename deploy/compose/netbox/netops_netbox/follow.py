@@ -1,4 +1,5 @@
-"""NetBox follows the switches: what somebody changed on a switch by hand (ports, VLANs) is taken over here.
+"""NetBox follows the switches: what somebody changed on a switch by hand (ports, VLANs) is taken over here. A port whose
+802.1X, voice and spanning-tree lines are exactly those of a port template (standards/ports/) gets that template.
 
 The network existed before NetBox, and people keep using the command line. So for every port three states are compared:
 what the switch had when it was last looked at, what it has now, and what NetBox has.
@@ -15,6 +16,7 @@ is added with the tag found-on-switch, so that no push gives it to the site's ot
 
 import time
 import uuid
+from hashlib import sha256
 
 import yaml
 from core.choices import ObjectChangeActionChoices
@@ -22,7 +24,7 @@ from core.models import DataFile
 from dcim.models import Device
 from django.conf import settings
 from django.db import transaction
-from extras.models import Tag
+from extras.models import ConfigTemplate, CustomField, Tag
 from ipam.models import VLAN
 
 from . import guard, sections
@@ -30,7 +32,14 @@ from .models import SwitchPorts
 
 USER_NAME = "switch-sync"
 BLOCKS = ["vlans", "interfaces"]
-EMPTY = {"description": "", "enabled": True, "mode": None, "untagged": None, "tagged": []}
+EMPTY = {
+    "description": "",
+    "enabled": True,
+    "mode": None,
+    "untagged": None,
+    "tagged": [],
+    "template": None,
+}
 BUDGET = 120  # seconds per run; the rest follows in the next one
 
 
@@ -49,7 +58,33 @@ def _in_netbox(port):
         "mode": port.mode or None,
         "untagged": port.untagged_vlan.vid if port.untagged_vlan else None,
         "tagged": sorted(vlan.vid for vlan in port.tagged_vlans.all()),
+        "template": None if (name := port.custom_field_data.get("port_template")) == "plain" else name,
     }
+
+
+def _templates(device, context):
+    """{name: its lines} of the port templates for the device's platform; {} before the field exists in NetBox."""
+    root = device.get_config_template()
+    if root is None or not CustomField.objects.filter(name="port_template").exists():
+        return {}
+    folder, found = f"standards/ports/{device.platform.slug}/", {}
+    for path in DataFile.objects.filter(source=root.data_source, path__startswith=folder).values_list(
+        "path", flat=True
+    ):
+        one = ConfigTemplate(
+            data_source=root.data_source,
+            data_file=root.data_file,
+            template_code=f"{{% include '{path}' %}}",
+        )
+        lines = one.render(context | {"device": device, "for_push": True}).splitlines()
+        if lines := {line.strip() for line in lines if line.strip()}:
+            found[path.removeprefix(folder).removesuffix(".j2")] = lines
+    return found
+
+
+def _template(lines, templates):
+    """The port template with exactly these lines, or None."""
+    return next((name for name in sorted(templates) if lines and templates[name] == lines), None)
 
 
 def _log(item, action, request):
@@ -87,12 +122,14 @@ def _vlans(device, now, before, request):
 @transaction.atomic
 def one(device, text, digest, by=()):
     """{"taken": [port], "kept": [port]} for one switch, or None when its platform has no standard."""
-    standard = device.get_config_context().get("standard") or {}
+    context = device.get_config_context()
+    standard = context.get("standard") or {}
     if set(BLOCKS) - set(standard.get("blocks", {})):
         return None
     row = SwitchPorts.objects.filter(device=device).first() or SwitchPorts(device=device)
     found = sections.parse(sections.owned(text, standard, BLOCKS))
     before = row.seen.get("ports", {})
+    lines = sections.template_lines(text, standard)
     request = uuid.uuid4(), "Changed on the switch" + (f" by {', '.join(by)}" if by else "")
     after, taken, kept, absent = {}, [], [], False
     ports = {
@@ -102,18 +139,25 @@ def one(device, text, digest, by=()):
     token = guard.following.set(True)
     try:
         vlans = _vlans(device, found["vlans"], row.seen.get("vlans", {}), request)
+        templates = _templates(device, context)
         for name, value in found["ports"].items():
-            port, now, last = ports.get(name), _plain(value), before.get(name)
+            port, last = ports.get(name), dict(before.get(name) or {})
+            # The template's own text may have changed since; that says nothing about the port.
+            seen, now_seen = last.pop("lines", None), sorted(lines.get(name, ()))
+            template = _template(lines.get(name), templates)
+            if template is None and last and seen == now_seen:
+                template = last["template"]
+            now = _plain(value) | {"template": template}
             if port is None:
                 absent = True  # the job `hardware` adds it; looked at again then
                 continue
             if port.mgmt_only:
                 continue
-            after[name] = now
+            after[name] = now | {"lines": now_seen}
             here = _in_netbox(port)
             if last == now or here == now:
                 continue
-            if here != (last or EMPTY):
+            if here != (EMPTY | last):
                 kept.append(name)
                 continue
             port.snapshot()
@@ -122,6 +166,8 @@ def one(device, text, digest, by=()):
                 now["enabled"],
                 now["mode"],
             )
+            if here["template"] != now["template"]:
+                port.custom_field_data["port_template"] = now["template"]
             port.untagged_vlan = _vlan(device, vlans, now["untagged"], request)
             port.save()
             port.tagged_vlans.set([_vlan(device, vlans, vid, request) for vid in now["tagged"]])
@@ -144,6 +190,13 @@ def _vlan(device, vlans, vid, request):
     return vlans[vid]
 
 
+def _stamp():
+    """Changes with the port templates: then every switch is looked at again."""
+    files = DataFile.objects.filter(path__startswith="standards/ports/").order_by("source_id", "path")
+    known = CustomField.objects.filter(name="port_template").exists()
+    return sha256(repr((known, list(files.values_list("path", "hash")))).encode()).hexdigest()
+
+
 def run():
     """{device name: result of `one`} for every switch whose configuration changed since it was last looked at."""
     source = settings.PLUGINS_CONFIG["netops_netbox"]["observed_source"]
@@ -151,9 +204,10 @@ def run():
     devices = {device.name: device for device in Device.objects.filter(platform__isnull=False)}
     every = DataFile.objects.filter(source__name=source)
     files = every.filter(path__startswith="configs/")
-    done, start = {}, time.monotonic()
+    done, start, stamp = {}, time.monotonic(), _stamp()
     for path, digest in files.values_list("path", "hash").order_by("path"):
         device = devices.get(path.removeprefix("configs/").removesuffix(".cfg"))
+        digest = sha256(f"{digest} {stamp}".encode()).hexdigest()
         if device is None or seen.get(device.pk) == digest:
             continue
         text = files.get(path=path).data_as_string

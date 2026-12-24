@@ -2,8 +2,9 @@
     standards/platforms/<platform>.yml lists the blocks in order. A block's lines are in the most specific file there is
     for the device's part number: C9300-48P takes snmp.c9300-48p.j2, else snmp.c9300.j2, else snmp.j2. The values come
     from standards/contexts/. netbox-config-diff compares the result with standard/<device>.cfg from the "Observed state"
-    data source. netops.standard renders the same files outside NetBox. Only the push job asks for the names of passwords
-    (named_secrets); everywhere else a password reads as in the copies of the switches, <secret hidden>. -#}
+    data source. netops.standard renders the same files outside NetBox. `for_push` is set where the lines a push sends
+    are worked out: only then passwords have their names (else <secret hidden>, as in the copies of the switches) and ports the
+    lines of their port template (standards/ports/). -#}
 {%- set parts = (device.device_type.part_number or device.device_type.model) | lower | replace(' ', '-') -%}
 {%- set parts = parts.split('-') -%}
 {%- set out -%}
@@ -16,5 +17,5 @@
 {% include files.names %}
 {%- endfor %}
 {%- endset -%}
-{%- for line in out.splitlines() if line.strip() %}{{ line if named_secrets is defined else line | hide_secrets }}
+{%- for line in out.splitlines() if line.strip() %}{{ line if for_push is defined else line | hide_secrets }}
 {% endfor %}

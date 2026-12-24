@@ -1,6 +1,7 @@
 {#- Ethernet ports from NetBox interfaces. Pushed by NetBox (standards/platforms/eos.yml `push`).
     Owned per port: description, shutdown and the switchport mode/VLAN lines; everything else in the interface
-    (addresses, `no switchport`, speed, spanning-tree) stays on the switch untouched.
+    (addresses, `no switchport`, speed, spanning-tree) stays on the switch untouched, unless the
+    port has a port template in NetBox (standards/ports/): then its lines are owned as well.
       NetBox field            EOS line
       Description             description ...
       Enabled (off)           shutdown
@@ -28,5 +29,11 @@ interface {{ iface.name }}
    switchport trunk allowed vlan {{ iface.tagged_vlans.all() | map(attribute='vid') | vlan_list('eos') }}
 {% endif %}
    switchport mode trunk
+{% endif %}
+{% set template = (iface.custom_field_data | default({})).get('port_template') %}
+{% if for_push is defined and template %}
+   ! port template {{ template }}
+{% include 'standards/ports/eos/' ~ template ~ '.j2' %}
+
 {% endif %}
 {% endfor %}

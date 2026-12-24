@@ -9,6 +9,7 @@ One implementation for three readers, so they always agree:
 A platform standard (standards/platforms/<platform>.yml) names its blocks; per block:
   owns      regex for the first line of every running-config block it owns
   children  optional regex: only child lines matching it are owned (the rest of the block is left alone)
+  template  optional regex: the child lines of port templates (standards/ports/), owned only on the ports that have one
 `push` lists the blocks NetBox pushes: its ports and VLANs. `offer` lists the blocks somebody may push by choosing them
 in the form: NTP, SNMP and so on. Every other block is compared but never sent.
 
@@ -163,10 +164,36 @@ def _banner_end(line):
     return None if delimiter in rest[len(delimiter) :] else delimiter
 
 
-def owned(text, standard, names=None):
+PORT_TEMPLATE = "! port template "
+
+
+def templated(text):
+    """{first line of a port: name of its port template} in a configuration rendered for a push."""
+    return {
+        block[0]: line.strip().removeprefix(PORT_TEMPLATE)
+        for block in blocks(text)
+        for line in block[1:]
+        if line.strip().startswith(PORT_TEMPLATE)
+    }
+
+
+def template_lines(text, standard):
+    """{port: its lines that port templates are about}."""
+    spec = standard["blocks"].get("interfaces", {})
+    if "template" not in spec:
+        return {}
+    return {
+        block[0].split()[1]: {line.strip() for line in block[1:] if re.match(spec["template"], line)}
+        for block in blocks(text)
+        if re.match(spec["owns"], block[0])
+    }
+
+
+def owned(text, standard, names=None, ports=()):
     """{block name: [lines]} of the blocks in `names` (default: every block), in the standard's block order.
     A running-config block belongs to the first block in `order` whose `owns` matches its first line; with
-    `children` only matching child lines are kept. `ignore` patterns are removed from every kept line."""
+    `children` only matching child lines are kept, on `ports` (first lines) also those of `template`. `ignore` patterns are
+    removed from every kept line."""
     names = list(standard["order"] if names is None else names)
     if set(names) - set(standard["order"]):
         raise ValueError(f"unknown standard blocks: {sorted(set(names) - set(standard['order']))}")
@@ -178,6 +205,8 @@ def owned(text, standard, names=None):
                 continue
             if name in found:
                 children = spec.get("children")
+                if children and "template" in spec and block[0] in ports:
+                    children = f"(?:{children})|(?:{spec['template']})"
                 kept = [line for line in block[1:] if children is None or re.match(children, line)]
                 found[name].extend([block[0], *kept])
             break
@@ -399,15 +428,15 @@ def uncovered(running_config, standard):
 def highlight(running_config, standard, intended_config):
     """The whole running configuration as [(mark, line)]: `-` for a line a push would remove, `+` for one it would add,
     a space for all others. Lines no pushed block owns are never marked."""
-    names = standard.get("push", [])
+    names, ports = standard.get("push", []), templated(intended_config)
     now = {
         block[0]: (name, block[1:])
-        for name, lines in owned(running_config, standard, names).items()
+        for name, lines in owned(running_config, standard, names, ports).items()
         for block in heads(lines)
     }
     want = {
         block[0]: (name, block[1:])
-        for name, lines in owned(intended_config, standard, names).items()
+        for name, lines in owned(intended_config, standard, names, ports).items()
         for block in heads(lines)
     }
 
@@ -550,7 +579,9 @@ def refuse_lockout(standard, running, changes, address, uplinks):
                 and vlan not in vlan_ids(line.removeprefix(ALLOWED))
             )
             if drops or re.match(
-                r"shutdown$|(?:no )?switchport (?:mode|access vlan|trunk native vlan)", line
+                r"shutdown$|(?:no )?switchport (?:mode|access vlan|trunk native vlan)"
+                r"|(?:authentication|access-session|dot1x) port-control|spanning-tree bpduguard enable",
+                line,
             ):
                 problems.append(f"{name} may be the way to this switch, change it by hand: {line}")
     gone = {
@@ -578,6 +609,21 @@ def refuse_lockout(standard, running, changes, address, uplinks):
             )
     if problems:
         raise ValueError("; ".join(problems))
+
+
+def refuse_unready(running, changes):
+    """802.1X on a port of a switch that cannot ask ClearPass keeps everybody out."""
+    asks = re.compile(r"(?:authentication|access-session|dot1x) port-control ")
+    if any(asks.match(line) for change in changes for line in change["lines"]) and (
+        missing := [
+            line
+            for line in ("dot1x system-auth-control", "aaa authentication dot1x")
+            if not re.search(rf"^{line}\b", running, re.M)
+        ]
+    ):
+        raise ValueError(
+            f"802.1X is not set up on this switch, so nobody could sign in on these ports; missing: {', '.join(missing)}"
+        )
 
 
 def heads(lines):
@@ -678,11 +724,13 @@ def plan(
             "the switch could not undo a change that cuts it off, because it has no configuration archive: add `archive`, "
             "` path flash:netops-archive`, ` maximum 5` first"
         )
-    intended = owned(intended_config, standard, names)
-    running = _same_secrets(owned(running_config, standard, names), intended, resend)
+    ports = templated(intended_config)
+    intended = owned(intended_config, standard, names, ports)
+    running = _same_secrets(owned(running_config, standard, names, ports), intended, resend)
     refuse_unmatched(platform, standard, running, intended)
     changes = remediation(platform, text(running), text(intended))
     refuse_lockout(standard, running_config, changes, address, uplinks)
+    refuse_unready(running_config, changes)
     back = remediation(platform, text(intended), text(running))
     for change in back:
         change["lines"] = [_masked(line) for line in change["lines"]]

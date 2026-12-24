@@ -81,6 +81,7 @@ standards/
   platforms/ios.yml                the blocks of a platform, and which lines of a switch belong to each
   configlets/ios/snmp.j2           the lines of one block
   configlets/ios/snmp.ws-c2960x.j2 the same for one model
+  ports/ios/dot1x.j2               802.1X, voice and spanning-tree lines of a kind of port
   root.j2                          puts the blocks together; the one template NetBox knows
 ```
 

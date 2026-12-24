@@ -383,7 +383,7 @@ class Standard(unittest.TestCase):
         }
         context["standard"] = context["standard"] | {"order": ["aaa"]}
         self.assertIn(" key <secret hidden>\n", standard.render(ROOT, device, context))
-        named = standard.render(ROOT, device, context | {"named_secrets": True})
+        named = standard.render(ROOT, device, context | {"for_push": True})
         self.assertIn(" key <secret tacacs>\n", named)
         with self.assertRaisesRegex(ValueError, "small letters"):
             sections.secret("My Key")
@@ -528,27 +528,35 @@ class Rows(list):
         return self
 
 
-def port(name, description="", enabled=True, mode=None, untagged=None, tagged=()):
+def port(name, description="", enabled=True, mode=None, untagged=None, tagged=(), template=None):
     return SimpleNamespace(
         name=name,
         description=description,
         enabled=enabled,
         mode=mode,
         mgmt_only=False,
+        custom_field_data={"port_template": template},
         untagged_vlan=SimpleNamespace(vid=untagged) if untagged else None,
         tagged_vlans=Rows(SimpleNamespace(vid=v) for v in tagged),
     )
 
 
-def render(platform, block, interfaces=(), vlans=()):
+def render(platform, block, interfaces=(), vlans=(), voice=None, **more):
     env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
     env.filters |= sections.FILTERS
     device = SimpleNamespace(
         name="sw",
         interfaces=Rows(interfaces),
-        site=SimpleNamespace(vlans=Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)),
+        site=SimpleNamespace(
+            vlans=Rows(
+                SimpleNamespace(
+                    vid=v, name=n, role=SimpleNamespace(slug="voice") if v == voice else None
+                )
+                for v, n in vlans
+            )
+        ),
     )
-    text = env.get_template(f"standards/configlets/{platform}/{block}.j2").render(device=device)
+    text = env.get_template(f"standards/configlets/{platform}/{block}.j2").render(device=device, **more)
     return "".join(line + "\n" for line in text.splitlines() if line.strip())
 
 

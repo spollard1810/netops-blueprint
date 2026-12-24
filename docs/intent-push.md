@@ -32,6 +32,7 @@ Each platform standard lists the blocks NetBox pushes (`push:` in `standards/pla
 | 802.1Q Mode: Tagged + Untagged / Tagged VLANs | `switchport trunk native vlan`, `switchport trunk allowed vlan`, `switchport mode trunk` |
 | 802.1Q Mode: Tagged (All) | as Tagged, without the allowed list |
 | no mode | no switchport lines: routed ports and unused ports |
+| Port template | the lines of 802.1X, voice and spanning-tree ([below](#port-templates)); empty: they are left alone |
 
 Everything else on the switch is left alone: other lines inside a port (`no switchport`, `ip address`, speed,
 spanning-tree), SVIs, loopbacks, management, routing. The standard's other blocks (SNMP, NTP, logging, ...) are compared in
@@ -131,6 +132,37 @@ A push refuses, with the reason in its output, when:
   lists are no problem: a long one is sent as what is added and what is removed;
 - NetBox's serial for the device differs from the switch's (sync the device first);
 - anything moved between Plan and Push (plan again).
+
+## Port templates
+
+What a port is for decides its 802.1X, voice VLAN and spanning-tree lines. Choose it in the field *Port template* of the port, in a
+branch like every other change. For many ports: Devices > Interfaces, filter, tick them, *Edit selected*.
+
+| Port template | For |
+|---|---|
+| `dot1x-monitor` | desks, watching only: 802.1X is tried, nobody is kept out |
+| `dot1x` | desks: 802.1X, else the MAC address; one phone and one computer |
+| `mab` | cameras, printers: only the MAC address |
+| `edge` | one device, no authentication |
+| `plain` | none of these lines: takes them away |
+| *(empty)* | NetBox does not look at these lines |
+
+**Your ports probably have lines of their own already.** The shipped templates were written from the manuals of Cisco and Arista,
+not from your network. So start like this:
+
+1. Look at one desk port and one camera port with `show running-config interface ...`.
+2. Change `standards/ports/ios/dot1x.j2` and `mab.j2` to exactly these lines, by pull request.
+3. A few minutes after the merge, NetBox has found every port with exactly these lines and filled in the field. Ports it leaves empty are different
+   somewhere: filter the interfaces by *Port template: empty* and look at them.
+
+The voice VLAN is not in the template. It is the VLAN of the site that has the role `voice` (IPAM > VLANs). Another kind of port is one
+more file per platform and one more line in `gitops/netbox/custom-fields.yml`, then `sh setup.sh apply`.
+
+When somebody changes such lines on the switch, the port has no template any more, and a push leaves them alone. A push refuses
+802.1X on a switch without `dot1x system-auth-control` and `aaa authentication dot1x`, because nobody could sign in, and 802.1X or
+BPDU guard on the way to the switch.
+
+**Bring in 802.1X** site by site: `dot1x-monitor` everywhere, look in ClearPass who would have failed, solve those, then `dot1x`.
 
 ## Push the standard
 

@@ -127,6 +127,30 @@ class NetBoxData(unittest.TestCase):
                 self.assertIsInstance(link["data"][key], Unsafe, f"{link['data']['name']}.{key}")
 
 
+class PortTemplates(unittest.TestCase):
+    def test_every_choice_has_its_lines_on_every_platform_and_they_belong_to_port_templates(self):
+        choices = next(
+            c["extra_choices"]
+            for c in NETBOX["custom_field_choice_sets"]
+            if c["name"] == "NetOps - port template"
+        )
+        wanted = {name for name, _ in choices}
+        for folder in (ROOT / "standards/ports").iterdir():
+            files = {path.stem for path in folder.glob("*.j2")}
+            self.assertEqual(files, wanted, f"{folder.name}: files and choices in custom-fields.yml")
+            standard = read(ROOT / f"standards/platforms/{folder.name}.yml")["standard"]
+            owned = re.compile(standard["blocks"]["interfaces"]["template"])
+            for path in folder.glob("*.j2"):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(
+                    text, r"-[#%]\}", f"{path.name}: it would swallow the next line's indent"
+                )
+                text = re.sub(r"\{#.*?#\}|\{%.*?%\}", "", text, flags=re.S)
+                for line in filter(str.strip, text.splitlines()):
+                    with self.subTest(file=path.name, line=line):
+                        self.assertRegex(line, owned, "a push would add this line but never remove it")
+
+
 class JobCatalog(unittest.TestCase):
     """automation/catalog.yml drives Semaphore templates (gitops/semaphore) and every playbook."""
 

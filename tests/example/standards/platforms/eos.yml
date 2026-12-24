@@ -3,6 +3,7 @@
 # blocks.<name>  its lines are in standards/configlets/eos/<name>.j2 (one model: <name>.<model>.j2, docs/standards.md)
 #                owns: regex for the first line of every running-config block this block is responsible for
 #                children: optional regex; only child lines matching it are owned, the rest of the block is left alone
+#                template: optional regex; the lines port templates may have (standards/ports/), owned on ports with one
 # push           blocks NetBox pushes to the switch (Plan/Push on the device page; automation/write/intent.yml).
 #                Their values are NetBox data (VLANs, interfaces), changed in a NetBox branch.
 # offer          blocks somebody may push by choosing them in the form of Plan push. Their values come from
@@ -24,6 +25,7 @@ standard:
     interfaces:
       owns: '^interface Ethernet\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
+      template: '^\s+(?:dot1x |switchport phone |spanning-tree |storm-control )'
     ntp: {owns: '^ntp server '}
     logging: {owns: '^logging host '}
     banner: {owns: '^banner (?:login|motd)$'}

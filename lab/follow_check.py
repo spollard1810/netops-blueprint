@@ -7,14 +7,15 @@ merge, and the start page.
 import os
 from pathlib import Path
 
-from core.models import DataFile, DataSource, ObjectChange
+from core.models import DataFile, DataSource, ObjectChange, ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Platform, Site
 from django.contrib.auth import get_user_model
 from django.test import Client
 from django.utils import timezone
-from extras.models import ConfigContext, ConfigTemplate
-from ipam.models import VLAN
+from extras.models import ConfigContext, ConfigTemplate, CustomField, CustomFieldChoiceSet
+from ipam.models import VLAN, Role
 from netops_netbox import compliance, follow, guard, home, sections
+from utilities.exceptions import AbortRequest
 
 if Device.objects.exists():
     raise SystemExit("not an empty NetBox; refusing")
@@ -113,7 +114,7 @@ expect("the first look fills NetBox", read(CONFIG), {"taken": names, "kept": []}
 expect(
     "an access port",
     port(one),
-    {"description": "desk 12", "enabled": True, "mode": "access", "untagged": 10, "tagged": []},
+    follow.EMPTY | {"description": "desk 12", "mode": "access", "untagged": 10},
 )
 expect("a trunk", (port(two)["mode"], port(two)["tagged"]), ("tagged", [10, 20]))
 expect("a closed port", port(three)["enabled"], False)
@@ -163,7 +164,58 @@ expect("a port NetBox does not have waits", read(more), None)
 four = Interface.objects.create(device=switch, name="GigabitEthernet1/0/4", type="other")
 expect("until it has it", follow.run()["access-1"]["taken"], [four.name])
 
+choices = CustomFieldChoiceSet.objects.create(name="t", extra_choices=[["dot1x", "x"], ["edge", "x"]])
+field = CustomField.objects.create(name="port_template", type="select", choice_set=choices)
+field.object_types.set([ObjectType.objects.get_for_model(Interface)])
+VLAN.objects.filter(vid=20).update(role=Role.objects.create(name="Voice", slug="voice"))
+device = Device.objects.get(pk=switch.pk)
+known = follow._templates(device, device.get_config_context())
+expect("the templates are read", {"dot1x", "mab", "edge"} <= set(known) and "plain" not in known, True)
+expect("the voice VLAN is the site's", "switchport voice vlan 20" in known["dot1x"], True)
+
+
+def assigned(item):
+    return Interface.objects.get(pk=item.pk).custom_field_data.get("port_template")
+
+
+def with_lines(text, item, lines):
+    head = f"interface {item.name}\n"
+    return text.replace(head, head + "".join(f" {line}\n" for line in sorted(lines)))
+
+
+desk = with_lines(
+    with_lines(more, one, known["dot1x"]), three, known["edge"] | {"storm-control action trap"}
+)
+expect(
+    "a port with exactly these lines gets the template", read(desk), {"taken": [one.name], "kept": []}
+)
+expect("", (assigned(one), assigned(three)), ("dot1x", None))
+expect(
+    "a template that is edited", bool(put(standards, "standards/ports/ios/dot1x.j2", " mab\n")), True
+)
+expect("does not lose its ports", (follow.run(), assigned(one)), ({}, "dot1x"))
+changed = (
+    "{% raw %}" + "\n".join(sorted(known["edge"] | {"storm-control action trap"})) + "{% endraw %}"
+)
+put(standards, "standards/ports/ios/edge.j2", changed)
+expect(
+    "one that now fits is found without a change on the switch",
+    follow.run()["access-1"]["taken"],
+    [three.name],
+)
+expect("", (assigned(one), assigned(three)), ("dot1x", "edge"))
+expect("own lines on the switch end it", read(with_lines(desk, one, ["mab eap"]))["taken"], [one.name])
+expect("", assigned(one), None)
+
 expect("people still need a branch", guard._on_main(), True)
+item = Interface.objects.get(pk=one.pk)
+item.snapshot()
+item.custom_field_data["port_template"] = "edge"
+try:
+    item.save()
+    raise SystemExit("FAIL a port template was changed outside a branch")
+except AbortRequest as why:
+    expect("also for a port template", "port template" in str(why), True)
 
 home.problems = lambda: [("Backup", "the share is full")]
 get_user_model().objects.create_superuser("check", "check@example.org", "x")

@@ -20,7 +20,7 @@ def rendered(device):
     if template is None:
         raise ValueError(f"{device}: no config template")
     context = device.get_config_context()
-    context["device"] = device
+    context |= {"device": device, "for_push": True}
     return template.render(context=context), context
 
 

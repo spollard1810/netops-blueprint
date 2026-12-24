@@ -1,0 +1,11 @@
+{#- Port template `mab`: cameras, printers and other devices without 802.1X, known to ClearPass by their MAC address. #}
+ authentication host-mode single-host
+ authentication order mab
+ authentication priority mab
+ authentication periodic
+ authentication timer reauthenticate server
+ authentication violation restrict
+ mab
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ authentication port-control auto

@@ -3,7 +3,7 @@
 NetBox Branching on its own lets anyone with edit rights change main directly; forcing changes into a branch is
 the commercial NetBox Changes plugin (`protect_main`). This closes that one gap for the data NetBox pushes:
 
-  dcim.Interface   name, management only, description, enabled, 802.1Q mode, untagged VLAN, tagged VLANs
+  dcim.Interface   name, management only, description, enabled, 802.1Q mode, untagged VLAN, tagged VLANs, port template
   ipam.VLAN        any create, change or delete
 
 Only devices the platform pushes to are covered: a cloud-managed router (Prisma SD-WAN) is changed in its cloud, and
@@ -60,20 +60,35 @@ def _cloud(interface):
     return platform is not None and platform.slug in PLATFORMS and PLATFORMS[platform.slug].cloud
 
 
+def _template(fields):
+    return (fields or {}).get("port_template") or None
+
+
 def _interface_saved(sender, instance, raw=False, **kwargs):
     if raw or _cloud(instance) or not _on_main():
         return
     if instance._state.adding:
-        if instance.description or not instance.enabled or instance.mode or instance.untagged_vlan_id:
+        if (
+            instance.description
+            or not instance.enabled
+            or instance.mode
+            or instance.untagged_vlan_id
+            or _template(instance.custom_field_data)
+        ):
             raise AbortRequest(
                 MESSAGE.format(what=f"A new interface's description, state or VLANs ({instance})")
             )
         return
-    before = sender.objects.filter(pk=instance.pk).values(*INTERFACE_FIELDS).first()
-    if before and any(before[field] != getattr(instance, field) for field in INTERFACE_FIELDS):
+    before = (
+        sender.objects.filter(pk=instance.pk).values(*INTERFACE_FIELDS, "custom_field_data").first()
+    )
+    if before and (
+        any(before[field] != getattr(instance, field) for field in INTERFACE_FIELDS)
+        or _template(before["custom_field_data"]) != _template(instance.custom_field_data)
+    ):
         raise AbortRequest(
             MESSAGE.format(
-                what=f"The name, description, state or VLANs of {instance.device} {instance}"
+                what=f"The name, description, state, VLANs or port template of {instance.device} {instance}"
             )
         )
 

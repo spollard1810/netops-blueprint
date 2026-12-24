@@ -1,0 +1,21 @@
+{#- Port template `dot1x`: people's desks. 802.1X first, then MAC authentication (MAB) for what cannot do 802.1X; one phone and
+    one computer behind it. ClearPass decides; the access VLAN of the port in NetBox is only the fallback. The voice VLAN is
+    the VLAN of the site with the role `voice` (NetBox > IPAM > VLANs).
+    Written from Cisco's documentation for IOS 15.2 and IOS-XE 17 in the classic style. Compare it with a port of yours that
+    works before the first push: change the lines here to what your switch shows. #}
+{% for vlan in device | site_vlans if vlan.role and vlan.role.slug == 'voice' %}
+ switchport voice vlan {{ vlan.vid }}
+{% endfor %}
+ authentication event fail action next-method
+ authentication host-mode multi-domain
+ authentication order dot1x mab
+ authentication priority dot1x mab
+ authentication periodic
+ authentication timer reauthenticate server
+ authentication violation restrict
+ mab
+ dot1x pae authenticator
+ dot1x timeout tx-period 10
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ authentication port-control auto

@@ -1,0 +1,12 @@
+{#- Port template `dot1x`: people's desks. 802.1X first, then MAC authentication for what cannot do 802.1X. ClearPass decides;
+    the access VLAN of the port in NetBox is only the fallback. Written from Arista's documentation: compare it with a port of
+    yours that works before the first push. A phone needs `switchport phone vlan` and a trunk mode of its own on EOS: add that
+    here if you have phones on Arista switches. #}
+   dot1x pae authenticator
+   dot1x reauthentication
+   dot1x host-mode multi-host authenticated
+   dot1x mac based authentication
+   dot1x timeout tx-period 10
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+   dot1x port-control auto

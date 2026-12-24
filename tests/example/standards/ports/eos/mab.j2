@@ -1,0 +1,7 @@
+{#- Port template `mab`: cameras, printers and other devices without 802.1X, known to ClearPass by their MAC address. #}
+   dot1x pae authenticator
+   dot1x host-mode single-host
+   dot1x mac based authentication
+   spanning-tree portfast
+   spanning-tree bpduguard enable
+   dot1x port-control auto
