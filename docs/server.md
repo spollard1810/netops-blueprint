@@ -89,6 +89,9 @@ changes nothing.
 | Your OpenBao account | `sh automation/openbao.sh admin NAME` | |
 | Emergency account `admin` in NetBox, Gitea, Semaphore, Netdisco | in the application itself, under your name > password. Keep it somewhere safe: `foundation.sh logins` shows only the first one | |
 
+**When the switches' password expires,** backups stop after five refusals in a row and the health page says so. From then on one
+switch is tried per hour, so that TACACS+ does not lock the account. They go on by themselves once a login is accepted.
+
 What you need not do: the jobs' own logins to OpenBao are replaced every month. Passwords between the services never leave
 this server. `sh automation/openbao.sh netdisco-queue` replaces the one the *Refresh* button uses.
 

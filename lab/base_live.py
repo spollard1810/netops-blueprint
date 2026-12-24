@@ -144,7 +144,11 @@ def templates():
         "rule": "same",
     }
     status, log, output = form("NewTemplate", **answers)
-    expect("New template made a proposal", (status, "Proposal ready" in log), ("completed", True))
+    expect(
+        "New template made a proposal",
+        (status, "/network/blueprint/pulls/" in log),
+        ("completed", True),
+    )
     print(output, flush=True)
     status, log, _ = form("NewTemplate", **answers)
     expect("a second one with that name is refused with the reason", "already has a proposal" in log)

@@ -29,6 +29,8 @@ WHERE n.time_last >= d.last_macsuck
 # Ports with a neighbor, and the port-channel they belong to. Netdisco's own `is_uplink` also marks ports of phones,
 # cameras and access points (they announce themselves like switches do) and every port-channel. A port is an uplink here
 # when the neighbor is a device Netdisco reads, or an unknown one that is no phone or access point and has many MACs.
+# An access point may be a wireless bridge to another switch, whose devices then show up on its port as well. So its port is
+# never an uplink (its Wi-Fi clients are found there), but any other port is a better answer.
 NEIGHBORS = """
 WITH load AS (
     SELECT n.switch, n.port, count(DISTINCT n.mac) AS macs FROM node n JOIN device d ON d.ip = n.switch
@@ -36,15 +38,15 @@ WITH load AS (
 neighbor AS (
     SELECT p.ip, p.port, p.slave_of,
            p.remote_ip IN (SELECT ip FROM device UNION SELECT alias FROM device_ip) AS known,
-           coalesce(q.remote_is_phone, false) OR coalesce(q.remote_is_wap, false) AS endpoint,
+           coalesce(q.remote_is_phone, false) AS phone, coalesce(q.remote_is_wap, false) AS wap,
            coalesce(l.macs, 0) > %(crowd)s AS crowd
     FROM device_port p
     LEFT JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.port
     LEFT JOIN load l ON l.switch = p.ip AND l.port = coalesce(p.slave_of, p.port)
     WHERE p.is_uplink AND p.remote_ip IS NOT NULL)
 SELECT DISTINCT host(ip) AS switch, unnest(ARRAY[port, slave_of]) AS port,
-       coalesce(known, false) OR crowd AS uplink
-FROM neighbor WHERE NOT endpoint
+       NOT wap AND (coalesce(known, false) OR crowd) AS uplink
+FROM neighbor WHERE wap OR NOT phone
 """
 OWN = "SELECT DISTINCT mac::text AS mac FROM device_port WHERE mac IS NOT NULL"
 SWITCHES = """

@@ -22,7 +22,7 @@ from django.conf import settings
 from django.urls import reverse
 from extras.models import Script as ScriptRow
 from extras.scripts import BooleanVar, ChoiceVar, ObjectVar, Script, StringVar
-from netops_netbox import compare, jobs, preview, semaphore
+from netops_netbox import compare, home, jobs, preview, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
 SWITCHES = {"platform": ["eos", "ios"]}
@@ -275,9 +275,9 @@ class NewTemplate(Script):
         )
         if found is None:
             return ""
-        self.log_success(
-            f"Proposal ready: {found['proposal']}. It takes effect when somebody merges it."
-        )
+        gitea = home.app_url(self.request.META["HTTP_HOST"], "gitea")
+        link = f"[proposal {found['proposal']}]({gitea}/network/blueprint/pulls/{found['proposal']})"
+        self.log_success(f"The {link} is ready. It takes effect when somebody merges it.")
         text = _blocks(self, {data["block"]: found["switches"]})
         return "\n".join(["Template", *found["template"], "", "Switches that differ", text])
 

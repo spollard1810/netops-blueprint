@@ -25,7 +25,8 @@ fi
 install -o oxidized -g oxidized -m 0600 "$secrets/oxidized_known_hosts" "$home/.ssh/known_hosts"
 touch /var/lib/oxidized-keys/known_hosts "$home/router.db"
 cat /var/lib/oxidized-keys/known_hosts >> "$home/.ssh/known_hosts"
-# Arista switches read through CloudVision (connectors/cloudvision). Empty file: no CloudVision.
+# Our inputs: ssh stops when switches refuse the login; cloudvision reads Arista switches there (connectors/cloudvision,
+# empty file: no CloudVision).
 cp -R /etc/oxidized/input /etc/oxidized/model "$home/"
 install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_cloudvision" "$run/cloudvision.env"
 # JSON strings are valid YAML scalars, so secrets need no manual quoting.

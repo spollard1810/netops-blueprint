@@ -596,6 +596,23 @@ class Upkeep(unittest.TestCase):
         self.assertNotIn("Meraki", upkeep.aged(stored, 365, now))
         self.assertEqual(upkeep.aged(stored, 0, now), "", "0 turns it off")
 
+    def test_a_wrong_password_is_tried_on_three_switches_at_most(self):
+        for answers, tried in (
+            (["no"] * 9, 3),
+            (["no", "no", "ok", *["no"] * 6], 9),
+            (["away"] * 9, 9),
+        ):
+            with self.subTest(answers):
+                asked = []
+
+                def attempt(number, answers=answers, asked=asked):
+                    asked.append(number)
+                    return answers[number]
+
+                result = steps.one_first(attempt, range(9), lambda answer: answer == "no")
+                self.assertEqual(sorted(asked), list(range(tried)))
+                self.assertEqual(result, answers[:tried] + [None] * (9 - tried))
+
     def test_jobs_nothing_runs_are_named(self):
         now = datetime(2026, 1, 5, 12, tzinfo=UTC)
         tasks = [

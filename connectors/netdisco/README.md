@@ -29,7 +29,8 @@ In the Compose install set them in `compose.env`.
 **Which port is shown.** Every switch on the way sees a MAC, so ports to other switches are left out: those with a neighbor
 Netdisco reads, and those with an unknown neighbor and more than a few MACs. IP phones, access points and cameras announce
 themselves like switches do; their ports count as normal ports. A port with an unknown neighbor and few MACs is used only
-when no better one is known.
+when no better one is known. So is the port of an access point: with a wireless bridge (SW1 - AP1 ~ AP2 - SW2) SW1 sees every
+device of SW2 on AP1's port.
 
 **Status.** *Active*: its switch was read just now and has it. *Missing*: its switch was read and no longer has it. *Switch
 not answering*: nobody knows; the last known port is shown.

@@ -34,7 +34,9 @@ def observed(device, source):
 
 
 def preview(device, source):
-    """{device, changes text, rollback text, observed time} or {device, error}."""
+    """{device, observed: time, rows: the configuration with the changes marked, send, rollback}, or {device, error} and
+    rows if it got that far."""
+    found = {"device": device}
     try:
         if device.platform is None:
             raise ValueError(f"{device}: no platform")
@@ -42,7 +44,8 @@ def preview(device, source):
         standard = context.get("standard")
         if not standard or not standard.get("push"):
             raise ValueError(f"{device}: its standard pushes nothing")
-        running, seen = observed(device, source)
+        running, found["observed"] = observed(device, source)
+        found["rows"] = sections.highlight(running, standard, intended)
         address = device.primary_ip4 or device.primary_ip6
         plan = sections.plan(
             *(device.platform.slug, standard, running, intended),
@@ -51,10 +54,8 @@ def preview(device, source):
             exception=onboard.cloudvision_exception(device_list.SETTINGS, device.name),
         )
     except ValueError as error:
-        return {"device": device, "error": str(error)}
-    return {
-        "device": device,
-        "observed": seen,
+        return found | {"error": str(error)}
+    return found | {
         "send": sections.render(plan["changes"]),
         "rollback": sections.render(plan["rollback"]),
     }

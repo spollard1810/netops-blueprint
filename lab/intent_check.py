@@ -7,6 +7,7 @@ and that the preview knows a switch's documented uplinks. The rules themselves: 
 from core.models import DataFile, DataSource
 from dcim.models import Cable, Device, DeviceRole, DeviceType, Interface, Manufacturer, Platform, Site
 from django.contrib.auth import get_user_model
+from django.test import Client
 from extras.models import ConfigTemplate, Tag
 from ipam.models import IPAddress
 from netops_netbox import device_list, preview, sections
@@ -136,4 +137,40 @@ def buttons(device):
 expect("no buttons before a baseline", buttons(access), [])
 access.tags.add(Tag.objects.create(name=sections.MANAGED, slug=sections.MANAGED))
 expect("buttons after it", buttons(access), ["Branch preview", "Plan push", ">Push<"])
+
+# The pages, as a person opens them.
+Interface.objects.filter(pk=up.pk).update(enabled=True)
+client = Client(HTTP_HOST="netbox")
+client.force_login(admin)
+page = client.get(f"/dcim/devices/{access.pk}/planned-config/")
+html = page.content.decode()
+expect("the planned configuration opens", page.status_code, 200)
+expect("the old line is red", 'bg-red-lt">-  description desk</span>' in html, True)
+expect("the new line is green", 'bg-green-lt">+  description desk 12</span>' in html, True)
+expect("other lines are there without a colour", 'px-3">  hostname access-1</span>' in html, True)
+only = client.get(f"/dcim/devices/{access.pk}/planned-config/?changes").content.decode()
+expect(
+    "only the changes",
+    ("hostname access-1</span>" in only, "GigabitEthernet2</span>" in only),
+    (False, True),
+)
+expect(
+    "a tab on the switch",
+    "planned-config/" in client.get(access.get_absolute_url()).content.decode(),
+    True,
+)
+page = client.get("/plugins/netops/branch-changes/")
+expect(
+    "without a branch it says so",
+    (page.status_code, "No branch is active" in page.content.decode()),
+    (200, True),
+)
+reader = get_user_model().objects.create_user("reader", "reader@example.org", "x")
+client.force_login(reader)
+expect(
+    "nobody else sees configurations",
+    client.get(f"/dcim/devices/{access.pk}/planned-config/").status_code,
+    403,
+)
+expect("nor the branch's", client.get("/plugins/netops/branch-changes/").status_code, 403)
 print("INTENT PASSED")

@@ -1,0 +1,28 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+{% block content %}
+{% if found.error %}<div class="alert alert-danger" role="alert"><div><strong>A push would be refused.</strong> {{ found.error }}</div></div>{% endif %}
+{% if found.rows is not None %}
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <div>
+      {% if found.added or found.removed %}
+      <span class="badge text-bg-green">+{{ found.added }}</span> <span class="badge text-bg-red">-{{ found.removed }}</span>
+      lines, if {% if branch %}branch <strong>{{ branch }}</strong> is merged and pushed{% else %}what is merged in NetBox is pushed{% endif %}
+      {% else %}
+      <span class="badge text-bg-green">Same</span> Ports and VLANs on the switch are what {% if branch %}branch <strong>{{ branch }}</strong>{% else %}NetBox{% endif %} says
+      {% endif %}
+      <div class="text-secondary">Everything without a colour is the switch's own configuration, read {{ found.observed|isodatetime:"minutes" }} UTC. Nothing is sent from this page.
+      {% if not managed %}This switch has no baseline yet, so it cannot be pushed to.{% endif %}</div>
+    </div>
+    {% if only %}<a class="btn btn-sm btn-secondary" href="?">Whole configuration</a>
+    {% else %}<a class="btn btn-sm btn-secondary" href="?changes">Only the changes</a>{% endif %}
+  </div>
+  {% include 'netops_netbox/config_rows.html' with rows=found.rows %}
+</div>
+{% if found.send %}
+<details class="card mt-3"><summary class="card-header">Commands a push would send, and how it would undo them</summary>
+<div class="card-body"><h3 class="h5">Send</h3><pre>{{ found.send }}</pre><h3 class="h5">Undo</h3><pre>{{ found.rollback }}</pre></div></details>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -8,7 +8,7 @@
 interval: 3600
 threads: 20  # at most; Oxidized opens only as many as the interval needs
 timeout: 30
-retries: 2
+retries: 2  # lost connections; a refused login is not repeated (input/ssh.rb)
 resolve_dns: false
 use_syslog: false
 debug: false

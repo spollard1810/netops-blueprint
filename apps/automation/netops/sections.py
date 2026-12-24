@@ -22,15 +22,15 @@ HIER_OS = {"eos": "eos", "ios": "ios"}
 
 # A new value replaces the old one on these platforms; without these rules hier_config would first negate the old
 # line (`no switchport trunk allowed vlan 10,20` briefly allows every VLAN on the trunk).
+ONE_VALUE = (
+    "description ",
+    "switchport mode ",
+    "switchport access vlan ",
+    "switchport trunk allowed vlan ",
+    "switchport trunk native vlan ",
+)
 IDEMPOTENT = [
-    {"lineage": [{"startswith": "interface"}, {"startswith": prefix}]}
-    for prefix in (
-        "description ",
-        "switchport mode ",
-        "switchport access vlan ",
-        "switchport trunk allowed vlan ",
-        "switchport trunk native vlan ",
-    )
+    {"lineage": [{"startswith": "interface"}, {"startswith": prefix}]} for prefix in ONE_VALUE
 ] + [{"lineage": [{"startswith": "vlan "}, {"startswith": "name "}]}]
 # Remove a description without repeating its old text.
 NEGATE_WITH = [
@@ -38,29 +38,39 @@ NEGATE_WITH = [
 ]
 
 
-def blocks(text):
-    """Top-level blocks of an IOS-style configuration: [first line, indented children...]. Comment lines (`!`)
-    and `end` are dropped; a banner keeps its body up to its terminator (EOF, or the delimiter character).
-    Lines the switch groups or splits only for printing are put into one form (`_one_form`)."""
-    lines, out, index = text.splitlines(), [], 0
+def _split(text):
+    """The configuration in order, nothing left out: [first line, indented children...] per top-level block, and [line] for
+    each comment (`!`), empty line and `end`. A banner keeps its body up to its terminator (EOF, or the delimiter)."""
+    lines, out, last, index = text.splitlines(), [], None, 0
     while index < len(lines):
         line = lines[index].rstrip()
         index += 1
-        if not line.strip() or line.startswith("!") or line == "end":
+        if _comment(line):
+            out.append([line])
             continue
-        if line[0].isspace() and out:
-            out[-1].append(line)
+        if line[0].isspace() and last:
+            last.append(line)
             continue
-        block = [line]
+        last = [line]
+        out.append(last)
         end = _banner_end(line) if line.startswith("banner ") else None
         while end is not None and index < len(lines):
             body = lines[index].rstrip()
             index += 1
-            block.append(body)
+            last.append(body)
             if (body.strip() == "EOF") if end == "EOF" else (end in body):
                 break
-        out.append(block)
-    return [form for block in out for form in _one_form(block)]
+    return out
+
+
+def _comment(line):
+    return not line.strip() or line.startswith("!") or line == "end"
+
+
+def blocks(text):
+    """Top-level blocks of an IOS-style configuration, without comments. Lines the switch groups or splits only for
+    printing are put into one form (`_one_form`)."""
+    return [form for block in _split(text) if not _comment(block[0]) for form in _one_form(block)]
 
 
 def _one_form(block):
@@ -267,6 +277,87 @@ def render(changes):
         indent = " " * (3 * len(change["parents"]))
         out += change["parents"] + [indent + line for line in change["lines"]]
     return "".join(line + "\n" for line in out)
+
+
+def highlight(running_config, standard, intended_config):
+    """The whole running configuration as [(mark, line)]: `-` for a line a push would remove, `+` for one it would add,
+    a space for all others. Lines no pushed block owns are never marked."""
+    names = standard.get("push", [])
+    now = {
+        block[0]: (name, block[1:])
+        for name, lines in owned(running_config, standard, names).items()
+        for block in heads(lines)
+    }
+    want = {
+        block[0]: (name, block[1:])
+        for name, lines in owned(intended_config, standard, names).items()
+        for block in heads(lines)
+    }
+
+    def same(head):
+        return head in want and _words(now[head][1]) == _words(want[head][1])
+
+    rows, after, ports = [], {}, None
+    for block in _split(running_config):
+        forms = [block] if _comment(block[0]) else _one_form(block)
+        if ports is None and block[0].startswith("interface "):
+            ports = len(rows)
+        if all(form[0] not in now or same(form[0]) for form in forms):
+            rows += [(" ", line) for line in block]
+        else:
+            for form in forms:
+                if form[0] not in now:
+                    rows += [(" ", line) for line in form]
+                elif form[0] not in want:
+                    rows += [("-", line) for line in form]
+                else:
+                    rows += _marked(form, now[form[0]][1], want[form[0]][1])
+        for form in forms:
+            if form[0] in now:
+                after[now[form[0]][0]] = len(rows)
+    new = {}
+    for head, (name, lines) in want.items():
+        if head not in now:
+            new.setdefault(name, []).extend(("+", line) for line in (head, *lines))
+    first = len(rows) if ports is None else ports
+    for name in sorted(new, key=lambda name: after.get(name, first), reverse=True):
+        place = after.get(name, first)
+        rows[place:place] = new[name]
+    return rows
+
+
+def _words(lines):
+    return {line.strip() for line in lines}
+
+
+def _marked(block, have, want):
+    """One changed block: `have` and `want` are the lines a push owns in it, now and afterwards."""
+    old, wanted = _words(have), _words(want)
+    added = [line for line in want if line.strip() not in old]
+    rows, place = [(" ", block[0])], 1
+    for line in block[1:]:
+        text = line.strip()
+        gone = text in old and text not in wanted
+        rows.append(("-" if gone else " ", line))
+        kind = next((prefix for prefix in ONE_VALUE if text.startswith(prefix)), None)
+        if gone and kind:
+            for new in [line for line in added if line.strip().startswith(kind)]:
+                rows.append(("+", new))
+                added.remove(new)
+        if text in old:
+            place = len(rows)
+    rows[place:place] = [("+", line) for line in added]
+    return rows
+
+
+def changed_blocks(rows):
+    """Only the blocks of `highlight()` that have a marked line."""
+    out = []
+    for mark, line in rows:
+        if not out or not line[:1].isspace():
+            out.append([])
+        out[-1].append((mark, line))
+    return [row for block in out if any(mark != " " for mark, _ in block) for row in block]
 
 
 def refuse_unmatched(platform, standard, running, intended):

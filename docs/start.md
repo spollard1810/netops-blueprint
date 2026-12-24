@@ -109,9 +109,13 @@ username netops-ro privilege 15 secret SSH-PASSWORD
 ! Nexus
 username netops-ro password SSH-PASSWORD role network-operator
 ! Arista
-aaa authorization commands all default local
 username netops-ro privilege 15 role network-operator secret SSH-PASSWORD
 ```
+
+**Never paste `aaa` lines from a guide.** On a switch that uses TACACS+ they can replace its rules and lock people out.
+
+**Arista:** the role `network-operator` only counts when the switch checks commands: `show running-config section aaa` has
+`aaa authorization commands`. If it has not, this account can change the switch. Leave that as it is and treat the password that way.
 
 **Catalyst:** a login below privilege 15 does not see the whole configuration, and privilege 15 may also change it. Limit the
 account to the five commands above with TACACS+ command authorization. Without TACACS+ this password can change the switch, so

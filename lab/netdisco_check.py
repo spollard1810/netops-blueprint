@@ -22,7 +22,7 @@ CREATE TABLE node_ip (ip inet, mac macaddr, active boolean, time_last timestamp,
 CREATE TABLE node_nbt (mac macaddr, nbname text, active boolean, time_last timestamp);
 """
 SW1, SW2, SW3, CORE = "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.254"
-CAMERA, PC, PHONE, AXIS, SERVER, FAR = (f"00:00:00:00:00:0{n}" for n in range(1, 7))
+CAMERA, PC, PHONE, AXIS, SERVER, FAR, DESK, WIFI = (f"00:00:00:00:00:0{n}" for n in range(1, 9))
 USERS = [f"00:00:00:00:01:{n:02x}" for n in range(8)]
 
 
@@ -53,6 +53,15 @@ def main(dsn):
         db.execute(port, (SW2, "Gi23", SW3, True, "Po9"))  # a port-channel to a switch that is read
         db.execute(port, (SW2, "Po9", None, True, None))
 
+        # A wireless bridge: SW1 Gi5 - AP ~ AP - Gi5 SW2. SW1 is read last, so its view of SW2's devices is the newest.
+        for switch, address in ((SW1, "198.51.100.11"), (SW2, "198.51.100.12")):
+            db.execute(port, (switch, "Gi5", address, True, None))
+            db.execute("INSERT INTO device_port_properties VALUES (%s, 'Gi5', false, true)", (switch,))
+        db.execute(
+            "UPDATE device SET last_macsuck = last_macsuck + interval '10 seconds' WHERE ip = %s",
+            (SW1,),
+        )
+
         def seen(mac, switch, port, active=True):
             db.execute(
                 "INSERT INTO node VALUES (%s, %s, %s, '10', %s, (SELECT last_macsuck FROM device WHERE ip = %s))",
@@ -68,6 +77,9 @@ def main(dsn):
         seen(AXIS, SW1, "Gi3")
         seen(SERVER, SW1, "Po1")
         seen(FAR, SW2, "Po9")
+        seen(DESK, SW2, "Gi6")
+        seen(DESK, SW1, "Gi5")
+        seen(WIFI, SW1, "Gi5")
     os.environ["NETDISCO_DSN"] = dsn
     fields = connector.load_mapping("none")
     topology = connector.topology()
@@ -77,7 +89,9 @@ def main(dsn):
         {(SW2, "Gi24"), (SW2, "Gi23"), (SW2, "Po9")},
     )
     expect(
-        "one device that announces itself is not", topology["doubtful"], {(SW1, "Gi3"), (SW1, "Gi24")}
+        "one device that announces itself is not, nor is an access point",
+        topology["doubtful"],
+        {(SW1, "Gi3"), (SW1, "Gi24"), (SW1, "Gi5"), (SW2, "Gi5")},
     )
     found = endpoints.locate(
         connector.records(connector.read(fields)[0], fields),
@@ -95,6 +109,8 @@ def main(dsn):
             PC: (SW1, "Gi2"),
             AXIS: (SW1, "Gi3"),
             SERVER: (SW1, "Po1"),
+            DESK: (SW2, "Gi6"),  # not where the wireless bridge shows it
+            WIFI: (SW1, "Gi5"),
         },
     )
     print("NETDISCO PASSED")

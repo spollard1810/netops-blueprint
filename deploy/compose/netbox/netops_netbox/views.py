@@ -1,8 +1,14 @@
 """Read-only pages from NetBox's generic views: the endpoint list, one endpoint, and the same table as a tab on a
-switch and on a port."""
+switch and on a port. And what a push would change, marked in the switch's own configuration: a tab on the switch, and one
+page for all switches of the active branch."""
 
 from dcim.models import Device, Interface
 from django import forms
+from django.conf import settings
+from django.contrib.auth.mixins import PermissionRequiredMixin
+from django.core.paginator import Paginator
+from django.shortcuts import render
+from django.views.generic import View
 from netbox.forms import NetBoxModelFilterSetForm
 from netbox.object_actions import BulkExport
 from netbox.ui import attrs, layout, panels
@@ -10,8 +16,9 @@ from netbox.views import generic
 from utilities.forms.fields import DynamicModelMultipleChoiceField
 from utilities.forms.rendering import FieldSet
 from utilities.forms.widgets import DateTimePicker
-from utilities.views import ViewTab, register_model_view
+from utilities.views import ConditionalLoginRequiredMixin, ViewTab, register_model_view
 
+from . import preview, sections
 from .filtersets import EndpointFilterSet
 from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
 from .tables import EndpointTable
@@ -112,3 +119,67 @@ class DeviceEndpointsView(_EndpointsTab):
 class InterfaceEndpointsView(_EndpointsTab):
     queryset = Interface.objects.all()
     tab = _tab()
+
+
+def _planned(device):
+    found = preview.preview(device, settings.PLUGINS_CONFIG["netops_netbox"]["observed_source"])
+    rows = found.get("rows") or []
+    return found | {
+        "added": sum(mark == "+" for mark, _ in rows),
+        "removed": sum(mark == "-" for mark, _ in rows),
+    }
+
+
+def _branch():
+    from netbox_branching.contextvars import active_branch
+
+    return active_branch.get()
+
+
+@register_model_view(Device, "netops_planned", path="planned-config")
+class PlannedConfigView(generic.ObjectView):
+    """The switch's last fetched configuration with the lines a push would remove and add."""
+
+    queryset = Device.objects.all()
+    template_name = "netops_netbox/planned.html"
+    additional_permissions = ["core.view_datafile"]
+    tab = ViewTab(
+        label="Planned config",
+        permission="core.view_datafile",
+        visible=lambda device: bool(device.platform and device.platform.slug in sections.HIER_OS),
+        weight=2100,
+    )
+
+    def get_extra_context(self, request, instance):
+        found = _planned(instance)
+        only = "changes" in request.GET
+        if only and "rows" in found:
+            found["rows"] = sections.changed_blocks(found["rows"])
+        return {
+            "found": found,
+            "only": only,
+            "branch": _branch(),
+            "managed": instance.tags.filter(slug=sections.MANAGED).exists(),
+        }
+
+
+class BranchChangesView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View):
+    """Every switch the active branch changes, with only the blocks that change."""
+
+    permission_required = ("dcim.view_device", "core.view_datafile")
+
+    def get(self, request):
+        branch = _branch()
+        ids = [device.pk for device in preview.devices_changed(branch)] if branch else []
+        devices = Device.objects.restrict(request.user, "view").filter(
+            pk__in=ids, platform__slug__in=sections.HIER_OS
+        )
+        page = Paginator(devices.order_by("name"), 25).get_page(request.GET.get("page"))
+        found = [_planned(device) for device in page]
+        for item in found:
+            item["rows"] = sections.changed_blocks(item.get("rows") or [])
+        return render(
+            request,
+            "netops_netbox/branch_changes.html",
+            {"branch": branch, "page": page, "found": found},
+        )

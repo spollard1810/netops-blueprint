@@ -5,6 +5,16 @@ menu = PluginMenu(
     groups=(
         ("Overview", (PluginMenuItem(link="plugins:netops_netbox:home", link_text="Start"),)),
         (
+            "Changes",
+            (
+                PluginMenuItem(
+                    link="plugins:netops_netbox:branch_changes",
+                    link_text="Changes in this branch",
+                    permissions=["dcim.view_device", "core.view_datafile"],
+                ),
+            ),
+        ),
+        (
             "Where is it plugged in?",
             (
                 PluginMenuItem(

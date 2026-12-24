@@ -43,7 +43,7 @@ def unpack(path, folder):
 
 
 def propose(files, branch, title, body):
-    """The web address of a new pull request with these {path: text}."""
+    """The number of a new pull request with these {path: text}."""
     base = endpoint("GITEA_URL") + REPOSITORY
     headers = {"Authorization": "token " + os.environ["GITEA_TOKEN"]}
 
@@ -72,4 +72,4 @@ def propose(files, branch, title, body):
         json={"branch": "main", "new_branch": branch, "message": title, "files": changes},
     )
     made = call("POST", "/pulls", json={"base": "main", "head": branch, "title": title, "body": body})
-    return made["html_url"]
+    return made["number"]

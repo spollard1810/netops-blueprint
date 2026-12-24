@@ -656,6 +656,23 @@ def try_snmp(address, login, per_vlan=False):
     return done.strip("\n").split("\t") if "\t" in done else None
 
 
+def one_first(attempt, items, refused, limit=3):
+    """[attempt(item)], in order. One at a time until an item accepts the login, then four; after `limit` refusals and no
+    success the rest is None: a mistyped password must not lock the account on the login server."""
+    done, items = [], list(items)
+    for item in items:
+        done.append(attempt(item))
+        if not refused(done[-1]):
+            with ThreadPoolExecutor(4) as pool:
+                return done + list(pool.map(attempt, items[len(done) :]))
+        if len(done) == limit:
+            break
+    return done + [None] * (len(items) - len(done))
+
+
+REFUSED = "SSH refused the login"
+
+
 def try_ssh(address, user, secret, platform=""):
     """(what is wrong or "", hostname from the configuration)"""
     commands = (*COMMANDS.get(platform, ("show version",)), "show running-config")
@@ -693,7 +710,7 @@ def read_ssh(answers, said):
         offer = re.search(r"Their offer: (\S+)", said)
         return f"the switch only offers old SSH methods ({offer[1] if offer else 'unknown'})", ""
     if re.search(r"^(?:\S+@\S+: )?Permission denied", said, re.M):
-        return "SSH refused the login", ""
+        return REFUSED, ""
     if re.search(r"^(?:ssh: |kex_exchange_|Connection |Received disconnect)", said, re.M):
         return "no SSH connection", ""
     return "signed in, but may not read the configuration (show running-config)", ""
@@ -880,8 +897,19 @@ class Logins(Step):
                 "NO" if snmp and snmp[2] else "",
             )
 
-        with ThreadPoolExecutor(4) as pool:
-            tried = list(pool.map(attempt, devices))
+        tried = one_first(attempt, devices, lambda row: REFUSED in row[3])
+        tried = [
+            row
+            or (
+                device["name"],
+                device["address"],
+                "",
+                "NO: not tried, the others refused the login",
+                "",
+                "",
+            )
+            for row, device in zip(tried, devices, strict=True)
+        ]
         rows, blind = [row[:5] for row in tried], [row[0] for row in tried if row[5]]
         columns = ("Device", "Address", "Name by SNMP", "Name by SSH", "It says it is")
         works = [row for row in rows if not row[2].startswith("NO:") and not row[3].startswith("NO:")]

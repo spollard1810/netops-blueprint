@@ -122,6 +122,44 @@ class Sections(unittest.TestCase):
             "rollback removes the new VLAN",
         )
 
+    def test_the_whole_configuration_with_only_the_changes_marked(self):
+        intended = (
+            RUNNING.replace("access vlan 10", "access vlan 20")
+            .replace("   description to leaf-02\n", "")
+            .replace(
+                "interface Ethernet4\n", "interface Ethernet4\n   description spare\n   shutdown\n"
+            )
+            .replace("!\nvlan 20\n", "!\nvlan 15\n   name printers\n!\nvlan 20\n")
+        )
+        rows = sections.highlight(RUNNING, STANDARD, intended)
+        self.assertEqual("".join(f"{line}\n" for mark, line in rows if mark != "+"), RUNNING)
+        self.assertEqual(
+            [row for row in rows if row[0] != " "],
+            [
+                ("+", "vlan 15"),
+                ("+", "   name printers"),
+                ("-", "   switchport access vlan 10"),
+                ("+", "   switchport access vlan 20"),
+                ("-", "   description to leaf-02"),
+                ("+", "   description spare"),
+                ("+", "   shutdown"),
+            ],
+        )
+        after = "".join(f"{line}\n" for mark, line in rows if mark != "-")
+        self.assertEqual(sections.plan("eos", STANDARD, after, intended)["changes"], [])
+        self.assertIn("interface Ethernet4", [line for _, line in sections.changed_blocks(rows)])
+        self.assertNotIn("hostname leaf-01", [line for _, line in sections.changed_blocks(rows)])
+        same = sections.highlight(RUNNING, STANDARD, RUNNING)
+        self.assertEqual({mark for mark, _ in same}, {" "})
+        self.assertEqual(sections.changed_blocks(same), [])
+
+    def test_a_removed_vlan_is_marked_even_when_the_switch_prints_it_in_a_group(self):
+        running = "vtp mode transparent\nvlan 20,30\n!\ninterface GigabitEthernet1/0/1\n switchport trunk allowed vlan 1-5\n switchport trunk allowed vlan add 9\n switchport mode trunk\nend\n"
+        standard = yaml.safe_load((ROOT / "standards/platforms/ios.yml").read_text("utf-8"))["standard"]
+        rows = sections.highlight(running, standard, running.replace("vlan 20,30", "vlan 20"))
+        self.assertEqual([row for row in rows if row[0] != " "], [("-", "vlan 30")])
+        self.assertIn((" ", " switchport trunk allowed vlan add 9"), rows, "printed as the switch does")
+
     def test_a_port_missing_on_either_side_is_refused_not_negated(self):
         missing = RUNNING.replace("interface Ethernet4\n", "")
         with self.assertRaisesRegex(ValueError, "on the switch, not in NetBox: interface Ethernet4"):

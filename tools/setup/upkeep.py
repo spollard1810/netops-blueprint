@@ -486,6 +486,13 @@ def configurations(notes, now):
         'cd /var/lib/oxidized/archive-state && for f in *.json; do [ ! -e "$f" ] || jq -c --arg n "${f%.json}" '
         "'[$n, .archived]' \"$f\"; done"
     )
+    if refused := inside(
+        "oxidized", "sh", "-c", "cat /run/oxidized/home/login-refused 2>/dev/null", check=False
+    ):
+        return (
+            f"backups have stopped: {refused.strip()} refused the switch login. One switch is tried every hour, so that the "
+            "account is not locked. Enter the right password: sh setup.sh onboard, step 6"
+        )
     listed, _, saved = inside("oxidized", "sh", "-c", look).partition("\n\n")
     rows = (json.loads(line) for line in saved.splitlines() if line)
     times = {name: datetime.fromisoformat(when) for name, when in rows}

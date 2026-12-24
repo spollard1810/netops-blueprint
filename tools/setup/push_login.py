@@ -6,12 +6,11 @@ person has looked at. Run it again after more switches got a baseline, or with a
 
 import getpass
 import re
-from concurrent.futures import ThreadPoolExecutor
 
 from netops.sections import MANAGED
 
 from .services import Stopped, Vault, inside, netbox
-from .steps import ssh_answers
+from .steps import one_first, ssh_answers
 
 
 def switches():
@@ -48,6 +47,9 @@ def recorded(addresses):
     return lines, prints
 
 
+REFUSED = "refused the login"
+
+
 def problem(address, user, secret, known):
     """What keeps this login from changing the switch, or ""."""
     answers, said = ssh_answers(address, user, secret, ("show privilege",), known)
@@ -59,7 +61,7 @@ def problem(address, user, secret, known):
             "shows another host key than before: was it replaced? targets forget (docs/connectors.md)"
         )
     return (
-        "refused the login"
+        REFUSED
         if "Permission denied" in said
         else "no usable answer: " + (said.strip()[-80:] or "none")
     )
@@ -96,8 +98,13 @@ def main():
     def attempt(item):
         return item[0], problem(item[1], user, secret, "\n".join(lines[item[1]]))
 
-    with ThreadPoolExecutor(8) as pool:
-        wrong = {name: why for name, why in pool.map(attempt, sorted(found.items())) if why}
+    names = sorted(found.items())
+    tried = one_first(attempt, names, lambda row: row[1] == REFUSED)
+    results = [
+        row or (name, "not tried, the others refused the login")
+        for row, (name, _) in zip(tried, names, strict=True)
+    ]
+    wrong = {name: why for name, why in results if why}
     for name in sorted(found):
         print(f"  {'WRONG' if name in wrong else 'ok   '} {name} {wrong.get(name, '')}")
     if len(wrong) == len(found):
