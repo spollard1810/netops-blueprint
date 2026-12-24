@@ -10,7 +10,10 @@ Gitea, Semaphore, OpenBao, Caddy, PostgreSQL.
 | Know what is in the network | brings in devices, sites and buildings from SolarWinds, Prisma SD-WAN and Meraki, every hour |
 | See what changed on a switch | keeps every configuration version, encrypted, and shows differences |
 | Keep to a standard | compares every switch with it and lists what deviates |
-| Change ports and VLANs | in NetBox: edit in a branch, review, merge, plan, push. Checked, rolled back when it fails |
+| Change ports, VLANs and 802.1X | in NetBox: edit in a branch, review, merge, plan, push. Checked, undone by the switch itself when it fails |
+| Do it on many switches | one plan, then one switch after another; stops at the first that does not work. Also for NTP, SNMP and the rest of the standard, firmware, and a site that is sold |
+| Restart a port, or the camera behind it | a button on the port in NetBox |
+| Let things happen by themselves | Node-RED: a flow you draw, started by NetBox or a switch's syslog message |
 
 Nothing about your company is in this repository. You enter it on the server.
 
@@ -25,7 +28,7 @@ sh setup.sh check     # is this server suitable? changes nothing
 sh setup.sh           # install, then the screens that connect your network
 ```
 
-Until you set up pushes, no login here can change a device.
+Until you store a login for changes, nothing here can change a switch.
 
 ## Read on
 
