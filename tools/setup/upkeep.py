@@ -293,8 +293,6 @@ def renew():
             "write", "-field=token", "auth/approle/login", "-", data=login
         )  # works, or stops here
         semaphore.set_secret(project, secret)
-    if (STATE / "identity" / "sync" / "login.json").exists():
-        script("openbao.sh", "approle", "collector")
 
 
 # Logins of other systems, which nobody here can renew: where each is changed (docs/setup.md, Change a login).

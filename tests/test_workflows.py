@@ -10,10 +10,9 @@ from unittest.mock import patch
 import pyrage
 from jsonschema import ValidationError
 
-from netops import backup, change, collectors, config_diff, diode, netbox
+from netops import backup, change, collectors, config_diff, netbox
 from netops.catalog import components, definition
 from netops.snippets import render
-from netops_inventory import source
 from netops_inventory.model import Facts, inventory, load
 
 EX = Path("examples")
@@ -74,17 +73,6 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             definition(Path("catalog"), DEV[0], Facts("other", "ABC", "1"))
 
-    def test_swis_identity_and_collision(self):
-        rows = load(EX.parent / "connectors/solarwinds/sample.json")
-        rows[0]["IPAddress"] = "192.0.2.250"
-        self.assertEqual(source.proposal(DEV, rows[::-1])[0]["address"], "192.0.2.250")
-        for bad in (rows[1:], rows + [rows[0]], rows + [{"NodeID": 123}]):
-            with self.assertRaises(ValueError):
-                source.proposal(DEV, bad)
-        rows[1]["IPAddress"] = rows[0]["IPAddress"]
-        with self.assertRaises(ValueError):
-            source.proposal(DEV, rows)
-
     def test_switch_parsing(self):
         for d in DEV[:5]:
             self.assertEqual(
@@ -116,11 +104,6 @@ class InventoryTests(unittest.TestCase):
         facts, config = collectors.collect(DEV[5], backup=True)
         self.assertEqual(facts, Facts(**RAW["fw-01"]))
         self.assertIn(b"<devices", config)
-        entities = diode.entities(
-            [(DEV[6], Facts(**RAW["wan-01"] | {"interfaces": ["port1"]}), list(records())[6][2])]
-        )
-        self.assertEqual(len(entities), 2)
-        self.assertEqual(entities[0].device.name, "wan-01")
 
     @patch.dict(os.environ, NETBOX_URL="https://netbox.invalid", NETBOX_TOKEN="test")
     def test_additive_plan(self):

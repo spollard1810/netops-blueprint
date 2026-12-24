@@ -10,7 +10,6 @@ from unittest.mock import patch
 import yaml
 
 from connectors.solarwinds import connector as swis
-from connectors.solarwinds import intake
 from netops import bootstrap, camera_sync, collectors, refresh, topology
 from netops_inventory import cameras, netdisco
 from netops_inventory.model import Device, inventory, load
@@ -211,12 +210,12 @@ class Brownfield(unittest.TestCase):
     )
     @patch("netops.refresh.source.request")
     @patch("netops.refresh.observed")
-    def test_refresh_cooldown_backpressure_and_action(self, observed, request):
+    def test_refresh_waits_its_turn(self, observed, request):
         def reply(value):
             return SimpleNamespace(json=lambda: value)
 
-        def run(reason="event"):
-            return refresh.enqueue(SW, self.pin, reason)["status"]
+        def run():
+            return refresh.enqueue(SW)["status"]
 
         observed.return_value = 59
         self.assertEqual(run(), "recent")
@@ -244,17 +243,6 @@ class Brownfield(unittest.TestCase):
             request.call_args.kwargs["json"], [{"device": SW.address, "action": "macsuck"}]
         )
         self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "short-lived")
-        with self.assertRaises(ValueError):
-            run("gateway")
-        with self.assertRaises(ValueError):
-            run("portcontrol")
-        request.side_effect = [login, room, reply([]), reply({"success": True})]
-        self.assertEqual(
-            refresh.enqueue(DEV[1], self.policy["switches"]["core-01"], "gateway")["status"], "queued"
-        )
-        self.assertEqual(
-            request.call_args.kwargs["json"], [{"device": DEV[1].address, "action": "arpnip"}]
-        )
 
     @patch("netops.refresh.time.sleep")
     @patch("netops.refresh.enqueue")
@@ -353,29 +341,15 @@ class Brownfield(unittest.TestCase):
 
     @patch.dict(os.environ, SWIS_URL="https://swis.invalid", SWIS_USER="lab", SWIS_PASSWORD="lab")
     @patch("connectors.solarwinds.connector.request")
-    def test_complete_swis_pages_and_conflicts(self, request):
+    def test_complete_swis_pages(self, request):
         def reply(rows):
             return SimpleNamespace(json=lambda: {"results": rows})
 
         rows = load(EX.parent / "connectors/solarwinds/sample.json")
         total = reply([{"Total": len(rows)}])
         request.side_effect = [total, reply(rows[:5]), reply(rows[5:]), total]
-        self.assertEqual(swis.snapshot(), rows)
+        self.assertEqual(swis.collect_nodes(swis.Client().query), rows)
         self.assertEqual(request.call_args_list[2].kwargs["json"]["parameters"]["cursor"], 5)
         request.side_effect = [total, reply(rows[:5]), reply([])]
         with self.assertRaises(ValueError):
-            swis.snapshot()
-        rows[0]["IPAddress"] = rows[1]["IPAddress"]
-        rows[2]["IPAddress"] = "192.0.2.222"
-        rows[3]["IPAddress"] = None
-        rows[-1]["NodeID"] = 111
-        self.assertEqual(intake.assess(rows, DEV)["candidates"][-1]["review"], "address-conflict")
-        rows[-1]["IPAddress"] = "192.0.2.223"
-        result = intake.assess(rows, DEV)
-        self.assertEqual(result["not_in_export"], ["13"])
-        self.assertEqual(
-            [r["review"] for r in result["candidates"][:4]],
-            ["address-conflict", "address-conflict", "changed-address", "address-conflict"],
-        )
-        self.assertEqual(result["candidates"][-1]["review"], "new")
-        self.assertNotIn("password", str(result))
+            swis.collect_nodes(swis.Client().query)

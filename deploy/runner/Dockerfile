@@ -1,4 +1,4 @@
-# Semaphore runner image: the one place jobs execute (replaces the AWX execution environment).
+# Semaphore runner image: the one place jobs execute.
 #   * semaphore runner binary from the official image (static Go binary, same version as the server);
 #   * a Python venv built only from uv.lock: netops, ansible-core, ansible-pylibssh, hvac (OpenBao lookups);
 #   * the Ansible collections pinned in automation/collections.yml.
@@ -30,7 +30,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
 RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
     cd /tmp/src \
- && SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv sync --locked --no-dev --no-editable --package netops-blueprint --extra diode --extra runner \
+ && SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv sync --locked --no-dev --no-editable --package netops-blueprint --extra runner \
  && rm -rf /tmp/src /usr/local/bin/uv \
  && chmod -R a+rX /opt/netops
 ENV PATH=/opt/netops/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 \

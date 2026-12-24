@@ -3,9 +3,8 @@
 # netbox.netbox.netbox_custom_field / netbox_custom_field_choice_set (NetBox 4.x `object_types`).
 # Edit a definition here, run automation/netbox-objects.yml in check mode and review the diff (see gitops/README.md).
 # Not settable through the collection (set once in the NetBox UI if wanted): `ui_visible` (NetBox default
-# `always`; the former Python used `if-set`), `is_cloneable` and choice-set `choice_colors`.
-# Field names are read and written by netops code (camera_sync, tools.poller,
-# automation/reconcile.py): rename only together with that code; tests/test_gitops.py checks the names.
+# `always`), `is_cloneable` and choice-set `choice_colors`.
+# Field names are read and written by netops code (netops/camera_sync.py, netops/onboarding.py): rename only together with that code; tests/test_gitops.py checks the names.
 
 custom_field_choice_sets:
   - name: Network diagnostics - observation
@@ -17,7 +16,7 @@ custom_field_choice_sets:
       - [review, Review]
 
 custom_fields:
-  # SolarWinds identity binding (automation/reconcile.py, tools/poller.py)
+  # Which SolarWinds node a device is (netops/onboarding.py)
   - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_model, label: orion_model, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}

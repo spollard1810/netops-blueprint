@@ -1,4 +1,4 @@
-# Semaphore UI Community: the job scheduler and run history (replaces AWX). The server only stores
+# Semaphore UI Community: the job scheduler and run history. The server only stores
 # projects, templates and history in Postgres database `semaphore`; tasks run on the `runner`
 # service (services/runner.yaml), never inside this container (SEMAPHORE_USE_REMOTE_RUNNER).
 # Objects (projects, templates, schedules, variable groups) are created from Git by

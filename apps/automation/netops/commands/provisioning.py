@@ -2,10 +2,6 @@
 
 from pathlib import Path
 
-import yaml
-
-from connectors.solarwinds import connector as swis
-from netops_inventory import source
 from netops_inventory.model import Facts, load
 
 from .. import change, provision, solarwinds
@@ -13,11 +9,10 @@ from ..catalog import components, definition
 from ..snippets import render
 from . import emit
 
-NAMES = ("solarwinds", "register", "identity", "solarwinds-add", "validate", "render")
+NAMES = ("register", "identity", "solarwinds-add", "validate", "render")
 
 
 def register(job):
-    job("solarwinds", sample=True)
     for name in ("register", "identity", "solarwinds-add"):
         cmd = job(name, write=True)
         cmd.add_argument("ticket", type=Path)
@@ -49,10 +44,6 @@ def run(args, devices, device):
                         order, hardware, devices, args.approve, expected_device_id=args.netbox_id
                     )
                 )
-        case "solarwinds":
-            devices = [d for d in devices if d.source_id]
-            raw = load(args.sample) if args.sample else swis.approved_nodes(devices)
-            print(yaml.safe_dump(source.proposal(devices, raw), sort_keys=False), end="")
         case "validate":
             raw = load(args.facts)
             if raw.keys() != {d.name for d in devices}:

@@ -116,6 +116,12 @@ class Choice(unittest.TestCase):
             ):
                 self.chosen(f"read_from_cloudvision: {wrong}")
 
+    def test_a_mistyped_host_key_rule_stops_instead_of_recording(self):
+        self.assertFalse(self.chosen("new_host_keys: refuse")("leaf-01", "harbor"))
+        for wrong in ("Refuse", "no", "refused"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "must be record or refuse"):
+                self.chosen(f"new_host_keys: {wrong}")
+
     def test_only_arista_switches_change_how_they_are_read(self):
         devices = inventory(EXAMPLE)
         ssh = oxidized.targets(devices)

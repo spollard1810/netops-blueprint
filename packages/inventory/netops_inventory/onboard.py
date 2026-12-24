@@ -47,6 +47,9 @@ def _settings(path):
         raise ValueError(
             f"{path}: cloudvision_exceptions needs a last day per switch: {{access-01: 2026-01-31}}"
         )
+    # Whether backups may record a new switch's SSH key on first contact; deploy/compose/oxidized/targets.sh does it.
+    if settings.get("new_host_keys", "record") not in ("record", "refuse"):
+        raise ValueError(f"{path}: new_host_keys must be record or refuse")
     return settings
 
 
@@ -56,14 +59,6 @@ def source_owns_site(path):
     if owner not in ("source", "netbox"):
         raise ValueError(f"{path}: site_owner must be source or netbox")
     return owner == "source"
-
-
-def records_host_keys(path):
-    """Whether backups may record a new switch's SSH key on first contact (`new_host_keys: record`, the default)."""
-    choice = _settings(path).get("new_host_keys", "record")
-    if choice not in ("record", "refuse"):
-        raise ValueError(f"{path}: new_host_keys must be record or refuse")
-    return choice == "record"
 
 
 def cloudvision_exception(path, name, today=None):

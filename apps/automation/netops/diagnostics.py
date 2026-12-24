@@ -37,8 +37,6 @@ def profile(config):
         "switches",
         "style_existing",
         "netdisco",
-        "awx",
-        "http_template",
         "readers",
     }:
         raise ValueError("unknown diagnostics setting")
@@ -47,29 +45,19 @@ def profile(config):
     roles = [identifier(r) for r in (config["camera"], config["recorder"], *config["switches"])]
     if len(set(roles)) != len(roles) or not isinstance(config.get("style_existing", False), bool):
         raise ValueError("overlapping roles or invalid style policy")
-    for key in ("netdisco", "awx"):
-        if key in config:
-            origin = config[key]
-            url = urlsplit(origin)
-            if (
-                url.scheme != "https"
-                or not url.hostname
-                or url.username is not None
-                or origin != f"https://{url.netloc}"
-                or not all(c.isascii() and (c.isalnum() or c in ".-:[]") for c in url.netloc)
-            ):
-                raise ValueError(
-                    "diagnostic links require an HTTPS origin without credentials or paths"
-                )
-            if url.port == 0:
-                raise ValueError("invalid port")
-    if "awx" in config or "http_template" in config:
+    if "netdisco" in config:
+        origin = config["netdisco"]
+        url = urlsplit(origin)
         if (
-            "awx" not in config
-            or type(config.get("http_template")) is not int
-            or config["http_template"] < 1
+            url.scheme != "https"
+            or not url.hostname
+            or url.username is not None
+            or origin != f"https://{url.netloc}"
+            or not all(c.isascii() and (c.isalnum() or c in ".-:[]") for c in url.netloc)
         ):
-            raise ValueError("configure AWX origin and HTTP job template together")
+            raise ValueError("diagnostic links require an HTTPS origin without credentials or paths")
+        if url.port == 0:
+            raise ValueError("invalid port")
     for group, sites in config["readers"].items():
         label(group, 70)
         if (
@@ -166,13 +154,6 @@ def _links(cfg):
             "Switch ports",
             conditional(switch + " and object.primary_ip", "Netdisco ports"),
             cfg["netdisco"] + "/device?tab=ports&q={{ object.primary_ip.address.ip | urlencode }}",
-        )
-    if "awx" in cfg:
-        yield (
-            DEVICE,
-            "Camera HTTP",
-            conditional(camera + " and object.cf.cam_ip", "HTTP check in AWX"),
-            f"{cfg['awx']}/#/templates/job_template/{cfg['http_template']}/details",
         )
 
 

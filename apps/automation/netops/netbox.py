@@ -121,10 +121,8 @@ class NetBox:
         self.loaded_types.add(tid)
         return tid
 
-    def reconcile(self, device, facts, row, *, types_only=False):
+    def reconcile(self, device, facts, row):
         tid = self.hardware(row)
-        if types_only:
-            return
         body = {"name": device.name, "serial": facts.serial, "device_type": tid, "status": "active"}
         for key, path in [("site", "sites"), ("role", "device-roles"), ("platform", "platforms")]:
             name = getattr(device, key)
@@ -182,11 +180,11 @@ class NetBox:
             self.write("PATCH", f"dcim/devices/{obj['id']}", {key: ip["id"]})
 
 
-def sync(records, *, apply=False, types_only=False, expected=None):
+def sync(records, *, apply=False, expected=None):
     def run(write):
         api = NetBox(write)
         for device, facts, row in records:
-            api.reconcile(device, facts, row, types_only=types_only)
+            api.reconcile(device, facts, row)
         return api.actions
 
     plan = run(False)

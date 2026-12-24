@@ -1,4 +1,4 @@
-"""AXIS inventory only. Supports the reviewed recorder registry and appliance feeds."""
+"""AXIS inventory only. Reads the recorders in inventory/cameras.yml."""
 
 import os
 from ipaddress import ip_address
@@ -60,13 +60,3 @@ def read_nvr(name, recorder):
         "GET", origin.removesuffix("/axis-cgi/") + LIST_PATH, params={"schemaversion": 2}, auth=auth
     )
     return parse_inventory(response.content, name)
-
-
-def fetch(name, client, send, secret):
-    if set(secret) == {"username", "password"}:
-        client.auth = HTTPDigestAuth(secret["username"], secret["password"])
-    elif set(secret) == {"key"}:
-        client.headers["Authorization"] = "Bearer " + secret["key"]
-    else:
-        raise ValueError("AXIS requires digest credentials or a supported bearer key")
-    return parse_inventory(send(LIST_PATH, params={"schemaversion": 2}), name)

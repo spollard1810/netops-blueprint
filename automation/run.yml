@@ -10,8 +10,6 @@
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
     automation_dir: "{{ playbook_dir }}"
     root: "{{ playbook_dir | dirname }}"
-    # Directories mounted in the runner container (deploy/compose); names are used by argv in catalog.yml.
-    observations_dir: "{{ lookup('ansible.builtin.env', 'NETOPS_OBSERVATIONS', default='/srv/observations') }}"
   tasks:
     - name: Validate the launch answers against the catalog
       ansible.builtin.include_tasks: _survey.yml

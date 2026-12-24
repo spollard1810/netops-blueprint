@@ -1,10 +1,9 @@
 """Reader for automation/secrets.yml (the single list of job credentials) and the OpenBao policies built from it.
 
-`python -m tools.credentials mount | policy read|auto|write|collector|editor|admin | paths` is called by
-automation/openbao.sh.
+`python -m tools.credentials mount | policy read|auto|write|editor|admin` is called by automation/openbao.sh.
 Policies: read = every path except */write (project NetOps), auto = only what the jobs that run by themselves need, never
 a switch login (project NetOps automatic), write = every path (project NetOps write),
-collector = feed-source credentials for `netopsctl sync`, editor = may store values but never read them back,
+editor = may store values but never read them back,
 admin = everything, for the people who run the platform (instead of the first root token, which is deleted).
 """
 
@@ -23,8 +22,8 @@ FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@(?:file|optional))?")
 
 def load(path=FILE):
     doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if doc.keys() != {"mount", "collector", "paths", "jobs"}:
-        raise ValueError("secrets.yml needs exactly mount, collector, paths and jobs")
+    if doc.keys() != {"mount", "paths", "jobs"}:
+        raise ValueError("secrets.yml needs exactly mount, paths and jobs")
     for name, fields in doc["paths"].items():
         if not PATH.fullmatch(name) or not isinstance(fields, dict) or not fields:
             raise ValueError(f"{name}: expected <class>/<name> with ENV_VAR: field pairs")
@@ -60,8 +59,6 @@ def automatic(doc, catalog=CATALOG):
     for name, job in jobs.items():
         if job.get("approval") == "reviewed-policy-file":
             paths.update(doc["jobs"][name])
-            if "playbook" in job:  # reconcile plans when its file says so
-                paths.update(job_paths(doc, name, plan=True))
     if found := sorted(path for path in paths if path.startswith("devices/")):
         raise ValueError(f"jobs that run by themselves may not log in to switches: {found}")
     return sorted(paths)
@@ -84,8 +81,6 @@ def policy(doc, role):
         ]
     elif role == "auto":
         lines = [rule.format(mount, _glob(p), '"read"') for p in automatic(doc)]
-    elif role == "collector":
-        lines = [rule.format(mount, doc["collector"] + "/*", '"read"')]
     elif role == "editor":
         lines = [
             rule.format(mount, "*", '"create", "update"'),
@@ -96,7 +91,7 @@ def policy(doc, role):
             'path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }'
         ]
     else:
-        raise ValueError("role is read, auto, write, collector, editor or admin")
+        raise ValueError("role is read, auto, write, editor or admin")
     return "\n".join(lines) + "\n"
 
 
@@ -104,12 +99,9 @@ if __name__ == "__main__":
     cfg = load()
     if sys.argv[1:] == ["mount"]:
         print(cfg["mount"])
-    elif sys.argv[1:] == ["paths"]:
-        for name, fields in cfg["paths"].items():
-            print(name, " ".join(f.partition("@")[0] for f in fields.values()))
     elif len(sys.argv) == 3 and sys.argv[1] == "policy":
         print(policy(cfg, sys.argv[2]), end="")
     else:
         raise SystemExit(
-            "usage: python -m tools.credentials mount | paths | policy read|auto|write|collector|editor|admin"
+            "usage: python -m tools.credentials mount | policy read|auto|write|editor|admin"
         )

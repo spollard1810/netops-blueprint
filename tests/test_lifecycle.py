@@ -8,11 +8,8 @@ from unittest.mock import patch
 
 import yaml
 
-from connectors.solarwinds import connector as swis
-from connectors.solarwinds import intake
 from lab.swis import simulator
 from netops import change, config_diff, provision, solarwinds
-from netops_inventory import source
 from netops_inventory.model import inventory, load
 
 ROOT = Path("examples")
@@ -33,7 +30,6 @@ class Enrollment(unittest.TestCase):
             def execute(order, digest=None):
                 return solarwinds.enroll(order, MODEL, DEVICES, digest)
 
-            self.assertEqual(len(swis.approved_nodes(DEVICES)), 13)
             with self.assertRaisesRegex(ValueError, "admission ID"):
                 solarwinds.enroll(ORDER, MODEL, DEVICES, None, expected_device_id=999)
             plan = execute(ORDER)
@@ -56,15 +52,6 @@ class Enrollment(unittest.TestCase):
             self.assertEqual(report["inventory_proposal"]["source_id"], "14")
             self.assertEqual(len(state.pollers), 4)
             self.assertEqual(execute(pinned, execute(pinned)["sha256"])["status"], "already converged")
-            submitted = replace(ORDER.device, source_id="14")
-            self.assertEqual(
-                source.proposal([submitted], swis.approved_nodes([submitted]))[0]["address"],
-                submitted.address,
-            )
-            self.assertEqual(
-                intake.assess(swis.snapshot(), [*DEVICES, submitted])["candidates"][-1]["review"],
-                "known-mapping",
-            )
             state.pollers[0]["Enabled"] = False
             with self.assertRaisesRegex(ValueError, "disabled"):
                 execute(pinned)

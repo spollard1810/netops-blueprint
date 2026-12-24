@@ -11,12 +11,12 @@ from zoneinfo import ZoneInfo
 from netops_inventory import netdisco, source
 
 
-def observed(device, serial, action="macsuck"):
+def observed(device, serial=None):
+    """Seconds since Netdisco last read this switch's MAC table."""
     rows = netdisco.query(
-        """SELECT serial, extract(epoch FROM (now() -
-            (CASE WHEN %s='macsuck' THEN last_macsuck ELSE last_arpnip END AT TIME ZONE %s))) AS age
+        """SELECT serial, extract(epoch FROM (now() - (last_macsuck AT TIME ZONE %s))) AS age
             FROM device WHERE ip=%s::inet""",
-        (action, os.getenv("NETDISCO_TIMEZONE", "UTC"), device.address),
+        (os.getenv("NETDISCO_TIMEZONE", "UTC"), device.address),
     )
     if len(rows) != 1 or (serial is not None and rows[0]["serial"] != serial):
         raise ValueError("Netdisco device missing or serial mismatch")
@@ -39,12 +39,12 @@ def _login():
 
 def now(device, timeout=120):
     """Read the switch's MAC table and wait until Netdisco has stored it."""
-    outcome = enqueue(device, {"serial": None}, "operator")
+    outcome = enqueue(device)
     if outcome["status"] in ("recent", "deferred"):
         return outcome
     deadline = time.monotonic() + timeout
     # The age only grows until a new read is stored.
-    while (age := observed(device, None)) >= outcome["last_success_age_s"]:
+    while (age := observed(device)) >= outcome["last_success_age_s"]:
         if time.monotonic() > deadline:
             raise RuntimeError(f"Netdisco did not finish reading {device.name} in {timeout} s")
         time.sleep(3)
@@ -77,16 +77,9 @@ def discover(devices, limit=50):
     }
 
 
-def enqueue(device, pin, reason):
-    if reason not in {"operator", "event", "gateway"}:
-        raise ValueError("unknown refresh reason")
-    if reason == "event" and not pin["ports"]:
-        raise ValueError("not an event-enabled switch")
-    if reason == "gateway" and not pin.get("gateway"):
-        raise ValueError("not an approved gateway")
-    action = "arpnip" if reason == "gateway" else "macsuck"
-    age = observed(device, pin["serial"], action)
-    outcome = {"device": device.name, "action": action, "last_success_age_s": age}
+def enqueue(device):
+    age = observed(device)
+    outcome = {"device": device.name, "last_success_age_s": age}
     if age < 60:
         return {**outcome, "status": "recent"}
     base = source.endpoint("NETDISCO_URL") + "/api/v1/queue/"
@@ -94,7 +87,7 @@ def enqueue(device, pin, reason):
     status = source.request("GET", base + "status", headers=headers, params={"since": "5m"}).json()
     if status["queued"] + status["running"] >= 20:
         return {**outcome, "status": "deferred"}
-    job = {"device": device.address, "action": action}
+    job = {"device": device.address, "action": "macsuck"}
     recent = source.request("GET", base + "jobs", headers=headers, params={**job, "limit": 1}).json()
     if recent:
         last = recent[0]

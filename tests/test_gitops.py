@@ -113,9 +113,8 @@ class NetBoxData(unittest.TestCase):
     def test_fields_match_the_names_netops_code_reads_and_writes(self):
         fields = names(NETBOX["custom_fields"])
         self.assertLessEqual(set(camera_sync.FIELDS), fields)
-        self.assertLessEqual(
-            set(re.findall(r"\borion_[a-z]+\b", (ROOT / "automation/reconcile.py").read_text())), fields
-        )
+        code = (ROOT / "apps/automation/netops/onboarding.py").read_text(encoding="utf-8")
+        self.assertLessEqual(set(re.findall(r"\borion_[a-z]+\b", code)), fields)
 
     def test_conditional_links_name_a_playbook_variable_and_jinja_stays_unsafe(self):
         play = read(ROOT / "automation/netbox-objects.yml")[0]["vars"]
@@ -210,7 +209,7 @@ class JobSecrets(unittest.TestCase):
         """Whoever may merge decides what they do, and nobody has to start them."""
         policy = credentials.policy(SECRETS, "auto")
         self.assertNotIn("devices/", policy)
-        for path in ("solarwinds/read", "netbox/write", "netbox/read", "archive/write"):
+        for path in ("solarwinds/read", "netbox/write", "archive/write"):
             self.assertIn(f'/{path}"', policy)
         self.assertNotIn("archive/read", policy, "it decrypts every configuration")
         self.assertFalse([job for job in WRITERS if "schedule" in CATALOG[job]])

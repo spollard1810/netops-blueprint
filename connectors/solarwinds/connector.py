@@ -1,12 +1,10 @@
-"""Orion Information Service transport shared by the intake, jobs and reconciliation (docs/solarwinds.md)."""
+"""The SolarWinds Information Service (SWIS): login, queries, every node with its mapped fields."""
 
-import json
 import os
 import re
 from pathlib import Path
 
 from netops_inventory import mapping
-from netops_inventory.model import Device
 from netops_inventory.onboard import FIELDS
 from netops_inventory.source import Refusal, endpoint, request
 
@@ -48,21 +46,6 @@ def refusal(status, secret):
     return None
 
 
-def fetch(name, client, send, secret):
-    from .intake import assess
-
-    auth = authentication(secret)
-    if "auth" in auth:
-        client.auth = auth["auth"]
-    else:
-        client.headers.update(auth["headers"])
-
-    def query(sql, **params):
-        return json.loads(send(ROOT + "Query", {"query": sql, "parameters": params}))["results"]
-
-    return assess(collect_nodes(query), [])["candidates"]
-
-
 class Client:
     """The one SWIS JSON client: SWIS_URL and a login over the shared HTTPS rules (source.request)."""
 
@@ -84,11 +67,6 @@ class Client:
 
     def query(self, sql, **params):
         return self.post("Query", {"query": sql, "parameters": params})["results"]
-
-
-def snapshot():
-    """One bounded SWIS snapshot with a matching independent count; never contact a node."""
-    return collect_nodes(Client().query)
 
 
 def custom_properties(query):
@@ -189,18 +167,3 @@ def records(rows, fields):
     return [
         {"id": str(row["NodeID"]), **{name: fields.get(name, row) for name in FIELDS}} for row in rows
     ]
-
-
-def approved_nodes(devices: list[Device]) -> list[dict]:
-    client = Client()
-    rows = []
-    for start in range(0, len(devices), 100):
-        params = {f"id{i}": int(d.source_id) for i, d in enumerate(devices[start : start + 100])}
-        bind = ",".join("@" + k for k in params)
-        rows.extend(
-            client.query(
-                f"SELECT NodeID, IPAddress, Caption, MachineType FROM Orion.Nodes WHERE NodeID IN ({bind})",
-                **params,
-            )
-        )
-    return rows

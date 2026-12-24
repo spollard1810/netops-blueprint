@@ -27,7 +27,6 @@ services:
       - runner:/var/lib/semaphore
       # The device list NetBox writes (catalog.yml `inventory`).
       - inventory:/srv/inventory:ro
-      - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
       - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
     healthcheck:
       # Healthy once registered (token saved) and the runner process is alive; [t] keeps pgrep from matching itself.

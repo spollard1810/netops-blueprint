@@ -16,7 +16,7 @@ repos:
   - repo: local
     hooks:
       - {id: ruff, name: ruff, entry: sh automation/validate.sh ruff, language: system, pass_filenames: false, files: '\.py$|^pyproject\.toml$'}
-      - {id: shellcheck, name: shellcheck, entry: sh automation/validate.sh shell, language: system, pass_filenames: false, files: '\.sh$|^netopsctl$|^\.shellcheckrc$'}
+      - {id: shellcheck, name: shellcheck, entry: sh automation/validate.sh shell, language: system, pass_filenames: false, files: '\.sh$|^\.shellcheckrc$'}
       - {id: yamllint, name: yamllint, entry: sh automation/validate.sh yaml, language: system, pass_filenames: false, files: '\.ya?ml$|^\.yamllint\.yml$'}
       - {id: ansible-lint, name: ansible-lint and syntax checks, entry: sh automation/validate.sh ansible, language: system, pass_filenames: false, files: '^automation/.*\.ya?ml$|^\.ansible-lint$'}
       - {id: tofu, name: tofu fmt and validate, entry: sh automation/validate.sh tofu, language: system, pass_filenames: false, files: '^gitops/semaphore/|^automation/semaphore-objects\.sh$'}

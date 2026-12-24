@@ -9,7 +9,7 @@ COPY pyproject.toml uv.lock .python-version /tmp/src/
 COPY packages/inventory /tmp/src/packages/inventory
 COPY connectors /tmp/src/connectors
 COPY apps/automation /tmp/src/apps/automation
-# Same dependency source as the EE: uv.lock only. No extras: the hook needs no SSH or Diode client.
+# Same dependency source as the runner: uv.lock only.
 ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/venv \
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
 RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \

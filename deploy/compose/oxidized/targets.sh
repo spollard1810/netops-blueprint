@@ -4,8 +4,7 @@
 #
 # A switch is a target only once its SSH host key is known: from the known-hosts secret, or recorded here on first
 # contact (inventory/onboarding.yml new_host_keys, default record). One read through CloudVision (read_from_cloudvision
-# there) needs none. A recorded key is never replaced: if the switch
-# answers with another one, Oxidized refuses it. After replacing a switch, forget its key:
+# there) needs none. A recorded key is never replaced: if the switch answers with another one, Oxidized refuses it. After replacing a switch, forget its key:
 #   docker compose exec oxidized targets forget ADDRESS
 set -uo pipefail
 umask 077
@@ -26,7 +25,7 @@ round() {
   if grep -q '{' "$list"; then wanted=$(netops oxidized-targets --settings "$settings") || return 1; fi
   addresses=$(grep -v ,eoscloudvision, <<< "$wanted" | cut -d, -f2)
   record=true
-  grep -Eq '^new_host_keys:[[:space:]]*refuse' "$settings" 2>/dev/null && record=false
+  grep -Eq "^new_host_keys:[[:space:]]*[\"']?refuse" "$settings" 2>/dev/null && record=false
   for address in $addresses; do
     ssh-keygen -F "$address" -f "$home/.ssh/known_hosts" > /dev/null 2>&1 || echo "$address"
   done > "$home/unknown"

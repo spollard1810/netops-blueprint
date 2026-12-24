@@ -8,7 +8,7 @@ from connectors.cloudvision import connector as cloudvision
 from connectors.ion import connector as ion
 from netops_inventory import onboard, source
 
-from .. import Refused, backup, change, collectors, config_diff, diode, netbox, oxidized
+from .. import Refused, backup, change, collectors, config_diff, netbox, oxidized
 from ..catalog import definition
 from . import emit, reviewed
 
@@ -40,7 +40,6 @@ def register(job):
     job("cloudvision-config", target=True)
     job("archive-store", target=True).add_argument("file", type=Path)
     cmd = job("sync", target=True, write=True)
-    cmd.add_argument("--sink", choices=["netbox", "diode"], default="netbox")
     # netdisco: SNMP facts. archive: the identity Oxidized proved at its last fetch (switches whose SNMP does not
     # report a software version, such as vEOS).
     cmd.add_argument("--facts", choices=["netdisco", "archive"], default="netdisco")
@@ -97,23 +96,14 @@ def run(args, devices, device):
                 emit({"snapshot": backup.save(device, config, facts=facts)})
                 return 0
             records = [(device, facts, row)]
-            indirect = args.sink == "diode"
             plan = {
-                "sink": args.sink,
                 "device": asdict(device),
                 "facts": asdict(facts),
                 "definition": change.digest(row),
                 "url": source.endpoint("NETBOX_URL"),
-                "actions": netbox.sync(records, types_only=indirect),
+                "actions": netbox.sync(records),
             }
-            if indirect:
-                plan["diode"] = source.endpoint("DIODE_URL")
-                plan["entities"] = len(diode.entities(records))
             if reviewed(args, plan):
-                actions = netbox.sync(
-                    records, apply=True, types_only=indirect, expected=plan["actions"]
-                )
-                if indirect:
-                    diode.ingest(records)
-                emit({"writes": len(actions), "diode_submitted": indirect})
+                actions = netbox.sync(records, apply=True, expected=plan["actions"])
+                emit({"writes": len(actions)})
     return 0

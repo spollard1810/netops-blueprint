@@ -2,7 +2,7 @@
 # catalog entry into task templates and schedules, so nothing here lists jobs.
 #
 #   project "NetOps"        every read job, plus a `<job> plan` template for each writer (no approval question)
-#   project "NetOps automatic"  jobs whose approval is a reviewed file: imports, API backups, `reconcile`. They run
+#   project "NetOps automatic"  jobs whose approval is a reviewed file: imports, API backups. They run
 #                               from main on a schedule, so their OpenBao login can never read a switch login.
 #   project "NetOps write"  the apply template of each writer (approval question required). Nothing here is scheduled.
 # Who is a member of which project: automation/access.yml, applied by access.tf.

@@ -1,7 +1,0 @@
-# For offline plan generation only. Explicitly approved hardware and roles.
-site: lab
-source: monitor
-wave_size: 2
-roles: [access]
-models:
-  Catalyst 9300-24T: {machine_type: Catalyst 9300-24T, device_type: cisco-c9300-24t}

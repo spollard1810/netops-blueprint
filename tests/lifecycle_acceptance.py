@@ -7,10 +7,8 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
-from connectors.solarwinds import connector as swis
 from lab.swis import simulator
 from netops import provision, site_map, solarwinds
-from netops_inventory import source
 
 
 def exercise(root, devices, api):
@@ -34,17 +32,10 @@ def exercise(root, devices, api):
         plan = solarwinds.enroll(order, hardware, devices, None)
         result = solarwinds.enroll(order, hardware, devices, plan["sha256"])
         assert result["inventory_proposal"]["source_id"] == "14"
-        approved = replace(order.device, source_id="14")
-        assert (
-            source.proposal([approved], swis.approved_nodes([approved]))[0]["address"]
-            == order.device.address
-        )
         assert len(state.pollers) == 4 and len(state.nodes) == 14
         repeat = solarwinds.enroll(replace(order, node_id=14), hardware, devices, None)["plan"]
         assert not repeat["create"] and not repeat["pollers"] and not repeat["bind"]
-    print(
-        "Planned admission, monitoring gate, HTTPS SWIS enrollment and reverse NodeID reconciliation passed"
-    )
+    print("Planned admission, monitoring gate, HTTPS SWIS enrollment passed")
 
     assert settings.MEDIA_ROOT == "/opt/netbox/netbox/media"
     check_views(root, api, devices)

@@ -7,7 +7,6 @@ from unittest.mock import patch
 from netops import diagnostics
 from netops_inventory import connectivity, netdisco, registry
 from netops_inventory.model import inventory, load
-from tools.migration.plan import plan
 
 
 class Diagnostics(unittest.TestCase):
@@ -18,9 +17,7 @@ class Diagnostics(unittest.TestCase):
             {"readers": {"ops": ["*"]}},
             {"recorder": cfg["camera"]},
             {"netdisco": "http://untrusted"},
-            {"awx": "https://awx.example.org"},
             {"netdisco": "https://user:pw@nd.example.org"},
-            {"awx": "https://awx.example.org/launch", "http_template": 1},
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 diagnostics.profile(cfg | bad)
@@ -36,7 +33,7 @@ class Diagnostics(unittest.TestCase):
         row["issues"].append("multiple active locations")
         self.assertFalse(netdisco.port_power([row], devices, sample))
 
-    def test_awx_http_requires_current_approved_mapping(self):
+    def test_http_requires_current_approved_mapping(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("netops_inventory.cameras.sources") as feed,
@@ -96,14 +93,3 @@ class Diagnostics(unittest.TestCase):
             {"checked": (now - timedelta(hours=1)).isoformat()},
         ):
             self.assertFalse(connectivity.available_checks(checks, {"nvr": source | change}))
-
-    def test_job_mapping_preserves_unrelated_templates(self):
-        catalog = load(Path("automation/catalog.yml"))
-        existing = load(Path("examples/job-templates.json"))
-        result = plan(catalog, existing, {"sync": [20], "diode": [14]})
-        self.assertEqual(result["preserve_unmapped_ids"], [97])
-        self.assertTrue(result["review_netbox_ownership"])
-        with self.assertRaises(ValueError):
-            plan(catalog, existing, {"backup": [999]})
-        with self.assertRaises(ValueError):
-            plan(catalog, {"results": existing, "next": "page2", "count": 15}, {})

@@ -14,7 +14,7 @@
 # What each check runs:
 #   pins     uv tag in deploy/**/Dockerfile* equals required-version in pyproject.toml
 #   ruff     ruff check + ruff format --check (config: pyproject.toml)
-#   shell    shellcheck on every *.sh and netopsctl (config: .shellcheckrc)
+#   shell    shellcheck on every *.sh (config: .shellcheckrc)
 #   yaml     yamllint --strict on every *.yml / *.yaml (config: .yamllint.yml)
 #   ansible  install automation/collections.yml into .cache/collections, ansible-lint (config: .ansible-lint),
 #            ansible-playbook --syntax-check on every playbook in automation/
@@ -22,7 +22,7 @@
 #   compose  docker compose config -q for deploy/compose (dummy generated env) and lab/generated/compose.json
 #   unit     python -m unittest discover -s tests
 #   domain   connector check on the sample, netops validate/oxidized-targets/site-check/neighbors/diagram, provision of every
-#            change, NVR registry checks, topology diff, bootstrap rehearsal, inventory intake
+#            change, NVR registry checks, topology diff, MAC notification rehearsal
 #
 # REQUIRE_DOCKER=1 turns a skipped docker check into a failure.
 set -eu
@@ -92,7 +92,7 @@ check_ruff() {
 
 check_shell() {
     setup
-    files '*.sh' netopsctl | xargs -0 shellcheck --severity=warning -x
+    files '*.sh' | xargs -0 shellcheck --severity=warning -x
 }
 
 check_yaml() {
@@ -145,15 +145,12 @@ check_unit() {
 
 check_domain() {
     setup
-    python -m tools.environment examples/appliance/environment.yml > /dev/null
     python -m tools.access check
     python -m netops.provision examples/CHG-4100.yml --inventory examples/inventory.yml
     for file in changes/CHG-*.yml; do
         [ -f "$file" ] || continue
         python -m netops.provision "$file"
     done
-    python tools/migration/plan.py examples/job-templates.json examples/job-map.yml
-    python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
     netops --inventory examples/inventory.yml validate examples/facts.json
     netops --inventory examples/inventory.yml oxidized-targets > /dev/null
     # With this company's own mappings and settings, so a mistake in them never gets merged.
@@ -161,8 +158,7 @@ check_domain() {
         source=$(basename "$(dirname "$source")")
         python -m connectors check "$source" --sample > /dev/null
     done
-    python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml > "$work/candidates.json"
-    ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
+    netops --inventory examples/inventory.yml bootstrap examples/bootstrap.yml --facts examples/facts.json > /dev/null
     netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > "$work/links.yml"
     netops --inventory examples/inventory.yml diagram "$work/links.yml" examples/layout.yml > "$work/topology.mmd"
     diff -u examples/topology.mmd "$work/topology.mmd"

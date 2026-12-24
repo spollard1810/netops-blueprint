@@ -1,14 +1,10 @@
-"""Reconcile explicit NodeIDs only. A proposal never authorizes device access."""
+"""One HTTPS call to another system, with the same rules for every connector."""
 
 import os
-from dataclasses import asdict
-from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
-
-from .model import Device
 
 
 def endpoint(key: str) -> str:
@@ -55,16 +51,3 @@ def request(method, url, *, fingerprint=None, **kwargs):
     if not 200 <= response.status_code < 300:
         raise Refusal(response.status_code, str(response.text)[:500])
     return response
-
-
-def proposal(devices: list[Device], rows: list[dict]) -> list[dict]:
-    by_id = {str(row["NodeID"]): row for row in rows}
-    if len(by_id) != len(rows) or by_id.keys() != {d.source_id for d in devices}:
-        raise ValueError("SolarWinds missing, unexpected or duplicate NodeIDs; no proposal created")
-    result = []
-    for device in devices:
-        address = str(ip_address(by_id[device.source_id]["IPAddress"]))
-        result.append(asdict(Device(**(asdict(device) | {"address": address}))))
-    if len({d["address"] for d in result}) != len(result):
-        raise ValueError("conflicting SolarWinds IP assignments")
-    return result

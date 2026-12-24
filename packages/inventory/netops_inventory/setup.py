@@ -1,161 +1,14 @@
-"""Host-side onboarding. No passwords in command arguments, HTTP responses or AWX definitions."""
+"""The recorder list (inventory/cameras.yml): check it, or print it with one more recorder. Contacts nothing."""
 
 import argparse
-import getpass
-import os
-import re
-import subprocess
 import sys
-import tempfile
 from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import yaml
-from defusedxml import ElementTree
 
 from . import registry as targets
 from .model import identifier, inventory, label
-
-
-def recorder_keys(path):
-    return {name: targets.prefix(name) for name in targets.read(path)["recorders"]}
-
-
-def credential_types(registry):
-    """One AWX credential type per registered recorder. Fixed types are data in gitops/awx/credential-types.yml."""
-    types = []
-    for name, prefix in recorder_keys(registry).items():
-        keys = {prefix + "_USER": False, prefix + "_PASSWORD": True}
-        fields = [
-            {"id": key.lower(), "label": key.replace("_", " "), "type": "string", "secret": secret}
-            for key, secret in keys.items()
-        ]
-        types.append(
-            {
-                "name": "NetOps | AXIS " + name,
-                "kind": "cloud",
-                "inputs": {"fields": fields, "required": [f["id"] for f in fields]},
-                "injectors": {"env": {key: "{{ " + key.lower() + " }}" for key in keys}},
-            }
-        )
-    return types
-
-
-class Unsafe(str):
-    """Jinja that AWX, not Ansible, evaluates."""
-
-
-def unsafe_yaml(types):
-    dumper = type("Dumper", (yaml.SafeDumper,), {"ignore_aliases": lambda self, data: True})
-    dumper.add_representer(
-        Unsafe, lambda self, value: self.represent_scalar("!unsafe", str(value), style="'")
-    )
-
-    def mark(value):
-        if isinstance(value, str):
-            return Unsafe(value) if "{{" in value else value
-        if isinstance(value, dict):
-            return {k: mark(v) for k, v in value.items()}
-        return [mark(v) for v in value] if isinstance(value, list) else value
-
-    return yaml.dump(
-        {"recorder_credential_types": mark(types)}, Dumper=dumper, sort_keys=False, width=120
-    )
-
-
-def write_private(path, values, replace):
-    if path.exists() and not replace:
-        raise ValueError("file exists; use --replace for intentional rotation")
-    if any(not value or any(c in value for c in "\r\n\0") for value in values.values()):
-        raise ValueError("all fields must be non-empty single lines")
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        temporary = Path(stream.name)
-        for key, value in values.items():
-            # AXIS env_file uses Compose raw format, including literal dollar signs and quotes.
-            if key.startswith("AXIS_"):
-                stream.write(f"{key}={value}\n")
-            else:
-                quoted = value.replace("'", "\\'")
-                stream.write(f"{key}='{quoted}'\n")
-    try:
-        if replace:
-            temporary.replace(path)
-        else:
-            os.link(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def axis(registry):
-    if not sys.stdin.isatty():
-        raise ValueError("use an interactive terminal or provision the credential file from your vault")
-    values = {}
-    for name, prefix in recorder_keys(registry).items():
-        values[prefix + "_USER"] = input(f"{name} · read account: ").strip()
-        password = getpass.getpass(f"{name} · password (hidden): ")
-        if not password or password != getpass.getpass("Confirm password: "):
-            raise ValueError("password missing or confirmation did not match")
-        values[prefix + "_PASSWORD"] = password
-    if not values:
-        raise ValueError("no recorders configured")
-    return values
-
-
-def host(value):
-    if not re.fullmatch(
-        r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value
-    ) or value.endswith(".invalid"):
-        raise ValueError("expected a production DNS name without scheme or path")
-    return value
-
-
-def okta(metadata, sso):
-    host(sso)
-    root = ElementTree.parse(metadata).getroot()
-    providers = root.findall(".//{*}IDPSSODescriptor")
-    if len(providers) != 1:
-        raise ValueError("expected metadata for one Okta SAML application")
-    provider = providers[0]
-    urls = {
-        e.attrib["Location"]
-        for e in provider.findall("{*}SingleSignOnService")
-        if e.get("Binding") == "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-    }
-    certs = {
-        "".join(e.text.split())
-        for k in provider.findall("{*}KeyDescriptor")
-        if k.get("use", "signing") == "signing"
-        for e in k.findall(".//{*}X509Certificate")
-        if e.text
-    }
-    if len(urls) != 1 or len(certs) != 1:
-        raise ValueError(
-            "expected one HTTP-POST endpoint and one signing certificate; review rollover manually"
-        )
-    url = urls.pop()
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.fragment
-        or not url.isprintable()
-    ):
-        raise ValueError("invalid IdP endpoint")
-    cert = certs.pop()
-    pem = "-----BEGIN CERTIFICATE-----\n" + cert + "\n-----END CERTIFICATE-----\n"
-    check = subprocess.run(
-        ["openssl", "x509", "-checkend", "0", "-noout", "-fingerprint", "-sha256"],
-        input=pem,
-        text=True,
-        capture_output=True,
-    )
-    if check.returncode:
-        raise ValueError("invalid or expired signing certificate")
-    print("IdP:", parsed.hostname, check.stdout.splitlines()[0])
-    return {"SSO_HOST": sso, "OKTA_SSO_URL": url, "OKTA_CERT": cert}
 
 
 def enroll(path, name, address, serial, netbox_id=None):
@@ -173,74 +26,36 @@ def enroll(path, name, address, serial, netbox_id=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Configure one integration at a time. No live operations."
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="cmd", required=True)
-    awx = commands.add_parser(
-        "awx", help="emit secret-free per-recorder AWX credential types as gitops/awx YAML"
-    )
-    awx.add_argument("--registry", type=Path, required=True)
     nvr = commands.add_parser(
-        "add-nvr", help="emit a candidate registry for Git review; no device access"
+        "add-nvr", help="print the list with one more recorder, for a pull request"
     )
     nvr.add_argument("registry", type=Path)
     nvr.add_argument("name")
     nvr.add_argument("address")
+    nvr.add_argument("serial", nargs="?", help="refuse any other recorder at this address")
     nvr.add_argument("--netbox-id", type=int, help="existing NetBox device ID")
-    check = commands.add_parser("check-nvrs", help="validate the Git registry offline")
+    check = commands.add_parser("check-nvrs", help="check the list")
     check.add_argument("registry", type=Path, nargs="?", default=Path("inventory/cameras.yml"))
-    check.add_argument("--devices", type=Path, help="reject collisions with managed switch IPs")
-    nvr.add_argument(
-        "serial", nargs="?", help="optional serial pin; requires Basic Device Information access"
+    check.add_argument(
+        "--devices", type=Path, help="also refuse addresses that belong to these devices"
     )
-    for name in ("axis", "okta"):
-        command = commands.add_parser(name)
-        command.add_argument("--output", type=Path, default=Path("/etc/netops") / (name + ".env"))
-        command.add_argument("--replace", action="store_true")
-        if name == "axis":
-            command.add_argument("registry", type=Path)
-        else:
-            command.add_argument("metadata", type=Path)
-            command.add_argument("--sso", required=True)
     args = parser.parse_args()
     try:
         if args.cmd == "check-nvrs":
             entries = targets.read(args.registry, inventory(args.devices) if args.devices else ())
-            recorders = entries["recorders"]
-            linked = sum("netbox_id" in item for item in recorders.values())
+            linked = sum("netbox_id" in item for item in entries["recorders"].values())
             print(
-                f"Valid registry: {len(recorders)} recorders, {linked} NetBox references, {len(entries.get('cameras', {}))} annotations"
+                f"Valid: {len(entries['recorders'])} recorders, {linked} linked to NetBox,"
+                f" {len(entries.get('cameras', {}))} cameras with notes"
             )
-            return 0
-        if args.cmd == "add-nvr":
-            print(
-                yaml.safe_dump(
-                    enroll(args.registry, args.name, args.address, args.serial, args.netbox_id),
-                    sort_keys=False,
-                ),
-                end="",
-            )
-            return 0
-        if args.cmd == "awx":
-            print(unsafe_yaml(credential_types(args.registry)), end="")
-            return 0
-        if args.output.exists() and not args.replace:
-            raise ValueError("output exists; use --replace only to rotate this integration")
-        values = axis(args.registry) if args.cmd == "axis" else okta(args.metadata, args.sso)
-        write_private(args.output, values, args.replace)
-        print("Saved", args.output, "— no service restarted.")
+        else:
+            entries = enroll(args.registry, args.name, args.address, args.serial, args.netbox_id)
+            print(yaml.safe_dump(entries, sort_keys=False), end="")
         return 0
-    except yaml.YAMLError:
-        print("Invalid YAML; check the registry syntax.", file=sys.stderr)
-        return 1
-    except (ValueError, OSError, KeyError, ElementTree.ParseError, EOFError) as exc:
-        print(
-            str(exc)
-            if type(exc) is ValueError
-            else "Check file permissions, metadata, registry and OpenSSL.",
-            file=sys.stderr,
-        )
+    except (ValueError, OSError, KeyError, yaml.YAMLError) as error:
+        print(str(error) if type(error) is ValueError else "Cannot read the file.", file=sys.stderr)
         return 1
 
 

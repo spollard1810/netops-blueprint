@@ -8,8 +8,6 @@ __pycache__/
 lab/generated/
 .env
 .env.*
-/environment.yml
-/inventory/environment.yml
 *.private.yml
 *.receipt.age
 *.env
@@ -32,9 +30,4 @@ secrets/
 artifacts/
 state/
 dist/
-/offline/
-/manifests/
-/deploy/compose/offline.yaml
-/deploy/compose/offline.d/
-/deploy/appliance/identity-offline.yaml
 build/

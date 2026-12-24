@@ -85,7 +85,7 @@ class Orion:
         raise ValueError("unsupported entity")
 
 
-def handler(state, accepted, monitoring=None):
+def handler(state, accepted):
     """Request handler for one Orion; `accepted` are the Authorization header values that may use it."""
     prefix = "/SolarWinds/InformationService/v3/Json/"
 
@@ -100,9 +100,7 @@ def handler(state, accepted, monitoring=None):
                 return self.send_error(503)
             try:
                 payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if monitoring is not None and action.startswith("Lab/"):
-                    value = monitoring.dispatch(action[4:], payload)
-                elif action == "Query":
+                if action == "Query":
                     value = {"results": state.query(payload["query"], payload["parameters"])}
                 elif action.startswith("Create/"):
                     value = state.create(action[7:], payload)
@@ -123,10 +121,7 @@ def handler(state, accepted, monitoring=None):
 
 
 @contextmanager
-def simulator(*, monitoring=None, appliance=False):
-    if appliance and not Path("/srv/netops/state/disposable-vm").exists():
-        raise ValueError("guest-only simulator requires disposable marker")
-    host, port = ("10.42.0.1", 19443) if appliance else ("127.0.0.1", 0)
+def simulator():
     state = Orion()
     password = secrets.token_urlsafe(24)
     key_value = secrets.token_urlsafe(24)
@@ -135,7 +130,7 @@ def simulator(*, monitoring=None, appliance=False):
         "Basic " + base64.b64encode(f"lab:{password}".encode()).decode(),
         "Bearer " + key_value,
     )
-    with server(handler(state, accepted, monitoring), host, port) as (url, certificate):
+    with server(handler(state, accepted), "127.0.0.1", 0) as (url, certificate):
         yield (
             state,
             {

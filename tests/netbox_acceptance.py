@@ -116,8 +116,6 @@ def accept():
                 "recorder": "recorder",
                 "switches": ["access", "leaf"],
                 "netdisco": "https://netdisco.example.org",
-                "awx": "https://awx.example.org",
-                "http_template": 42,
                 "readers": {group.name: ["lab"]},
             }
         )

@@ -14,7 +14,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-diode = ["netboxlabs-diode-sdk==1.14.3"]
 runner = [
   "ansible-core==2.20.12; sys_platform != 'win32'",
   "ansible-pylibssh==1.4.0; sys_platform != 'win32'",

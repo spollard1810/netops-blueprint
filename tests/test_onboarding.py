@@ -1,6 +1,4 @@
-import json
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -48,34 +46,6 @@ class Onboarding(unittest.TestCase):
             request.return_value.content = b"<DeviceResponse><GeneralError/></DeviceResponse>"
             with self.assertRaises(ValueError):
                 cameras.pull(REGISTRY, "nvr-02")
-
-    @patch.dict(os.environ, {"AXIS_NVR_01_PASSWORD": "never-return-this"}, clear=True)
-    def test_credential_definitions_exclude_values(self):
-        types = setup.credential_types(REGISTRY)
-        self.assertNotIn("never-return-this", json.dumps(types))
-        for item in types:
-            for field in item["inputs"]["fields"]:
-                if field["id"].endswith(("password", "secret", "token", "dsn", "api_key")):
-                    self.assertTrue(field["secret"])
-
-    def test_private_files_reject_overwrite_and_multiline(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "axis.env"
-            setup.write_private(path, {"AXIS_A_PASSWORD": "a#$' b"}, False)
-            with self.assertRaises(ValueError):
-                setup.write_private(path, {"AXIS_A_PASSWORD": "different"}, False)
-            with self.assertRaises(ValueError):
-                setup.write_private(path, {"AXIS_A_PASSWORD": "line\nbreak"}, True)
-            self.assertEqual(path.read_text(), "AXIS_A_PASSWORD=a#$' b\n")
-            if os.name == "posix":
-                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-
-    def test_okta_missing_signing_key(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "metadata.xml"
-            path.write_text("<EntityDescriptor><IDPSSODescriptor/></EntityDescriptor>")
-            with self.assertRaisesRegex(ValueError, "signing certificate"):
-                setup.okta(path, "sso.example.org")
 
     def test_duplicate_recorder_binding(self):
         entries = load(REGISTRY)

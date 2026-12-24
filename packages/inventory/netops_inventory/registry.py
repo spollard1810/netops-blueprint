@@ -97,7 +97,7 @@ def validate(entries, devices=()):
             or entry.keys()
             - {"address", "netbox_id", "serial", "camera_type_id", "camera_role_id", "camera_sites"}
         ):
-            raise ValueError(f"{name}: unknown recorder fields; keep credentials in the vault")
+            raise ValueError(f"{name}: unknown recorder fields; keep logins out of this file")
         if "camera_sites" in entry:
             sites = entry["camera_sites"]
             if (

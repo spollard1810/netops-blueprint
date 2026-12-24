@@ -100,7 +100,7 @@ class Setup(unittest.TestCase):
             "SWIS_FINGERPRINT": "AB" * 32,
         }
         with patch.dict(os.environ, env), self.assertRaises(source.requests.exceptions.SSLError):
-            connector.snapshot()
+            connector.Client().query("SELECT NodeID FROM Orion.Nodes")
 
     def test_wrong_logins_say_what_to_do_and_store_nothing(self):
         self.take("solarwinds", **self.login)

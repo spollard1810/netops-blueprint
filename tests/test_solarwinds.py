@@ -7,14 +7,23 @@ from lab.swis import simulator
 
 
 class Login(unittest.TestCase):
-    """Both kinds of login against a server that checks them, over HTTPS."""
+    """Both kinds of login against a server that checks them, over HTTPS, and lists that must not be trusted."""
 
     def nodes(self, env, **login):
         env = {k: v for k, v in env.items() if k not in ("SWIS_USER", "SWIS_PASSWORD")} | login
         with patch.dict(os.environ, env, clear=False):
             for name in {"SWIS_KEY", "SWIS_USER", "SWIS_PASSWORD"} - login.keys():
                 os.environ.pop(name, None)
-            return len(connector.snapshot())
+            return len(connector.collect_nodes(connector.Client().query))
+
+    def test_page_order_and_duplicate_holds(self):
+        for ids in ([2, 1], [1, 1], [0, 2], [True, 2]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                connector.collect_nodes(
+                    lambda sql, ids=ids, **kw: (
+                        [{"Total": 2}] if "COUNT" in sql else [{"NodeID": i} for i in ids]
+                    )
+                )
 
     def test_key_or_password(self):
         with simulator() as (state, env):
