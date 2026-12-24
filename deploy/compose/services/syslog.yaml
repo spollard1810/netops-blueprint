@@ -1,0 +1,25 @@
+# Syslog receiver (Telegraf): ClearPass, or the SIEM on its behalf, says what an endpoint is. Optional: the onboarding step
+# ClearPass turns the profile on. What it keeps and from whom: syslog/telegraf.conf.
+services:
+  syslog:
+    extends: {file: services/base.yaml, service: runtime}
+    profiles: [syslog]
+    image: telegraf:1.41-alpine@sha256:f25ea28084d19bf15374caa21efbe165c2a14f0916ccc09a61fc7a1889311c25
+    entrypoint: [telegraf, --non-strict-env-handling, --config, /etc/telegraf/telegraf.conf]
+    # Root of its own container only, without any capability: it owns the volume and nothing else.
+    user: '0:0'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      # Quoted addresses with commas. An empty list would mean everybody, so the default is nobody.
+      SYSLOG_FROM: ${SYSLOG_FROM:-"0.0.0.0"}
+    ports: ['5140:5140/udp', '5140:5140/tcp']
+    volumes:
+      - {type: bind, source: ./syslog/telegraf.conf, target: /etc/telegraf/telegraf.conf, read_only: true}
+      - syslog:/srv/syslog
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, 'http://127.0.0.1:8080']
+      interval: 15s
+      retries: 4
+volumes: {syslog: {}}

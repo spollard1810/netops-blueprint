@@ -92,6 +92,8 @@ services:
       - {type: bind, source: ./netbox/okta.py, target: /etc/netbox/config/okta.py, read_only: true}
       - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
       - inventory:/srv/inventory
+      # What ClearPass said about endpoints (services/syslog.yaml); empty without it.
+      - syslog:/srv/syslog:ro
       - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
     mem_limit: 1024m
     cpus: 0.75
@@ -99,6 +101,6 @@ services:
       test: [CMD, pgrep, -P, '1', -f, 'manage.py rqworker']
       interval: 10s
       retries: 6
-volumes: {media: {}, inventory: {}}
+volumes: {media: {}, inventory: {}, syslog: {}}
 secrets:
   netbox_semaphore_token: {file: '${NETBOX_SECRETS_DIR:-../../state/netbox-secrets}/semaphore-token'}

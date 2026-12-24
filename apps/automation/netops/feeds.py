@@ -5,13 +5,11 @@ from urllib.parse import urlsplit
 
 import requests
 
-from connectors.clearpass import connector as clearpass
 from connectors.solarwinds import connector as swis
 from netops_inventory import axis
 from netops_inventory.model import identifier
 
 HANDLERS = {"axis": axis.fetch, "solarwinds": swis.fetch}
-KINDS = {*HANDLERS, "clearpass"}
 
 
 def validate(source):
@@ -29,7 +27,7 @@ def validate(source):
         or "\\" in origin.netloc
     ):
         raise ValueError("source URL must be an HTTPS origin")
-    if source["kind"] not in KINDS:
+    if source["kind"] not in HANDLERS:
         raise ValueError("unsupported source")
     if "site" in source:
         identifier(source["site"])
@@ -48,8 +46,6 @@ def fetch(name, source, secret):
     for value in secret.values():
         if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
             raise ValueError("invalid credential value")
-    if kind == "clearpass":
-        return clearpass.feed(source["url"], secret, source.get("ca_file"))
     with requests.Session() as client:
         client.trust_env = False
         client.verify = source.get("ca_file", True)

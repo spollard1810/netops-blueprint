@@ -242,7 +242,16 @@ class SolarWinds(Step):
             Field("password", "Password", "secret", when=("kind", "password")),
             Field("key", "API key", "secret", when=("kind", "key")),
         ]
-        return fields + certificate_field(session, "certificate")
+        if seen := session.memory.get("certificate"):
+            fields.append(
+                Field(
+                    "trust",
+                    f"I compared it: trust the certificate {seen['short']}",
+                    "confirm",
+                    default=False,
+                )
+            )
+        return fields
 
     def run(self, session, answers):
         server = (answers.get("server") or "").strip().rstrip("/")
@@ -258,14 +267,32 @@ class SolarWinds(Step):
                 "Enter the API key" if "SWIS_KEY" in login else "Enter username and password", ok=False
             )
         try:
-            url = _reach(server, (17774, 17778))  # the second one before 2023.1
+            url = _swis_url(server)
         except Stopped as problem:
             return Result(str(problem), ok=False)
-        trusted = compared(session, "certificate", url, answers)
+        seen = session.memory.get("certificate") or {}
+        # `fingerprint`: compared beforehand, for a run without screens.
+        trusted = answers.get("fingerprint") or None
+        if answers.get("trust") and seen.get("url") == url:
+            trusted = seen["sha256"]
         try:
             rows, paths = _ask_solarwinds(url, login, trusted)
         except requests.exceptions.SSLError:
-            return compare(session, "certificate", url, "SolarWinds")
+            found = _certificate(url)
+            session.memory["certificate"] = found
+            return Result(
+                f"{url} shows a certificate this server cannot verify. SolarWinds creates one like this for itself. "
+                "Compare the fingerprint with the certificate on the SolarWinds server, then tick the box and check again.",
+                ok=False,
+                columns=("Certificate", ""),
+                rows=[
+                    ("Issued to", found["subject"]),
+                    ("Valid until", found["until"]),
+                    # In two halves: all of it has to be visible to be compared.
+                    ("SHA-256", found["sha256"][:48]),
+                    ("", found["sha256"][48:]),
+                ],
+            )
         except requests.exceptions.RequestException as problem:
             return Result(f"{url} did not answer properly: {type(problem).__name__}", ok=False)
         except (ValueError, RuntimeError) as problem:
@@ -285,46 +312,13 @@ class SolarWinds(Step):
         )
 
 
-def certificate_field(session, key):
-    """The box to tick once a person has compared the certificate `compare` showed."""
-    if not (seen := session.memory.get(key)):
-        return []
-    label = f"I compared it: trust the certificate {seen['short']}"
-    return [Field("trust", label, "confirm", default=False)]
-
-
-def compared(session, key, url, answers):
-    """The fingerprint to trust for `url`, or None for the usual check."""
-    seen = session.memory.get(key) or {}
-    if answers.get("trust") and seen.get("url") == url:
-        return seen["sha256"]
-    return answers.get("fingerprint") or None  # compared beforehand, for a run without screens
-
-
-def compare(session, key, url, who):
-    found = session.memory[key] = _certificate(url)
-    return Result(
-        f"{url} shows a certificate this server cannot verify. {who} creates one like this for itself. "
-        f"Compare the fingerprint with the certificate on the {who} server, then tick the box and check again.",
-        ok=False,
-        columns=("Certificate", ""),
-        rows=[
-            ("Issued to", found["subject"]),
-            ("Valid until", found["until"]),
-            # In two halves: all of it has to be visible to be compared.
-            ("SHA-256", found["sha256"][:48]),
-            ("", found["sha256"][48:]),
-        ],
-    )
-
-
-def _reach(server, ports):
-    """https://server:port with the first of `ports` that answers, unless the server names its own."""
+def _swis_url(server):
+    """https://server:port, trying the current port and then the one used before 2023.1."""
     parts = urlsplit(server if "://" in server else "https://" + server)
     if parts.scheme != "https" or not parts.hostname:
         raise Stopped("Enter a server name or an https:// address")
     problems = []
-    for port in [parts.port] if parts.port else ports:
+    for port in [parts.port] if parts.port else [17774, 17778]:
         try:
             socket.create_connection((parts.hostname, port), timeout=6).close()
             host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
@@ -845,49 +839,79 @@ class ClearPass(Step):
     title = "ClearPass"
     optional = True
     intro = (
-        "ClearPass knows what a device is: a camera, a phone, a printer. That is shown next to the switch port it is "
-        "plugged into. It needs an API client (grant type: client credentials) whose operator profile may only read "
-        "endpoints. Skip this if you have none; you can come back later."
+        "ClearPass knows what a device is: a camera, a phone, a printer. It can send that here by syslog, and NetBox shows "
+        "it next to the switch port. ClearPass is never asked anything, so this needs no login. Where a device is "
+        "plugged in comes from the switches either way. Skip this if you do not use ClearPass."
     )
+    action = "Save and listen"
+    wait = 150  # ClearPass sends every two minutes at most
+
+    def reference(self, session):
+        server = settings.get("EDGE_LAN_ADDRESS") or "this server"
+        return ("Set this up in ClearPass, Administration > External Servers", ""), [
+            ("Syslog Targets", f"{server}, port 5140, UDP or TCP"),
+            ("Syslog Export Filters > General", "Export Template: Insight Logs, Event Format: CEF"),
+            ("... > Filter and Columns", "Predefined Field Group: Endpoints"),
+            ("... > Selected Columns", "MAC-Address, MAC-Vendor, Device-Category, Device-Name, Status"),
+        ]
 
     def fields(self, session):
         return [
-            Field("server", "Server", help="name or address, for example clearpass.example.net"),
-            Field("client_id", "Client ID"),
-            Field("client_secret", "Client secret", "secret"),
-            *certificate_field(session, "certificate-clearpass"),
+            Field(
+                "senders",
+                "Sent from",
+                help="the address of every ClearPass server, or of the SIEM that passes it on; nobody else is listened to",
+            )
         ]
 
     def run(self, session, answers):
-        given = {
-            name: (answers.get(name) or "").strip() for name in ("server", "client_id", "client_secret")
-        }
-        if not all(given.values()):
-            return Result("Enter the server, the client ID and the client secret", ok=False)
-        try:
-            url = _reach(given.pop("server").rstrip("/"), (443,))
-        except Stopped as problem:
-            return Result(str(problem), ok=False)
-        trusted = compared(session, "certificate-clearpass", url, answers)
-        secret = {"url": url, **given} | ({"fingerprint": trusted} if trusted else {})
-        try:
-            with variables(**_trust()):
-                fields = clearpass.load_mapping(ROOT / "inventory" / "mappings")
-                rows, absent = clearpass.read(
-                    fields, {f"CLEARPASS_{name.upper()}": value for name, value in secret.items()}
-                )
-        except requests.exceptions.SSLError:
-            return compare(session, "certificate-clearpass", url, "ClearPass")
-        except (ValueError, RuntimeError, requests.exceptions.RequestException) as problem:
-            return Result(str(problem) or type(problem).__name__, ok=False)
-        Vault().put("clearpass/read", **secret)
-        types = Counter(record["category"] or "not known" for record in clearpass.records(rows, fields))
-        text = f"Signed in. ClearPass knows {len(rows)} devices. The login is stored in OpenBao."
-        if any(path.startswith("profile.") for path in absent):
-            text += (
-                " This version does not say what they are (6.14 does), so only their status is shown."
+        senders = []
+        for text in words(answers["senders"]):
+            try:
+                senders.append(ipaddress.ip_address(text))
+            except ValueError:
+                return Result(f"{text} is not an address", ok=False)
+        if not senders or any(address.is_unspecified for address in senders):
+            return Result("Enter the address the messages come from", ok=False)
+        profiles = settings.get("COMPOSE_PROFILES").split(",")
+        settings.set(
+            # Quotes included (syslog/telegraf.conf); the outer ones make Compose take it literally.
+            SYSLOG_FROM="'" + ", ".join(f'"{address}"' for address in senders) + "'",
+            COMPOSE_PROFILES=",".join(dict.fromkeys([*profiles, "syslog"])),
+        )
+        session.say("Starting the receiver")
+        compose("up", "-d", "--wait", "syslog")
+        session.say("Listening for up to two and a half minutes")
+        deadline = time.monotonic() + self.wait
+        while not (lines := self.received()) and time.monotonic() < deadline:
+            time.sleep(5)
+        if not lines:
+            return Result(
+                "Saved, and listening. Nothing has arrived yet: ClearPass only sends when an endpoint appears or changes. "
+                "Go on with the next step, and open this one again later to see what came."
             )
-        return Result(text, columns=("Type", "Devices"), rows=types.most_common(15))
+        rows = [row for line in lines if (row := clearpass.parse(line))]
+        if not rows:
+            return Result(
+                "Messages arrive, but they are not endpoint messages in CEF format. Compare the export filter with the "
+                "table above.",
+                ok=False,
+            )
+        fields = clearpass.load_mapping(ROOT / "inventory" / "mappings")
+        types = Counter(r["category"] or "not known" for r in clearpass.records(rows, fields))
+        return Result(
+            f"It works: {len(rows)} of the last {len(lines)} messages say what an endpoint is. NetBox shows it within "
+            "minutes, for every device that is on a switch port.",
+            columns=("Type", "Messages"),
+            rows=types.most_common(12),
+        )
+
+    @staticmethod
+    def received():
+        text = inside(
+            "syslog", "sh", "-c", "tail -qn 500 /srv/syslog/clearpass* 2>/dev/null", check=False
+        )
+        return [line for line in text.splitlines() if "Endpoint" in line]
 
 
 # --- 8 ---------------------------------------------------------------------------------------------------------------
@@ -998,7 +1022,6 @@ SCHEDULES = {
     "onboard": "every hour: bring new SolarWinds devices into NetBox",
     "onboard_ion": "every hour: the same for SD-WAN routers",
     "backup_api": "every night: back up the SD-WAN routers",
-    "identify": "every hour: write next to each port what ClearPass says is plugged in",
 }
 
 
@@ -1010,7 +1033,7 @@ class Start(Step):
         "reads MAC addresses every 10 minutes and Oxidized fetches configurations every hour without any job."
     )
     action = "Turn on"
-    needs = ("import", "clearpass")
+    needs = ("import",)
 
     def wanted(self):
         store = Vault()
@@ -1019,8 +1042,6 @@ class Start(Step):
             names.append("onboard")
         if store.get("ion/read"):
             names += ["onboard_ion", "backup_api"]
-        if store.get("clearpass/read"):
-            names.append("identify")
         return names
 
     def reference(self, session):

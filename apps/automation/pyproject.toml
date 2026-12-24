@@ -16,7 +16,6 @@ dependencies = [
 [project.optional-dependencies]
 diode = ["netboxlabs-diode-sdk==1.14.3"]
 runner = [
-  "netops-connectors[rest]",
   "ansible-core==2.20.12; sys_platform != 'win32'",
   "ansible-pylibssh==1.4.0; sys_platform != 'win32'",
   "hvac==2.4.0; sys_platform != 'win32'",
@@ -25,7 +24,7 @@ runner = [
 ]
 
 # The installer and its onboarding screens (setup.sh, tools/setup); runs on the host, not in an image.
-setup = ["netops-connectors[rest]", "textual==8.2.8"]
+setup = ["textual==8.2.8"]
 
 [project.scripts]
 netops = "netops.cli:main"
