@@ -18,8 +18,8 @@ FILES = [
     if not name.startswith("catalog/") and (ROOT / name).is_file()
 ]
 DOCS = {name: (ROOT / name).read_text(encoding="utf-8") for name in FILES if name.endswith(".md")}
-# Made at work, not shipped.
-OWN = ("inventory/", "changes/", "topology/", "state/")
+# Made at work or by a run, not shipped.
+OWN = ("lab/generated/", "inventory/", "changes/", "topology/", "state/")
 
 
 def anchors(text):
@@ -80,6 +80,11 @@ class Documents(unittest.TestCase):
 
     def test_files_and_scripts_exist(self):
         tops = {name.split("/")[0] for name in FILES if "/" in name}
+        # What Git has: a file that only exists on this PC helps nobody.
+        shipped = {
+            name[: i or None] for name in FILES for i in [0, *(m.end() for m in re.finditer("/", name))]
+        }
+        shipped |= {name.rstrip("/") for name in shipped}
         for name, text in DOCS.items():
             for path in re.findall(r"`(?:sh )?([\w.-]+/[\w./-]+)[^`]*`", text):
                 if (
@@ -89,7 +94,7 @@ class Documents(unittest.TestCase):
                 ):
                     continue
                 with self.subTest(page=name, path=path):
-                    self.assertTrue((ROOT / path).exists())
+                    self.assertIn(path, shipped)
 
     def test_jobs_exist_and_each_is_explained_somewhere(self):
         jobs = set(

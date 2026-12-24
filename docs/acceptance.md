@@ -6,7 +6,7 @@ One script runs every proof this repository has, on a lab host with Docker:
 |---|---|---|
 | `sh lab/acceptance.sh offline` | 10 min | code, playbooks and service files are valid; the rules in a real NetBox: what a push refuses, endpoints new, moved, missing and behind a silent switch, imports from SolarWinds and SD-WAN, the comparison with the network |
 | `sh lab/acceptance.sh live` | 45 min | on five lab switches: a device added in SolarWinds is imported, polled and backed up by itself; pushes, a rejected line rolled back, dangerous changes refused; a switch read through a simulated CloudVision and back to SSH; a machine that is plugged in, moved and unplugged |
-| `sh lab/acceptance.sh server` | 60 min | an empty Ubuntu server: installation, the whole Okta handoff against a stand-in, everything back after a restart |
+| `sh lab/acceptance.sh server` | 60 min | an empty Ubuntu server: installation, a change merged in Gitea, the whole Okta handoff against a stand-in, everything back after a restart |
 
 Tested by hand on such a server, not in the script: installation behind a proxy that opens TLS, upgrade, a broken upgrade
 and rollback, restore onto an empty server.

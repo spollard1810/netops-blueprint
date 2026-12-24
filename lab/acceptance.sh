@@ -3,7 +3,7 @@
 #   sh lab/acceptance.sh offline   10 min  code, playbooks, rules, and the NetBox parts in a throwaway NetBox
 #   sh lab/acceptance.sh live      45 min  the five lab switches and the installation in this folder: import, pushes, rollback,
 #                                          a machine that is plugged in, moved and unplugged
-#   sh lab/acceptance.sh server    60 min  an empty Ubuntu server: install, Okta handoff, reboot. Needs /dev/kvm
+#   sh lab/acceptance.sh server    60 min  an empty Ubuntu server: install, apply, Okta handoff, reboot. Needs /dev/kvm
 set -eu
 cd "$(dirname "$0")/.."
 step() { printf '\n######## %s\n' "$1"; shift; "$@" || { echo "ACCEPTANCE FAILED at: $*" >&2; exit 1; }; }
@@ -25,6 +25,7 @@ case ${1:-} in
     trap 'sh lab/vm.sh down "$version"' EXIT
     step 'Copy' sh lab/vm.sh put "$version"
     step 'Install on an empty server' on 'cd netops && sh setup.sh install'
+    step 'A change merged in Gitea reaches the server' on 'cd netops && PYTHONPATH=. state/venv/bin/python -m lab.apply_check'
     step 'Okta: name, request, check, sign-ins, roles, off and on' on 'cd netops && PYTHONPATH=. state/venv/bin/python -m lab.okta_check'
     step 'Everything comes back after a restart' sh lab/vm.sh reboot "$version"
     # shellcheck disable=SC2016 # expanded on the server
