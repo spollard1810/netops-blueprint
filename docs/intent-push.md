@@ -88,12 +88,17 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
    other path (switch lists, configs) gets 404. If the request fails, the job says so and the views follow at
    Oxidized's next hourly fetch.
 
-**If a push fails** (the switch rejects a line, or does not match afterwards), the job stops sending, sends the
-planned rollback and requires running to equal startup again. The output then says "Push failed and was rolled back"
-with the switch's answer. Nothing is saved, so startup always holds the last good configuration. EOS applies each
-block as a whole; IOS applies line by line, so there the rollback also removes the half-applied block. A push that
-cuts the path between Semaphore and the switch (its uplink's VLANs, for example) cannot be rolled back by the job:
-reload the switch to return to startup.
+**If a push fails, the switch undoes it.** Before anything changes, the job starts a five-minute countdown on the switch
+(Arista: `commit timer`, Cisco: `configure terminal revert timer`). It confirms only after it has read the switch back and found
+what NetBox says. So:
+
+| What goes wrong | What happens |
+|---|---|
+| The switch rejects a line, or does not match afterwards | the job has it undone at once and requires running to equal startup. The output says "Push failed and was rolled back" with the switch's answer |
+| The change cuts the switch off | the job ends as *unreachable*. After five minutes at most the switch is back as it was, without anybody |
+
+Nothing is saved before the confirmation, so startup always holds the last good configuration. Do not change the same switch by
+hand during a push: an undo takes that back as well.
 
 A push refuses, with the reason in its output, when:
 - the switch has no merged [baseline](#set-up) (tag `netbox-managed` on the device). Remove the tag to
@@ -110,6 +115,8 @@ A push refuses, with the reason in its output, when:
 - it would change VLANs on a port that belongs to a port-channel;
 - an IOS switch is a VTP server or client: its running-config then hides its VLANs, so nothing could be checked. Set
   `vtp mode transparent` (or `off`) first;
+- an IOS switch has no configuration archive, which its countdown needs. Add `archive`, ` path flash:netops-archive`,
+  ` maximum 5`. A `path` to a server works too, but then every push sends a copy there and is refused while it is down;
 - a port exists on the switch but not in NetBox, or the reverse (fix NetBox; it never adds or removes a port);
 - a line would contain `?` or non-ASCII characters (the CLI would misread it), or be longer than 240 characters. VLAN
   lists are no problem: a long one is sent as what is added and what is removed;

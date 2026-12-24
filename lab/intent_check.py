@@ -29,7 +29,7 @@ STANDARD = {
         }
     },
 }
-RUNNING = "hostname access-1\ninterface GigabitEthernet1\n description core\ninterface GigabitEthernet2\n description desk\n"
+RUNNING = "hostname access-1\narchive\n path flash:a\ninterface GigabitEthernet1\n description core\ninterface GigabitEthernet2\n description desk\n"
 TEMPLATE = """{% for i in device.interfaces.all() if not i.mgmt_only %}
 interface {{ i.name }}
 {% if i.description %} description {{ i.description }}

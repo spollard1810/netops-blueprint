@@ -5,6 +5,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 from test_intent import port, render
@@ -98,6 +99,36 @@ class Push(unittest.TestCase):
         self.assertIn("vlan 40\n name cameras\n", self.running(), "IOS keeps what it accepted")
         send(self.shell, plan["rollback"])
         self.assertEqual(contract.configuration(self.running()), before)
+
+    def test_the_switch_undoes_what_nobody_confirms(self):
+        before = contract.configuration(self.running())
+        change = [{"parents": ["interface GigabitEthernet1/0/1"], "lines": ["shutdown"]}]
+        shell = self.shell
+
+        def pending():
+            return "No Rollback" not in shell.run("show archive config rollback timer")
+
+        for last, kept in (("configure confirm", True), ("configure revert now", False), ("", False)):
+            with (
+                self.subTest(last),
+                patch("lab.devices.ios.emulator.time.monotonic", return_value=0) as clock,
+            ):
+                shell.run("configure terminal revert timer 5")
+                shell.run("end")
+                self.assertTrue(pending())
+                self.assertIsNone(send(shell, change))
+                self.assertNotEqual(contract.configuration(self.running()), before)
+                shell.run(last)
+                clock.return_value = 301
+                self.assertFalse(pending())
+                self.assertEqual(contract.configuration(self.running()) != before, kept)
+                send(shell, [{"parents": change[0]["parents"], "lines": ["no shutdown"]}])
+
+    def test_a_switch_that_cannot_undo_a_change_is_refused(self):
+        send(self.shell, [{"parents": [], "lines": ["no archive"]}])
+        self.assertIn("not enabled", self.shell.run("configure terminal revert timer 5"))
+        with self.assertRaisesRegex(ValueError, "no configuration archive"):
+            self.plan()
 
     def test_a_vtp_server_is_refused_because_its_configuration_hides_the_vlans(self):
         self.shell.run("configure terminal")

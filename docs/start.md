@@ -245,6 +245,7 @@ one goes back to local accounts: [okta.md](okta.md).
 2. Baseline: `sh automation/intent-baseline.sh baseline-SITE SWITCH` writes what the switch has today into a NetBox branch.
    Review and merge it. **Branch preview** must say there is nothing to send.
 3. `sh setup.sh push-login` stores a separate account that may change switches.
+   A Catalyst also needs a place for its own undo: `archive`, ` path flash:netops-archive`, ` maximum 5`.
 4. Change one port description in a branch, then preview, merge, **Plan push**, **Push**. Look on the switch.
 
 Read [intent-push.md](intent-push.md) before step 2: it says what is sent, what is refused and what happens when it fails.

@@ -84,6 +84,7 @@ baseline) runs in the lab without a Cisco image.
 | Prompts, abbreviations, `?`, paging, `\| include/section`, `do` | Forward traffic, have links, answer SNMP (Netdisco sees nothing) |
 | Apply configuration line by line; a rejected line leaves the earlier ones in place | Know every command: anything not in its rules is refused, never silently accepted |
 | Print like IOS: defaults hidden, `vlan 20,30` on one line, long trunk lists continued with `add`, no VLANs in the configuration of a VTP server | Prove what a real C9300 prints. It is written from documentation; lines marked `ASSUMED` in the code need a comparison |
+| Undo a change nobody confirms (`configure terminal revert timer`) | Show how a real switch words that, or what it does with a change it cannot undo |
 | Lose unsaved changes on restart, keep saved ones (`docker restart lab-ios1`) | Replace the canary on one real switch before the first production push |
 
 Logins are the lab's (`netops-ro` cannot configure or save, `netops-rw` and `admin` can):

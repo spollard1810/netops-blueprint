@@ -5,7 +5,7 @@ One script runs every proof this repository has, on a lab host with Docker:
 | Command | Takes | What it proves |
 |---|---|---|
 | `sh lab/acceptance.sh offline` | 10 min | code, playbooks and service files are valid; the rules in a real NetBox: what a push refuses, endpoints new, moved, missing and behind a silent switch, imports from SolarWinds and SD-WAN, the comparison with the network |
-| `sh lab/acceptance.sh live` | 45 min | on five lab switches: a device added in SolarWinds is imported, polled and backed up by itself; pushes, a rejected line rolled back, dangerous changes refused; a switch read through a simulated CloudVision and back to SSH; a machine that is plugged in, moved and unplugged |
+| `sh lab/acceptance.sh live` | 45 min | on five lab switches: a device added in SolarWinds is imported, polled and backed up by itself; pushes, a rejected line rolled back, dangerous changes refused, a switch that is cut off comes back by itself; a switch read through a simulated CloudVision and back to SSH; a machine that is plugged in, moved and unplugged |
 | `sh lab/acceptance.sh server` | 60 min | an empty Ubuntu server: installation, a change merged in Gitea, the whole Okta handoff against a stand-in, everything back after a restart |
 
 Tested by hand on such a server, not in the script: installation behind a proxy that opens TLS, upgrade, a broken upgrade
@@ -24,7 +24,7 @@ and on which version:
 | importing everything | names, sites and serial numbers of ten devices against SolarWinds and the switches themselves |
 | trusting the ports | move a test device between two switches; look at a phone with a PC behind it, an access point, a port-channel |
 | trusting the backups | decrypt one ([how](#read-an-archived-configuration)) and compare it with the switch. Restore the server's backup onto a spare server |
-| the first push to a model | one spare switch or port: a change, a second plan that says nothing is left, a line the switch refuses, a restart of the switch |
+| the first push to a model | one spare switch or port: a change, a second plan that says nothing is left, a line the switch refuses, a restart of the switch. On Cisco also `configure terminal revert timer 1`, a change, and wait: it must be gone after a minute |
 | pushing to a site | one switch there first, in a window, with somebody who can reach its console |
 | Okta | somebody not listed sees nothing, an operator cannot push, the local `admin` still gets in |
 

@@ -179,6 +179,8 @@ class Lockout(unittest.TestCase):
 
     IOS = yaml.safe_load((ROOT / "standards/platforms/ios.yml").read_text(encoding="utf-8"))["standard"]
     SWITCH = """hostname access-1
+archive
+ path flash:netops-archive
 vtp mode transparent
 vlan 10
  name users

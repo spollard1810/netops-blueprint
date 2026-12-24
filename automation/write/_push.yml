@@ -1,18 +1,34 @@
 ---
-# Send the planned lines, read the switch back and require it to match NetBox; on any failure send the planned
-# rollback and require running to equal startup again, then fail. Runs on the target; saving is the caller's step.
+# Send the planned lines, read the switch back, require it to match NetBox and only then confirm the change; until then
+# the switch undoes it by itself (_send.yml). On any failure undo it at once, require running to equal startup again and
+# fail. Runs on the target; saving is the caller's step.
 - name: Send the reviewed lines and require the switch to match NetBox
   block:
     - name: Send the reviewed lines
       ansible.builtin.include_tasks: _send.yml
-      vars:
-        send_changes: "{{ write.changes }}"
     - name: Capture the device state
       ansible.builtin.include_tasks: _observe.yml
     - name: Let netops compare the switch with NetBox again
       ansible.builtin.include_tasks: _gate.yml
       vars:
         gate_flags: [--verify]
+    - name: Confirm on EOS (eos_command)
+      when: write.platform == 'eos'
+      arista.eos.eos_command:
+        commands: ["configure session {{ push_session }} commit"]
+      register: push_confirmed
+    - name: Confirm on IOS (ios_command)
+      when: write.platform == 'ios'
+      cisco.ios.ios_command:
+        commands: [show archive config rollback timer, configure confirm, show archive config rollback timer]
+      register: push_confirmed_ios
+    - name: Require that the switch kept the change
+      ansible.builtin.assert:
+        that:
+          - write.platform != 'eos' or push_confirmed.stdout | select('search', '(?m)^% ') | list | length == 0
+          - write.platform != 'ios' or push_confirmed_ios.stdout[0] is not search('(?i)no rollback confirmed change')
+          - write.platform != 'ios' or push_confirmed_ios.stdout[2] is search('(?i)no rollback confirmed change')
+        fail_msg: the switch had already undone the change, because reading it back took too long
   rescue:
     - name: Keep the reason
       ansible.builtin.set_fact:
@@ -23,11 +39,27 @@
     # The failed session may still sit in a configuration mode.
     - name: Open a new session
       ansible.builtin.meta: reset_connection
-    - name: Send the planned rollback
-      ansible.builtin.include_tasks: _send.yml
-      vars:
-        send_changes: "{{ write.rollback }}"
-        send_all: true
+    # Fails when there is nothing left to undo; the comparison below decides.
+    - name: Undo on EOS (eos_command)
+      when: write.platform == 'eos' and push_session is defined
+      arista.eos.eos_command:
+        commands: ["configure session {{ push_session }} abort"]
+      failed_when: false
+    - name: Undo on IOS (ios_command)
+      when: write.platform == 'ios' and push_sent is defined
+      cisco.ios.ios_command:
+        commands: [configure revert now]
+      failed_when: false
+    - name: Wait until EOS has put the configuration back (eos_command)
+      when: write.platform == 'eos'
+      arista.eos.eos_command:
+        commands: [show running-config diffs]
+      register: push_left
+      until: push_left.stdout[0] | default('x') | trim == ''
+      retries: 10
+      delay: 3
+      failed_when: false
+      no_log: true
     - name: Require the switch to be as it was before the push
       ansible.builtin.include_tasks: _persist.yml
       vars:

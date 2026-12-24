@@ -2,7 +2,8 @@
 
 Everything goes the way an engineer's change goes: a NetBox branch, its merge, Plan, Push. It changes one port description
 and adds one VLAN on every switch, puts a port of lab-ios1 into it, then shows that a rejected line is rolled back and
-that dangerous changes are refused. At the end every switch has the configuration it started with. About ten minutes.
+that dangerous changes are refused, and that a switch which was cut off comes back by itself. At the end every switch has
+the configuration it started with. About ten minutes.
 """
 
 import re
@@ -10,7 +11,7 @@ import secrets
 import subprocess
 import time
 
-from tools.setup.services import ROOT, Jobs, Stopped, netbox
+from tools.setup.services import ROOT, STATE, Jobs, Stopped, inside, netbox
 
 SWITCHES = {
     "lab-core1": "Ethernet3",
@@ -81,6 +82,26 @@ def push(switch):
     if not nothing:
         jobs.run("NetOps write", "intent", asset=switch, approval=digest)
     expect(f"{switch} matches NetBox and is saved", plan(switch)[1])
+
+
+def cut_off():
+    """The steps of the push job close the management port of lab-sw2; the switch opens it again (lab/cutoff.yml)."""
+    for path in ("automation/write/_send.yml", "lab/cutoff.yml"):
+        write = f"mkdir -p /tmp/cut/{path.rsplit('/', 1)[0]} && cat > /tmp/cut/{path}"
+        inside("runner", "sh", "-c", write, data=(ROOT / path).read_text(encoding="utf-8"))
+    said = inside(
+        *("runner", "sh", "-c"),
+        "cd /tmp/cut && ansible-playbook lab/cutoff.yml -i 172.31.0.12, -u netops-rw 2>&1; rm -rf /tmp/cut",
+        env={"ANSIBLE_PASSWORD": (STATE / "lab/lab_rw_password").read_text().strip()},
+        check=False,
+        timeout=400,
+    )
+    back = re.search(r"back after [\d.]+ seconds", said)
+    expect(
+        "a switch that is cut off comes back by itself",
+        "failed=0" in said and bool(back) or said[-1500:],
+    )
+    print("    ", back[0], flush=True)
 
 
 def main():
@@ -177,6 +198,7 @@ def main():
         change("undo", undo)
     for switch in SWITCHES:
         push(switch)
+    cut_off()
     print("PUSH PASSED")
 
 

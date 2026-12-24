@@ -9,6 +9,7 @@ contains no Cisco code, image or text dump, and it is not a switch: no ports, no
   * configuration applied line by line, so a rejected line leaves the lines before it in place (as on IOS)
   * IOS's own way of printing: defaults hidden, unnamed VLANs grouped (`vlan 20,30`), long trunk lists split over
     `switchport trunk allowed vlan add` lines, VLANs absent from the configuration unless VTP is transparent or off
+  * `configure terminal revert timer`: without `configure confirm` in time, the configuration from before comes back
   * read-only accounts whose configuration commands fail authorization (like TACACS+ command authorization)
 
 A command that is not in the rules below is refused with IOS's error, never silently accepted: a test that passes
@@ -18,6 +19,7 @@ here only used commands somebody wrote down. ASSUMED marks output to compare wit
 `serve` needs asyncssh and is what the container runs.
 """
 
+import copy
 import hmac
 import os
 import re
@@ -41,6 +43,7 @@ VIRTUAL = ("Loopback", "Port-channel", "Vlan")
 GLOBAL_ORDER = (
     "version",
     "hostname",
+    "archive",
     "username",
     "ip name-server",
     "vtp",
@@ -124,6 +127,7 @@ class Switch:
         self.changed = self.saved = None
         self.blocks = []  # [[first line, child lines (with their indentation)...], ...]
         self.vlans = {}  # vid -> name, or None for the default name
+        self.revert = None  # (when, blocks, VLANs) while a change waits for `configure confirm`
         self.load(startup)
         self.startup = self.text()
 
@@ -236,6 +240,18 @@ class Switch:
     # State changes -----------------------------------------------------------------------------------------------
     def touch(self, user):
         self.changed = f"{self.clock()} by {user}"
+
+    def arm(self, minutes):
+        self.revert = time.monotonic() + minutes * 60, copy.deepcopy(self.blocks), dict(self.vlans)
+
+    def undo(self):
+        _, self.blocks, self.vlans = self.revert
+        self.revert = None
+        self.touch("rollback")
+
+    def expire(self):
+        if self.revert and time.monotonic() >= self.revert[0]:
+            self.undo()
 
     def save(self, user):
         self.saved = f"{self.clock()} by {user}"
@@ -371,6 +387,7 @@ class Shell:
         "vlan": "(config-vlan)",
         "acl": "(config-std-nacl)",
         "tacacs": "(config-server-tacacs)",
+        "archive": "(config-archive)",
     }
 
     def __init__(self, switch, user="admin", *, write=True):
@@ -384,6 +401,7 @@ class Shell:
         return "" if self.answer else f"{self.switch.hostname}{self.SUFFIX[self.mode]}#"
 
     def run(self, line):
+        self.switch.expire()
         if self.answer:
             return self.answer(line)
         column = len(self.prompt)
@@ -543,6 +561,54 @@ def _(shell):
 def _(shell):
     shell.leave("config")
     return "Enter configuration commands, one per line.  End with CNTL/Z.\n"
+
+
+# ASSUMED: the wording of the four answers about the countdown (the word "No Rollback Confirmed Change pending" is what
+# cisco.ios looks for).
+NONE_PENDING = "%No Rollback Confirmed Change pending\n"
+
+
+@rule("exec", "configure terminal revert timer <number>")
+@authorized
+def _(shell, minutes):
+    block = shell.switch.exact("archive")
+    if not block or not any(line.startswith(" path ") for line in block[1:]):
+        raise Rejected("% The configuration archive is not enabled.\n")
+    if shell.switch.revert:
+        raise Rejected("%Rollback Confirmed Change is already pending\n")
+    if not 1 <= minutes <= 120:
+        raise invalid(32)
+    shell.switch.arm(minutes)
+    shell.leave("config")
+    return (
+        "Rollback Confirmed Change: Backing up current running config\n\n"
+        "Enter configuration commands, one per line.  End with CNTL/Z.\n"
+    )
+
+
+@rule("exec", "configure confirm")
+@authorized
+def _(shell):
+    if not shell.switch.revert:
+        return NONE_PENDING
+    shell.switch.revert = None
+
+
+@rule("exec", "configure revert now")
+@authorized
+def _(shell):
+    if not shell.switch.revert:
+        return NONE_PENDING
+    shell.switch.undo()
+    return "Rollback Done\n"
+
+
+@rule("exec", "show archive config rollback timer")
+def _(shell):
+    if not shell.switch.revert:
+        return NONE_PENDING
+    left = int(shell.switch.revert[0] - time.monotonic())
+    return f"Time configured(or reconfigured): now\nTimer value: {left // 60 + 1} min\nTimer type: absolute timer\n"
 
 
 @rule("exec", "write", "write memory")
@@ -714,6 +780,24 @@ def _(shell, negated, name=""):
         if name.startswith("Vlan"):
             block.append(" no ip address")
     shell.mode, shell.block = "port", block
+
+
+@rule("config", "archive", no=True)
+def _(shell, negated):
+    if negated:
+        shell._global(True, "archive")
+        return
+    shell.mode, shell.block = "archive", shell.switch.exact("archive") or shell.switch.insert("archive")
+
+
+def _archive(words, parameter=""):
+    @rule("archive", f"{words} {parameter}".strip(), no=True)
+    def setting(shell, negated, value=""):
+        shell._port(negated, f"{words} {value}".strip(), replaces=words)
+
+
+for _words, _parameter in (("path", "<line>"), ("maximum", "<number>"), ("write-memory", "")):
+    _archive(_words, _parameter)
 
 
 @rule("config", "ip name-server <ip>", no=True)

@@ -1,32 +1,56 @@
 ---
-# Send configuration changes netops planned (netops.sections: [{parents, lines}]) to the target, one module call per
-# parent block, in order: new VLANs, then ports, then removed VLANs.
-# send_changes: the list. Stops at the first block the switch rejects.
-# send_all true (rollback): keep going and never fail here; the caller checks the result on the switch.
-- name: Send on EOS (eos_config)
-  when: write.platform == 'eos'
-  arista.eos.eos_config:
-    parents: "{{ item.parents if item.parents else omit }}"
-    lines: "{{ item.lines }}"
-    match: none
-  diff: true
-  loop: "{{ send_changes }}"
-  loop_control:
-    label: "{{ (item.parents + ['(top level)'])[0] }}"
-    break_when: [not (send_all | default(false)), send_result is failed]
-  register: send_result
-  ignore_errors: "{{ send_all | default(false) }}"
+# Send the reviewed lines (write.commands) so that the switch undoes them by itself unless _push.yml confirms them in
+# time (push_minutes, default 5). That also covers a change that cuts the job's own way to the switch.
+#   EOS  one configuration session: a rejected line means nothing was applied. `commit timer` applies it and counts down.
+#   IOS  `configure terminal revert timer` saves the configuration to the switch's archive and counts down first; the lines
+#        are then applied one by one. Without an archive path the switch cannot do this, and the plan refuses.
+- name: Say what happens if the connection is lost from here on
+  ansible.builtin.debug:
+    msg: >-
+      If this job loses the switch now, the switch undoes the change by itself within {{ push_minutes | default(5) }}
+      minutes. Nothing is saved before the job has read the switch back.
 
-- name: Send on IOS (ios_config)
+- name: Send on EOS
+  when: write.platform == 'eos'
+  block:
+    - name: Name the configuration session
+      ansible.builtin.set_fact:
+        push_session: "netops-{{ now(utc=true).strftime('%Y%m%d%H%M%S') }}"
+    - name: Send the lines in one session with a countdown (eos_command)
+      arista.eos.eos_command:
+        commands: >-
+          {{ ['configure session ' ~ push_session] + write.commands
+             + ['commit timer 00:%02d:00' | format(push_minutes | default(5) | int)] }}
+      register: push_sent
+    - name: Require that the switch took the session
+      ansible.builtin.assert:
+        that: push_sent.stdout | select('search', '(?m)^% ') | list | length == 0
+        fail_msg: "the switch did not take the change: {{ push_sent.stdout | select('search', '(?m)^% ') | list | join(' ') }}"
+
+- name: Send on IOS
   when: write.platform == 'ios'
-  cisco.ios.ios_config:
-    parents: "{{ item.parents if item.parents else omit }}"
-    lines: "{{ item.lines }}"
-    match: none
-  diff: true
-  loop: "{{ send_changes }}"
-  loop_control:
-    label: "{{ (item.parents + ['(top level)'])[0] }}"
-    break_when: [not (send_all | default(false)), send_result is failed]
-  register: send_result
-  ignore_errors: "{{ send_all | default(false) }}"
+  block:
+    - name: Start the countdown (ios_command)
+      cisco.ios.ios_command:
+        commands:
+          - show archive config rollback timer
+          - "configure terminal revert timer {{ push_minutes | default(5) | int }}"
+          - end
+          - show archive config rollback timer
+      register: push_armed
+    - name: Require that the switch counts down
+      ansible.builtin.assert:
+        that:
+          - push_armed.stdout[0] is search('(?i)no rollback confirmed change')  # not somebody else's countdown
+          - push_armed.stdout[-1] is not search('(?i)no rollback confirmed change')
+        fail_msg: "the switch cannot undo a change by itself now, so nothing was sent: {{ push_armed.stdout | join(' ') }}"
+    - name: Send the lines (ios_config)
+      cisco.ios.ios_config:
+        parents: "{{ item.parents if item.parents else omit }}"
+        lines: "{{ item.lines }}"
+        match: none
+      loop: "{{ write.changes }}"
+      loop_control:
+        label: "{{ (item.parents + ['(top level)'])[0] }}"
+        break_when: [push_sent is failed]
+      register: push_sent

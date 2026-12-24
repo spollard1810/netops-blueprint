@@ -539,6 +539,14 @@ def plan(
             "the switch is a VTP server or client, so its running-config does not list its VLANs and a push "
             "could not check them: set `vtp mode transparent` first"
         )
+    if platform == "ios" and not any(
+        block[0] == "archive" and any(line.strip().startswith("path ") for line in block[1:])
+        for block in blocks(running_config)
+    ):
+        raise ValueError(
+            "the switch could not undo a change that cuts it off, because it has no configuration archive: add `archive`, "
+            "` path flash:netops-archive`, ` maximum 5` first"
+        )
     running = owned(running_config, standard, names)
     intended = owned(intended_config, standard, names)
     refuse_unmatched(platform, standard, running, intended)

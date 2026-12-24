@@ -6,9 +6,9 @@
 # lines are all unchanged since the plan. It archives the old configuration; the vendor module sends only those
 # lines; the switch is read back and must match NetBox; then running is saved to startup and startup must match
 # (_persist.yml). A switch with unsaved changes is refused at plan and push.
-# If the switch rejects a line or does not match afterwards, the job stops sending, sends the planned rollback and
-# requires running to equal startup again (IOS applies lines one by one, so a rejected line leaves earlier ones in
-# place). A push that cuts the job's own path to the switch cannot be rolled back by the job: reload the switch.
+# The switch itself undoes the change unless the job confirms it within five minutes, which it does only after reading the
+# switch back (_send.yml, _push.yml). So a rejected line, a wrong result and a push that cuts the job's own way to the switch
+# all end with the configuration from before.
 - name: Plan or push NetBox intent
   hosts: localhost
   connection: local

@@ -112,6 +112,6 @@ def push(device, raw, approval=None, *, verify=False, render=None):
             "asset": device.name,
             "platform": device.platform,
             "changes": result["changes"],
-            "rollback": result["rollback"],
+            "commands": [line for c in result["changes"] for line in c["parents"] + c["lines"]],
         },
     }
