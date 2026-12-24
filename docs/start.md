@@ -10,7 +10,7 @@
 | 6 | [Check the result](#6-check-the-result) | you | 30 min, a day later once more |
 | 7 | [Add the other switches](#7-add-the-other-switches) | you | site by site |
 | 8 | [Let colleagues in](#8-let-colleagues-in) | you | 15 min |
-| 9 | [Later: Okta, and changing switches from here](#9-later) | you, Okta team | when 1 to 8 work |
+| 9 | [Later: your standard, Okta, changing switches from here](#9-later) | you, Okta team | when 1 to 8 work |
 
 Up to step 8 nothing here can change a switch, SolarWinds or any other system: every login you enter only reads.
 
@@ -226,6 +226,10 @@ comes in by itself, every hour.
 An operator sees everything and can prepare changes. Only the privileged account can approve and send them.
 
 ## 9. Later
+
+**Enter your configuration standard.** Until you do, **Standard compliance** calls every switch different, because the shipped
+servers are examples. In Gitea change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request, merge it,
+then `sh setup.sh apply`. It only compares; no switch is changed. More: [standards.md](standards.md).
 
 **Sign in with Okta.** One command writes the request for your Okta team, one checks what they send back, one turns it on, and
 one goes back to local accounts: [okta.md](okta.md).
