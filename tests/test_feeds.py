@@ -42,12 +42,6 @@ class TestFeeds(unittest.TestCase):
                 )
                 self.assertEqual({n["node_id"] for n in nodes}, {str(i) for i in range(1, 14)})
                 self.assertTrue(all(n["review"] == "new" for n in nodes))
-                records = fetch(
-                    "nac", dict(cfg, kind="clearpass"), {"client_id": "demo", "client_secret": value}
-                )
-                self.assertEqual([r["id"] for r in records], [1, 2, 3])
-                self.assertNotIn("private", str(records))
-                self.assertEqual(server.calls.count("/api/endpoint"), 1)
                 self.assertEqual(
                     fetch("west", dict(cfg, kind="axis"), {"key": value})[0]["name"], "west.Dock"
                 )
@@ -56,8 +50,6 @@ class TestFeeds(unittest.TestCase):
                 self.assertEqual(
                     set(server.calls),
                     {
-                        "/api/endpoint",
-                        "/api/oauth",
                         "/axis-cgi/externalipdeviceinfo/list.cgi",
                         "/SolarWinds/InformationService/v3/Json/Query",
                     },

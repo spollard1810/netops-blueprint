@@ -101,34 +101,28 @@ def _one_at_a_time():
 
 
 @transaction.atomic
-def identify(records, allowed):
-    """Store what each MAC is (netops_inventory.endpoints.IDENTITY) on the endpoints in `allowed` that have it.
+def identify(records):
+    """Store what each MAC is (netops_inventory.endpoints.IDENTITY); return how many of them NetBox has, and changed.
 
-    Where a device is plugged in stays Netdisco's; so does its name, unless Netdisco has none. An empty value is no
-    change: the last known one is kept.
+    Only adds to what Netdisco found: it never creates an endpoint and says nothing about where one is. An empty value
+    is no change: the last known one is kept.
     """
     _one_at_a_time()
-    records = {mac: record for record in records if (mac := endpoints.normalize(record["mac"]))}
-    stored = allowed.filter(mac__in=list(records))
-    changed, names, found = [], [], 0
-    for endpoint in stored:
-        found += 1
-        record = records[endpoints.normalize(endpoint.mac)]
-        new = {name: record.get(name) or getattr(endpoint, name) for name in IDENTITY}
-        new["hostname"] = endpoint.hostname or record.get("hostname") or ""
-        new["kind"] = kind(endpoint.asset_id, new["category"])
-        if all(getattr(endpoint, name) == value for name, value in new.items()):
+    records = {record["mac"]: record for record in records}
+    room = {name: Endpoint._meta.get_field(name).max_length for name in IDENTITY}
+    found, changed = 0, []
+    for endpoint in Endpoint.objects.all():
+        if not (record := records.get(endpoints.normalize(endpoint.mac))):
             continue
-        if new["hostname"] != endpoint.hostname:
-            names.append(endpoint)
-        for name, value in new.items():
-            setattr(endpoint, name, value)
-        endpoint.last_updated = timezone.now()
-        changed.append(endpoint)
-    Endpoint.objects.bulk_update(
-        changed, (*IDENTITY, "hostname", "kind", "last_updated"), batch_size=BATCH
-    )
-    search_backend.cache(names)
+        found += 1
+        new = {name: (record[name] or getattr(endpoint, name))[: room[name]] for name in IDENTITY}
+        new["kind"] = kind(endpoint.asset_id, new["category"])
+        if any(getattr(endpoint, name) != value for name, value in new.items()):
+            for name, value in new.items():
+                setattr(endpoint, name, value)
+            endpoint.last_updated = timezone.now()
+            changed.append(endpoint)
+    Endpoint.objects.bulk_update(changed, (*IDENTITY, "kind", "last_updated"), batch_size=BATCH)
     return {"found": found, "changed": len(changed)}
 
 

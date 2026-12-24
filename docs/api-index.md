@@ -12,7 +12,7 @@ Run the test commands below from an activated locked checkout with `python -m un
 | Offline approval-scoped import waves (`netopsctl site-plan SCOPE INVENTORY RAW_EXPORT OUTPUT_DIR`) | `tools/site_policy.py` | `tests.test_reconciliation` |
 | Installation or an onboarding step fails | `setup.sh` (server check, Docker), `tools/setup/install.py` (accounts, repositories, secrets, jobs), `tools/setup/steps.py` (one class per screen), `tools/setup/services.py` (calls to the platform's own services); details in `state/setup.log` | `tests.test_setup`; a clean server: `lab/vm.sh` |
 | SWIS login, URL, SWQL paging, node reads | `connectors/solarwinds/connector.py` (`ROOT`, `authentication`, `collect_nodes`, `approved_nodes`), field names in its `mapping.yml`; `intake.py` there validates candidates | `tests.test_feeds tests.test_bootstrap tests.test_lifecycle tests.test_operations` |
-| ClearPass login, paging or fields | `connectors/clearpass/connection.yml`, `mapping.yml`; the shared reader is `I/rest.py` | `tests.test_rest`, `tests.test_feeds` |
+| ClearPass syslog, message format or fields | `connectors/clearpass/`; receiver `deploy/compose/syslog/telegraf.conf` | `tests.test_clearpass` |
 | AXIS XML, Digest or approved bearer endpoint | `I/axis.py`; `I/cameras.py` correlates observations, not transport | `tests.test_feeds tests.test_observations tests.test_onboarding` |
 | Panorama-independent PAN-OS XML | `I/panos.py` | `tests.test_workflows` |
 | ION routers: login, sites, interfaces, circuits, BGP and VPN status | `connectors/ion/connector.py`, field names in its `mapping.yml`; what NetBox gets: `A/router_details.py` | `tests.test_ion`, `lab/ion_check.py` |
@@ -34,4 +34,4 @@ For a new feed add a `fetch(name, client, send, secret)` module under `I`, regis
 
 For SWIS contract changes rebuild the runner image (`deploy/runner/Dockerfile`) **and** the host package and replace the SBOM; never hot-patch a running container. Validate both directions and a zero-change rerun. Change application/API dependencies separately from an in-place host-script update. Never share raw job credential files, access tokens or company responses with a public issue or agent.
 
-References: [ClearPass endpoint API](https://developer.arubanetworks.com/cppm/reference/endpointget), [ClearPass OAuth](https://developer.arubanetworks.com/cppm/docs/api-authorization-oauth2), [AXIS inventory](https://developer.axis.com/vapix/network-video/external-ip-device-information/), [SolarWinds SWIS JSON](https://github.com/solarwinds/OrionSDK/wiki/REST), [NetBox data sources](https://netboxlabs.com/docs/netbox/models/core/datasource/).
+References: [AXIS inventory](https://developer.axis.com/vapix/network-video/external-ip-device-information/), [SolarWinds SWIS JSON](https://github.com/solarwinds/OrionSDK/wiki/REST), [NetBox data sources](https://netboxlabs.com/docs/netbox/models/core/datasource/).

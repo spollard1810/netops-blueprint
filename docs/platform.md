@@ -36,6 +36,7 @@ flowchart LR
   run -->|publish| nb
   nd -->|facts, MAC, LLDP| run
   nd -->|current endpoint ports| nb
+  cp[ClearPass or SIEM] -.->|syslog: what it is| tg[Telegraf] -.-> nb
   nb -->|device list| ox
   nb -->|device list| run
   ox -->|age-encrypted configs| arch[(Gitea: network/config-archive)]
@@ -64,9 +65,10 @@ flowchart LR
 | **Caddy** | `services/caddy.yaml` | HTTPS for all web UIs and OpenBao; the only certificate authority | Listens anywhere but 127.0.0.1:8443 and the `EDGE_*_ADDRESS` set in `compose.env` | `caddy/Caddyfile` |
 | **PostgreSQL / Valkey** | `services/postgres.yaml`, `services/cache.yaml` | Databases for NetBox, Netdisco, Gitea, Semaphore, OpenTofu state; NetBox cache | Accepts connections from outside the host | Database list: `postgres/databases` |
 | **Gatus** | `services/health.yaml` | Health page | — | `gatus.yaml` |
+| **Telegraf** (profile `syslog`, optional) | `services/syslog.yaml` | The last syslog messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts anything; starts a job; keeps other messages | `deploy/compose/syslog/telegraf.conf` |
 | **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)); `automation/reconcile.yml` |
 | **Prisma SD-WAN** (existing, external) | — | ION routers: which exist, their site, interfaces, LAN networks and WAN circuits (job `onboard_ion`), live BGP and VPN state (job `ion_status`) | Changes anything in Prisma SD-WAN | `connectors/ion/`, `inventory/mappings/ion.yml` |
-| **ClearPass** (existing, external) | — | What each endpoint is and its NAC status: the job `identify` writes them next to the port in NetOps > Endpoints | Changes anything in ClearPass; says where a device is plugged in (that is Netdisco's) | `connectors/clearpass/`, `inventory/mappings/clearpass.yml` |
+| **ClearPass** (existing, external) | — | What an endpoint is, sent here by syslog | Is asked anything; says where a device is plugged in (that is Netdisco's) | the export filter in ClearPass, `inventory/mappings/clearpass.yml` |
 
 A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. There are two
 reviewed paths to a device write.

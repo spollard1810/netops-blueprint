@@ -8,7 +8,8 @@
   compliance.py re-runs netbox-config-diff's compliance when the observed configs, the standard or a branch merge
                 change what it compares (no schedule)
   models.py     Endpoint: where each MAC address is plugged in now, with list, tabs, search and API (views.py, ...)
-  jobs.py       keeps endpoints current from Netdisco every few minutes; sync.py stores only what changed
+  jobs.py       keeps endpoints current from Netdisco every few minutes and adds the type ClearPass sent; sync.py
+                stores only what changed
   semaphore.py  starts the push job in Semaphore for the Plan and Push scripts
   template_content.py  Branch preview / Plan push / Push buttons on a switch's device page
   migrations/   registers the scripts in deploy/compose/netbox/scripts/netops.py

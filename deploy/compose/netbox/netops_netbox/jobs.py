@@ -1,5 +1,5 @@
 """Background jobs of the NetBox worker, every few minutes: Endpoint sync keeps NetOps > Endpoints current from what
-Netdisco knows; Device list writes which devices the other services may contact (device_list.py).
+Netdisco knows; Endpoint types adds what ClearPass says a device is; Device list writes which devices the other services may contact (device_list.py).
 
 No service of its own and no switch contact. Runs are listed under Operations > Jobs; without NETDISCO_DSN the endpoint sync does nothing.
 """
@@ -14,6 +14,7 @@ from . import device_list, sync
 from .models import Endpoint
 
 SOURCE = "netdisco"
+TYPES = "clearpass"  # only adds to what SOURCE found; without it nothing else changes
 # Netdisco reads the switches every 10 minutes (deploy/compose/netdisco/deployment.yml): worst case about 13.
 MINUTES = 3
 
@@ -68,6 +69,29 @@ class EndpointSync(JobRunner):
             self.logger.info("NETDISCO_DSN is not set; nothing to do")
             return
         self.logger.info(", ".join(f"{count} {kind}" for kind, count in run().items()))
+
+
+def types():
+    """{"found", "changed"}, and the mapped fields that never came; None when nothing was received yet."""
+    connector = import_module(f"connectors.{TYPES}.connector")
+    fields = connector.load_mapping()
+    rows, absent = connector.read(fields)
+    return (sync.identify(connector.records(rows, fields)), absent) if rows else None
+
+
+@system_job(interval=MINUTES)
+class EndpointTypes(JobRunner):
+    class Meta:
+        name = "Endpoint types"
+
+    def run(self, *args, **kwargs):
+        if not (result := types()):
+            self.logger.info("no syslog from ClearPass; nothing to do")
+            return
+        counts, absent = result
+        self.logger.info(f"{counts['found']} endpoints known to ClearPass, {counts['changed']} changed")
+        if absent:
+            self.logger.warning(f"ClearPass does not send: {', '.join(absent)}")
 
 
 @system_job(interval=MINUTES)

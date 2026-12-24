@@ -1,45 +1,60 @@
 # ClearPass: what is plugged in there?
 
-Netdisco knows on which port a MAC address is. ClearPass knows what it is: a camera, a phone, a printer. This connector
-reads ClearPass's endpoint list, and the job `identify` writes type, maker, product and status next to the port in
-**NetOps > Endpoints**, every hour. It only reads: no endpoint, policy or enforcement in ClearPass is changed.
+Netdisco knows on which port a MAC address is; NetBox works completely without ClearPass. ClearPass adds one thing: what
+the device is. Its type, maker, product and status are shown next to the port in **NetOps > Endpoints**.
+
+```text
+ClearPass (or your SIEM) --syslog--> Telegraf --files--> NetBox's worker --> NetOps > Endpoints
+```
+
+ClearPass is **never asked anything**: no login, no API calls, no database export. It sends a message when an endpoint
+appears or changes, and it can only add a label. It cannot create an endpoint or say where one is.
 
 - A device ClearPass calls a **Network Camera** is in the camera list, also when nobody entered it in NetBox.
-- A MAC address that is on no switch port is left out; it gets its type at the first run after it was plugged in.
-- What ClearPass forgets keeps its last type in NetBox.
+- An endpoint has no type until ClearPass sends something about it, so after the start it takes a while until most do.
+- When ClearPass stops sending, the last known types stay.
 
-## Version
+## Set it up
 
-| ClearPass | What you get |
-|---|---|
-| 6.14 | everything (seen in its published API; not tried on a real server yet) |
-| 6.11 and earlier | only the status (Known, Unknown, Disabled): the list does not contain the type there |
+1. In the onboarding (`sh setup.sh onboard`), step **ClearPass**: enter the addresses of your ClearPass servers, or of the
+   SIEM. Messages from any other address are dropped.
+2. In ClearPass, **Administration > External Servers > Syslog Targets**: this server, port `5140`, UDP or TCP.
+3. **Syslog Export Filters**, a new filter:
 
-`netops identify clearpass` (job `identify_check`) shows how many devices of each type it finds and writes nothing. If
-`missing_source_fields` names `profile.device_category`, your version does not send types.
+   | Setting | Value |
+   |---|---|
+   | Export Template | Insight Logs (Insight must be on) |
+   | Event Format | CEF |
+   | Syslog Servers | the target from 2 |
+   | Predefined Field Group | Endpoints |
+   | Selected Columns | `Endpoint.MAC-Address`, `Endpoint.MAC-Vendor`, `Endpoint.Device-Category`, `Endpoint.Device-Name`, `Endpoint.Status` |
 
-## Login
+   Leave out `Endpoint.Username`: nothing here uses it, and the messages are kept for a while.
+4. Open the onboarding step again. It shows what arrived.
 
-An **API client** in ClearPass Guest (Administration > API Services > API Clients): grant type *Client credentials*, and
-an operator profile that may only **read** endpoints. Store at `clearpass/read` in OpenBao:
+**From a SIEM instead:** let it forward the original messages unchanged, only those with `|Endpoints|`, to the same port.
+Then ClearPass has no extra work at all.
 
-| Field | What it is |
-|---|---|
-| `url` | `https://clearpass.example.net` |
-| `client_id`, `client_secret` | from the API client |
-| `fingerprint` | only if the server has a self-signed certificate: its SHA-256 |
+How often ClearPass sends is its cluster-wide parameter *Syslog Export Interval* (30 to 120 seconds; administrators report
+5 to 15 minutes in practice).
 
-The server must reach ClearPass on TCP 443.
+## If a type is missing
 
-## Fields your mapping can use
+**Operations > Jobs > Endpoint types** in NetBox says how many endpoints ClearPass has named and which columns it does not
+send. `docker compose exec syslog tail /srv/syslog/clearpass` shows the last messages.
 
-`mac_address`, `status`, `description`, `randomized_mac`, `device_insight_tags`, `added_at`, `updated_at`,
-`attributes.<name>` and, from 6.14, `profile.device_category`, `profile.device_os_family`, `profile.device_name`,
-`profile.host_name`, `profile.ipv4_address`. More kinds of camera, for example:
+The last 50 MB are kept, about 100,000 messages. Plain syslog is not encrypted and has no login; whoever can send with one
+of the listed addresses could give a device a wrong label, nothing more.
+
+## Your mapping
+
+The names on the right in [mapping.yml](mapping.yml) are the column names of the export filter; `Endpoint.Device-Family` and
+the others work too once you select them. More kinds of camera, in `inventory/mappings/clearpass.yml`:
 
 ```yaml
 values:
   category: {Monitoring and Surveillance: Camera}
 ```
 
-A `values` table adds to the shipped one. If you use `attributes`, make sure the attribute holds nothing private.
+The message form comes from a [published sample](https://docs.trellix.com/docs/aruba-clearpass-log-format-and-field-mapping)
+of ClearPass 6.6. It has not been tried with a real server yet.

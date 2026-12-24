@@ -7,7 +7,7 @@ import ssl
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from lab.swis import Orion
 
@@ -31,26 +31,6 @@ def fixtures(cert, key):
                 return self.send_error(503)
             if self.headers.get("Authorization") != "Bearer " + auth:
                 return self.send_error(401)
-            if parsed.path == "/api/endpoint":
-                query = parse_qs(parsed.query)
-                first = int(query["offset"][0]) + 1
-                last = min(3, first + int(query["limit"][0]) - 1)
-                return self.send(
-                    {
-                        "count": 3,
-                        "_embedded": {
-                            "items": [
-                                {
-                                    "id": i,
-                                    "mac_address": f"0200000000{i:02x}",
-                                    "status": "Known",
-                                    "attributes": {"ignore": "private"},
-                                }
-                                for i in range(first, last + 1)
-                            ]
-                        },
-                    }
-                )
             if parsed.path == "/axis-cgi/externalipdeviceinfo/list.cgi":
                 return self.send(
                     b"<Response><ListDevicesSuccess><Device><Id>8</Id><Description>Dock</Description><Address>192.0.2.161</Address><Serialnumber>DEMO0008</Serialnumber></Device></ListDevicesSuccess></Response>"
@@ -60,12 +40,6 @@ def fixtures(cert, key):
         def do_POST(self):
             state.calls.append(self.path)
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path == "/api/oauth" and data == {
-                "client_id": "demo",
-                "client_secret": auth,
-                "grant_type": "client_credentials",
-            }:
-                return self.send({"access_token": auth})
             if (
                 self.path == "/SolarWinds/InformationService/v3/Json/Query"
                 and self.headers.get("Authorization") == basic
@@ -94,7 +68,7 @@ def fixtures(cert, key):
 
 
 def exercise():
-    """On a disposable installed host: three HTTPS feeds through `netopsctl configure`, failure retention, timer.
+    """On a disposable installed host: two HTTPS feeds through `netopsctl configure`, failure retention, timer.
 
     Needs an OpenBao token allowed to write `<mount>/<collector>/*` in BAO_TOKEN (e.g. the editor policy).
     """
@@ -142,7 +116,6 @@ def exercise():
         with fixtures(cert, key) as (server, url, secret):
             for name, kind, values in [
                 ("monitor", "solarwinds", {"username": "test", "password": secret}),
-                ("nac", "clearpass", {"client_id": "demo", "client_secret": secret}),
                 ("west", "axis", {"key": secret}),
             ]:
                 identity.bao(f"{doc['mount']}/data/{doc['collector']}/{name}", {"data": values}, token)
@@ -156,7 +129,7 @@ def exercise():
             subprocess.run(["netopsctl", "configure", str(STATE / "test-config.json")], check=True)
 
             def check():
-                for name, count in [("monitor", 13), ("nac", 3), ("west", 1)]:
+                for name, count in [("monitor", 13), ("west", 1)]:
                     payload = (synchronize.PUBLISHED / f"{name}.json").read_text()
                     assert (
                         secret not in payload
@@ -165,15 +138,15 @@ def exercise():
                     )
 
             check()
-            old = (synchronize.PUBLISHED / "nac.json").read_bytes()
-            server.reject = "/api/endpoint"
+            old = (synchronize.PUBLISHED / "west.json").read_bytes()
+            server.reject = "/axis-cgi/externalipdeviceinfo/list.cgi"
             result = subprocess.run(["netopsctl", "sync"])
-            assert result.returncode and old == (synchronize.PUBLISHED / "nac.json").read_bytes()
+            assert result.returncode and old == (synchronize.PUBLISHED / "west.json").read_bytes()
             server.reject = None
             subprocess.run(["systemctl", "start", "netops-sync.service"], check=True)
             check()
             print(
-                "PASS: all three HTTPS feeds, failed feed retention, independent recovery and timer service"
+                "PASS: both HTTPS feeds, failed feed retention, independent recovery and timer service"
             )
             for row in cfg["sources"].values():
                 row["enabled"] = False

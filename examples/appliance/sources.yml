@@ -7,10 +7,6 @@ sources:
     kind: solarwinds
     url: https://orion.example.invalid:17774
     enabled: false
-  nac:
-    kind: clearpass
-    url: https://cppm.example.invalid
-    enabled: false
   west:
     kind: axis
     url: https://nvr-west.example.invalid

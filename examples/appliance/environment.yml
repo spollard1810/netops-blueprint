@@ -5,7 +5,6 @@ hostname: localhost
 interval_minutes: 15
 sources:
   monitor: {kind: solarwinds, url: 'https://orion.example.invalid:17774', enabled: false}
-  nac: {kind: clearpass, url: 'https://cppm.example.invalid', enabled: false}
   west: {kind: axis, url: 'https://nvr-west.example.invalid', site: harbor, enabled: false}
 # A different deploy key for each repo and purpose; add each public key at the Git server.
 git:

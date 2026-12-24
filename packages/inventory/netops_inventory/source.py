@@ -35,24 +35,19 @@ class Refusal(RuntimeError):
 class _Pinned(HTTPAdapter):
     """Accepts exactly one certificate, whoever signed it and whatever name it carries."""
 
-    def __init__(self, fingerprint, **options):
+    def __init__(self, fingerprint):
         self.fingerprint = fingerprint
-        super().__init__(**options)
+        super().__init__()
 
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, assert_fingerprint=self.fingerprint, **kwargs)
-
-
-def pinned(fingerprint, **options):
-    """The transport for one server: `fingerprint` as in `request`, or none for the usual check."""
-    return _Pinned(fingerprint, **options) if fingerprint else HTTPAdapter(**options)
 
 
 def request(method, url, *, fingerprint=None, **kwargs):
     """One HTTPS call. `fingerprint`: the SHA-256 of a self-signed certificate somebody compared by eye."""
     with requests.Session() as session:
         if fingerprint:
-            session.mount("https://", pinned(fingerprint))
+            session.mount("https://", _Pinned(fingerprint))
             # A proxy would not check the fingerprint, and REQUESTS_CA_BUNDLE would turn the name check back on.
             session.trust_env = False
             session.verify = False
