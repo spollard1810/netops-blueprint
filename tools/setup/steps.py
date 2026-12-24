@@ -268,7 +268,10 @@ class SolarWinds(Step):
         except Stopped as problem:
             return Result(str(problem), ok=False)
         seen = session.memory.get("certificate") or {}
-        trusted = seen.get("sha256") if answers.get("trust") and seen.get("url") == url else None
+        # `fingerprint`: compared beforehand, for a run without screens.
+        trusted = answers.get("fingerprint") or None
+        if answers.get("trust") and seen.get("url") == url:
+            trusted = seen["sha256"]
         try:
             rows, paths = _ask_solarwinds(url, login, trusted)
         except requests.exceptions.SSLError:
