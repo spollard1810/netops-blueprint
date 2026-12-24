@@ -68,12 +68,18 @@
           boot: reload
       ignore_unreachable: true
       failed_when: false
-    - name: Wait until it is down
+    # Its greeting, not its port: something in between may keep the port open.
+    - name: Wait until it no longer answers
       ansible.builtin.wait_for:
         host: "{{ ansible_host }}"
         port: 22
-        state: stopped
-        timeout: 1800
+        search_regex: SSH
+        timeout: 5
+      register: firmware_down
+      until: "'Timeout' in firmware_down.msg | default('')"
+      retries: 300
+      delay: 5
+      failed_when: "'Timeout' not in firmware_down.msg | default('')"
       delegate_to: localhost
       vars: &here
         ansible_connection: local

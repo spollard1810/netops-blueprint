@@ -283,9 +283,9 @@ def main():
     session, _ = sign_in("semaphore", "jdoe-adm@example.com")
     names = sorted(p["name"] for p in session.get(web("semaphore") + "/api/projects").json())
     expect(
-        "semaphore: the privileged identity has the other two",
+        "semaphore: the privileged identity has the others",
         names,
-        ["NetOps automatic", "NetOps write"],
+        ["NetOps actions", "NetOps automatic", "NetOps write"],
     )
     assert admin
 
