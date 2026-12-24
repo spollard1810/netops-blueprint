@@ -91,6 +91,8 @@ def handler(state, accepted):
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            # Read first: closing on unread data resets the connection, and the answer can be lost.
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             if self.headers.get("Authorization") not in accepted:
                 return self.send_error(401)
             if not self.path.startswith(prefix):
@@ -99,7 +101,7 @@ def handler(state, accepted):
             if state.fail_on == action:
                 return self.send_error(503)
             try:
-                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                payload = json.loads(body)
                 if action == "Query":
                     value = {"results": state.query(payload["query"], payload["parameters"])}
                 elif action.startswith("Create/"):
