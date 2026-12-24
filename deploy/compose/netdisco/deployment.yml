@@ -11,3 +11,6 @@ schedule:
   arpwalk: {when: '5,15,25,35,45,55 * * * *'}
   nbtwalk: null
 discover_no: ['0.0.0.0/0', '::/0']
+# NetBox decides which devices are polled (job `discover`). Neighbors are recorded, a new one is not polled on its own.
+# Never use discover_neighbors: false for this: it deletes the neighbors, and uplinks are recognized by them.
+queue_neighbors: false

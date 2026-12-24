@@ -62,7 +62,19 @@ services:
     # The image `netbox` builds. Building it twice at once fails with Docker's containerd image store.
     pull_policy: never
     depends_on: {netbox: {condition: service_healthy}}
-    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker]
+    # There is one worker. A lock left by the one before (after a power cut or a reboot) would keep this one from starting
+    # recurring jobs for up to 10 minutes, so it is removed first.
+    command:
+      - sh
+      - -c
+      - |
+        /opt/netbox/venv/bin/python -c '
+        import os, redis
+        env = os.environ
+        queue = redis.Redis(env["REDIS_HOST"], db=int(env["REDIS_DATABASE"]), password=env["REDIS_PASSWORD"])
+        for lock in queue.scan_iter("rq:scheduler-lock:*"):
+            queue.delete(lock)
+        ' && exec /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py rqworker
     environment:
       <<: *nb-env
       # Endpoint sync (netops_netbox/jobs.py): Netdisco's database, read-only role. Set NETBOX_NETDISCO_DSN= (empty)
