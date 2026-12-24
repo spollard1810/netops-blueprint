@@ -41,8 +41,10 @@ def serial():
 
 
 def target():
-    rows = inside("oxidized", "cat", "/run/oxidized/home/router.db").splitlines()
-    return next(row.split(",")[2] for row in rows if row.startswith(SWITCH + ","))
+    rows = inside(
+        "oxidized", "cat", "/run/oxidized/home/router.db", check=False
+    ).splitlines()  # empty after a restart
+    return next((row.split(",")[2] for row in rows if row.startswith(SWITCH + ",")), "")
 
 
 def until(ready, seconds=300):
