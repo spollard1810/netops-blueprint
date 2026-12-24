@@ -250,7 +250,14 @@ def _apply(issuer, apps, endpoints):
         FLOWS_OKTA_ENDPOINTS=json.dumps(endpoints, separators=(",", ":")) if "flows" in apps else "",
         FLOWS_OKTA_CALLBACK=redirect("flows") if "flows" in apps else "",
     )
-    compose("up", "-d", "--wait", "--wait-timeout", "600", "gitea", "netbox", "worker", "semaphore")
+    names = [
+        "gitea",
+        "netbox",
+        "worker",
+        "semaphore",
+        *(["node-red"] if "flows" in installed() else []),
+    ]
+    compose("up", "-d", "--wait", "--wait-timeout", "600", *names)
     source = _gitea_source()
     if "gitea" in apps:
         how = ("update-oauth", "--id", source) if source else ("add-oauth",)
