@@ -57,6 +57,7 @@ packages() {
 
 tools() {
   # The same pinned uv the images use, and from uv.lock the libraries the installer needs. Nothing goes into the system.
+  # Our own packages stay links to this folder: uv would not notice that a newer version changed them.
   uv=$(sed -n 's/^FROM \(ghcr.io[^ ]*uv:[^ ]*\) AS uv$/\1/p' deploy/runner/Dockerfile)
   mkdir -p state/bin
   if [ "$(cat state/bin/uv.from 2> /dev/null)" != "$uv" ]; then
@@ -67,7 +68,7 @@ tools() {
     printf '%s\n' "$uv" > state/bin/uv.from
   fi
   UV_PROJECT_ENVIRONMENT=$PWD/state/venv UV_PYTHON_INSTALL_DIR=$PWD/state/python UV_PYTHON_PREFERENCE=only-managed UV_NO_PROGRESS=1 \
-    state/bin/uv sync --quiet --locked --no-dev --no-editable --package netops-blueprint --extra setup
+    state/bin/uv sync --quiet --locked --no-dev --package netops-blueprint --extra setup
 }
 
 timer() {
