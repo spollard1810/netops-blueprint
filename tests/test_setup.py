@@ -147,8 +147,8 @@ class Setup(unittest.TestCase):
         result = self.take("mapping", site="custom.Plant", models="PA-440 = panos firewall")
         self.assertTrue(result.ok)
         table = {row[0]: row for row in result.rows}
-        self.assertIn("harbor", table["access-01"][5])
-        self.assertEqual(table["fw-01"][3:5], ("panos", "firewall"))
+        self.assertIn("harbor", table["access-01"][6])
+        self.assertEqual(table["fw-01"][4:6], ("panos", "firewall"))
         kept = steps.documents(steps.MAPPING)["fields"]
         self.assertEqual(set(kept), {"site", "platform", "role"})
         # The form shows what is stored, and emptying it goes back to the built-in rules.
@@ -176,6 +176,26 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.session.done, ["networks", "solarwinds", "mapping", "devices"])
         self.take("networks", networks="192.0.2.0/25")
         self.assertEqual(self.session.done, ["networks", "solarwinds", "mapping"])
+
+    def test_tables_show_text_as_it_is(self):
+        """:CD: in a fingerprint is no emoji and [b] in a name no markup."""
+        from textual.app import App
+
+        from tools.setup.screens import Onboarding
+
+        class Page(App):
+            def compose(self):
+                yield Onboarding.table(("SHA-256",), [("65:CD:37",), ("sw[b]1",)])
+
+        async def shown():
+            page = Page()
+            async with page.run_test(size=(40, 10)) as pilot:
+                await pilot.pause()
+                return page.export_screenshot()
+
+        picture = asyncio.run(shown())
+        self.assertIn("65:CD:37", picture)
+        self.assertIn("sw[b]1", picture)
 
     def test_screens(self):
         """A person at the terminal: a typo, an untrusted certificate, then on to the mapping."""
