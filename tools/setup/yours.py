@@ -28,7 +28,7 @@ STATUS = "netops / check"
 MAIN, CODE = "refs/settings/main", "refs/code/main"
 YOURS = re.compile(
     r"inventory/.+|changes/.+|standards/.+|automation/access\.yml"
-    r"|gitops/netbox/custom-fields\.yml|gitops/gitea/branches\.yml"
+    r"|gitops/netbox/[^/]+\.yml|gitops/gitea/branches\.yml"
 )
 NOT_READ = re.compile(r"README\.md|\.gitignore|LICENSE|CODEOWNERS|\.github/.+|\.gitea/.+")
 SEED = ("inventory/", "changes/", "standards/contexts/", "automation/access.yml")

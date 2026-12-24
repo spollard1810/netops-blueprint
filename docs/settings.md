@@ -30,8 +30,8 @@ Three things also need `sh setup.sh apply` on the server afterwards, because the
 `network/settings` and edit it there. From then on yours counts, also after an upgrade; `sh setup.sh upgrade` names the ones the new
 version changed as well. Delete your copy, and the shipped one counts again.
 
-Only settings are accepted there: `inventory/`, `standards/`, `changes/`, `automation/access.yml`, `gitops/netbox/custom-fields.yml`
-and `gitops/gitea/branches.yml`. Nobody can bring in code or jobs this way.
+Only settings are accepted there: `inventory/`, `standards/`, `changes/`, `automation/access.yml`, `gitops/netbox/` (fields, links,
+tags, groups) and `gitops/gitea/branches.yml`. Nobody can bring in code or jobs this way.
 
 A second person has to approve? `required_approvals: 1` for `network/settings` in `gitops/gitea/branches.yml`.
 
