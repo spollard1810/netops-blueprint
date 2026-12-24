@@ -80,7 +80,10 @@ reload the switch to return to startup.
 A push refuses, with the reason in its output, when:
 - the switch has no merged [baseline](#set-up-once-per-platform) (tag `netbox-managed` on the device). Remove the tag to
   stop pushes to a switch;
-- CloudVision manages the switch (its configuration has `daemon TerminAttr` with a CloudVision address): change it there;
+- CloudVision manages the switch (its configuration has `daemon TerminAttr` with a CloudVision address): change it there. For
+  an exception, name the switch and the last day in `inventory/onboarding.yml` by pull request
+  (`cloudvision_exceptions: {access-03: 2026-01-31}`), push, then accept the change in CloudVision (*Reconcile*), or
+  CloudVision will show the switch as out of compliance and may undo it. After that day pushes are refused again;
 - it could cut off the switch: shutting down a port that may be the way to it, or changing that port's mode, access or
   native VLAN, or taking the management VLAN off it. These ports are the ones with a documented cable to another network
   device in NetBox; with none documented, every trunk that carries the management VLAN, or every routed port. Do such a

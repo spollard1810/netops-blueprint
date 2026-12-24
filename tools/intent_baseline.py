@@ -27,6 +27,7 @@ import urllib.request
 from pathlib import Path
 
 from netops import intent, sections
+from netops.change import exception
 from netops_inventory.model import inventory
 
 INVENTORY = Path("/srv/inventory/devices.yml")
@@ -134,10 +135,8 @@ def main(argv):
             raise SystemExit(f"{name} is not in NetBox")
         standard = intent.standard(devices[name].platform)
         config = observed(name)
-        if sections.cloudvision(devices[name].platform, config):
-            raise SystemExit(
-                f"CloudVision manages {name} (daemon TerminAttr): it cannot be pushed from here"
-            )
+        if sections.cloudvision(devices[name].platform, config) and not exception(devices[name]):
+            raise SystemExit(f"{name}: {sections.CLOUDVISION}")
         owned = sections.owned(config, standard, standard["push"])
         found[name] = {"netbox": nb_device[0], **parse(owned)}
         if ports := found[name]["dynamic"]:

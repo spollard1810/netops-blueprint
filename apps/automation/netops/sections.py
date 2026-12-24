@@ -158,6 +158,11 @@ def cloudvision(platform, config):
     )
 
 
+CLOUDVISION = (
+    "CloudVision manages this switch (daemon TerminAttr): change it there, or add it to cloudvision_exceptions in "
+    "inventory/onboarding.yml by pull request"
+)
+
 # A NetBox device with this tag has a merged baseline: its ports and VLANs in NetBox are what the switch has.
 MANAGED = "netbox-managed"
 
@@ -357,11 +362,13 @@ def heads(lines):
     return out
 
 
-def plan(platform, standard, running_config, intended_config, address=None, uplinks=()):
+def plan(
+    platform, standard, running_config, intended_config, address=None, uplinks=(), exception=False
+):
     """Everything a push needs, from two full configurations (the switch's running config and what NetBox
     renders): the owned text on both sides, the changes, and the rollback (the changes back)."""
-    if cloudvision(platform, running_config):
-        raise ValueError("CloudVision manages this switch (daemon TerminAttr): change it there")
+    if cloudvision(platform, running_config) and not exception:
+        raise ValueError(CLOUDVISION)
     names = standard.get("push", [])
     if not names:
         raise ValueError(f"the {platform} standard pushes no blocks")

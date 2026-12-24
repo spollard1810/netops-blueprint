@@ -32,9 +32,9 @@ services:
       # Empty: the UI loads its scripts relative to whatever address opened it (https://semaphore.netops.internal:8443
       # or https://<EDGE address>:8003). A full URL here would be written into every page as <base href>.
       SEMAPHORE_WEB_ROOT: ''
-      # Okta sign-in (OIDC), written by `sh setup.sh okta on`. Empty = local accounts only.
+      # Okta sign-in (OIDC), written by `sh setup.sh okta on`. {} = local accounts only; empty stops the server.
       # Okta accounts are separate (external) users; a local account is never taken over by email.
-      SEMAPHORE_OIDC_PROVIDERS: ${SEMAPHORE_OIDC_PROVIDERS:-}
+      SEMAPHORE_OIDC_PROVIDERS: ${SEMAPHORE_OIDC_PROVIDERS:-{}}
       SEMAPHORE_EXTERNAL_AUTH_EMAIL_MATCHING: never
       TZ: UTC
     healthcheck:

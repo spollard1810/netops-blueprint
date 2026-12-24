@@ -9,6 +9,8 @@ switch; this preview can lag it by up to one Oxidized fetch.
 from dcim.models import Device, Interface
 from ipam.models import VLAN
 
+from netops_inventory import onboard
+
 from . import device_list, sections
 
 
@@ -46,6 +48,7 @@ def preview(device, source):
             *(device.platform.slug, standard, running, intended),
             address=str(address.address.ip) if address else None,
             uplinks=device_list.uplinks([device.pk]).get(device.pk, ()),
+            exception=onboard.cloudvision_exception(device_list.SETTINGS, device.name),
         )
     except ValueError as error:
         return {"device": device, "error": str(error)}

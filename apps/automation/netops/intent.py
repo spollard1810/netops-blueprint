@@ -76,6 +76,7 @@ def push(device, raw, approval=None, *, verify=False, render=None):
             *(device.platform, standard(device.platform), config.decode(), intended),
             address=device.address,
             uplinks=device.transit_ports,
+            exception=True,  # change.observed has decided
         )
     except ValueError as error:
         raise Refused(str(error)) from None

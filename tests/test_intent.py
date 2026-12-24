@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 
 from netops import Refused, change, cli, intent, sections
+from netops_inventory import onboard
 from netops_inventory.model import inventory
 from tools import intent_baseline
 
@@ -134,6 +136,7 @@ class Sections(unittest.TestCase):
         self.assertEqual(sections.vlan_list([], "eos"), "none")
 
 
+@patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "standards")})
 class Lockout(unittest.TestCase):
     """A push never cuts the switch off, and never removes a VLAN someone it does not know still uses."""
 
@@ -225,6 +228,26 @@ end
             sections.plan("eos", STANDARD, agent + RUNNING, RUNNING)
         with self.assertRaisesRegex(Refused, "CloudVision manages"):
             change.observed(LEAF, {"info": EOS_INFO, "config": agent + RUNNING})
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch(
+                "netops.change.exception",
+                lambda device: onboard.cloudvision_exception(path, device.name, today),
+            ),
+        ):
+            path, today = str(Path(folder, "onboarding.yml")), date(2026, 1, 31)
+            networks = "management_networks: [192.0.2.0/24]\n"
+            Path(path).write_text(networks + "cloudvision_exceptions: {leaf-01: 2026-01-31}\n")
+            raw = {"info": EOS_INFO, "config": agent + RUNNING}
+            intended = RUNNING.replace("users access port", "users port")
+            allowed = intent.push(LEAF, raw, render=lambda device, facts: intended)
+            self.assertIn("description users port", allowed["send"])
+            today += timedelta(days=1)
+            with self.assertRaisesRegex(Refused, "cloudvision_exceptions"):
+                change.observed(LEAF, raw)
+            Path(path).write_text(networks + "cloudvision_exceptions: [leaf-01]\n")
+            with self.assertRaisesRegex(ValueError, "last day"):
+                change.observed(LEAF, raw)
         collector = agent.replace("-cvaddr=192.0.2.9:9910", "-grpcaddr=0.0.0.0:6042")
         sections.plan("eos", STANDARD, collector + RUNNING, RUNNING)
 

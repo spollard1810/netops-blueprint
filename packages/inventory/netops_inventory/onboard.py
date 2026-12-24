@@ -7,7 +7,9 @@ device with a blocking problem is reported and never contacted.
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from datetime import date
 from ipaddress import ip_address, ip_network
+from pathlib import Path
 
 from .model import PLATFORMS, identifier, load
 
@@ -27,10 +29,17 @@ def _settings(path):
     if not isinstance(settings, dict) or not (
         {"management_networks"}
         <= set(settings)
-        <= {"management_networks", "site_owner", "new_host_keys", "start_with"}
+        <= {
+            "management_networks",
+            "site_owner",
+            "new_host_keys",
+            "start_with",
+            "cloudvision_exceptions",
+        }
     ):
         raise ValueError(
-            f"{path}: expected management_networks, optionally site_owner, new_host_keys and start_with"
+            f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with and "
+            "cloudvision_exceptions"
         )
     return settings
 
@@ -49,6 +58,19 @@ def records_host_keys(path):
     if choice not in ("record", "refuse"):
         raise ValueError(f"{path}: new_host_keys must be record or refuse")
     return choice == "record"
+
+
+def cloudvision_exception(path, name, today=None):
+    """Whether this switch may be changed from here although CloudVision manages it (`cloudvision_exceptions`: {switch
+    name: last day})."""
+    if not Path(path).is_file():
+        return False
+    listed = _settings(Path(path)).get("cloudvision_exceptions") or {}
+    if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
+        raise ValueError(
+            f"{path}: cloudvision_exceptions needs a last day per switch: {{access-01: 2026-01-31}}"
+        )
+    return name in listed and (today or date.today()) <= listed[name]
 
 
 def start_with(path):

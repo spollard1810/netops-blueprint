@@ -12,10 +12,11 @@ import sys
 from hashlib import sha256
 from pathlib import Path
 
+from netops_inventory import onboard
 from netops_inventory.model import PLATFORMS, SWITCH_ROLES
 
 from . import Refused, collectors
-from .sections import cloudvision
+from .sections import CLOUDVISION, cloudvision
 
 # ansible_network_os per platform (netops_inventory.model.PLATFORMS); collections pinned in automation/collections.yml.
 NETWORK_OS = {name: p.network_os for name, p in PLATFORMS.items() if p.network_os}
@@ -73,6 +74,11 @@ def target(device, *, config=True):
     }
 
 
+def exception(device):
+    """The approved exception for a switch CloudVision manages; jobs run in a checkout of main."""
+    return onboard.cloudvision_exception("inventory/onboarding.yml", device.name)
+
+
 def observed(device, raw, *, config=True):
     """Parse one captured observation like a live read: facts plus the full running config."""
     if (
@@ -91,8 +97,8 @@ def observed(device, raw, *, config=True):
         or re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", text)
     ):
         raise ValueError("running configuration missing, paged or rejected")
-    if cloudvision(device.platform, text):
-        raise Refused("CloudVision manages this switch (daemon TerminAttr): change it there")
+    if cloudvision(device.platform, text) and not exception(device):
+        raise Refused(CLOUDVISION)
     return facts, text.encode()
 
 
