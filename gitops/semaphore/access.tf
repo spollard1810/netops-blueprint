@@ -3,7 +3,9 @@
 # exist (first Okta sign-in, or created by the Semaphore admin) before it is listed, or the plan fails.
 
 locals {
-  access = yamldecode(file("${path.module}/../../automation/access.yml"))
+  # A copy that was never installed has no list of people yet; the example names nobody (tools/access.py does the same).
+  access_own = "${path.module}/../../automation/access.yml"
+  access     = yamldecode(file(fileexists(local.access_own) ? local.access_own : "${path.module}/../../examples/access.yml"))
 
   # Service accounts (automation/access.yml `services`): Task Runner in each listed project.
   services = flatten([
