@@ -183,7 +183,7 @@ def _port_job(script, job, port, **answers):
     result = semaphore.run(
         "NetOps actions",
         job,
-        {"asset": port.device.name, "port": port.name, **answers},
+        {"asset": port.device.name, "interface": port.name, **answers},
         f"NetBox {user}: {job} {port.device.name} {port.name}",
         600,
     )

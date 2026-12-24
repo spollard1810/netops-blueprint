@@ -1,10 +1,7 @@
 """Port actions: what netops.actions refuses, what it sends, and that a restarted port is exactly as before."""
 
-import json
 import tempfile
 import unittest
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 from unittest.mock import patch
 
@@ -185,35 +182,6 @@ class AsBefore(Case):
         after = CONFIG.replace("description CAM\n", "description desk 4\n")
         self.decide("description", config=after, text="desk 4", before="x")
         self.refused("did not take", "description", config=CONFIG, text="desk 4", before="x")
-
-
-class Answers(unittest.TestCase):
-    """deploy/runner/ansible-playbook: an answer that Ansible would run as code never reaches it."""
-
-    @classmethod
-    def setUpClass(cls):
-        loader = SourceFileLoader("guard", "deploy/runner/ansible-playbook")
-        cls.guard = module_from_spec(spec_from_loader("guard", loader))
-        loader.exec_module(cls.guard)
-
-    def test_templates_are_refused_however_they_are_written(self):
-        code = "{{ lookup('pipe', 'id') }}"
-        answers = {"asset": code}, {"a": {"b": ["{% raw %}"]}}, {code: 1}, {"text": "{# x #}"}
-        for value in [json.dumps(answer) for answer in answers] + [
-            '{"asset": "\\u007b\\u007b 1 }}"}',
-            f"asset={code}",
-        ]:
-            with self.subTest(value):
-                self.assertTrue(self.guard.refused(["-i", "x", "--extra-vars", value, "job.yml"]))
-                self.assertTrue(self.guard.refused(["-e", value]))
-
-    def test_honest_answers_pass(self):
-        value = {
-            "operation": "port_description",
-            "text": "AP: floor 2 (50%) #3",
-            "semaphore_vars": {"a": {"b": {}}},
-        }
-        self.assertFalse(self.guard.refused(["job.yml", "--extra-vars", json.dumps(value)]))
 
 
 if __name__ == "__main__":

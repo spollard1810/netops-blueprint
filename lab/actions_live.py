@@ -4,10 +4,7 @@ The port actions on two lab switches, as NetBox and a flow start them: show, des
 test a cable; what is refused; and that an answer with code in it never runs. Each port ends as it was. About ten minutes.
 """
 
-import json
 import re
-
-import requests
 
 from tools.setup.services import Jobs, Stopped, inside, netbox, sql
 
@@ -28,7 +25,7 @@ def one(path):
 
 
 def act(job, asset, port, **more):
-    return "\n".join(jobs.run(PROJECT, job, asset=asset, port=port, **more))
+    return "\n".join(jobs.run(PROJECT, job, asset=asset, interface=port, **more))
 
 
 def refused(label, reason, *args, **more):
@@ -96,24 +93,15 @@ def ios():
 
 
 def code():
-    """A real start through Semaphore, past every form."""
-    inside("runner", "rm", "-f", "/tmp/ran-from-an-answer")
-    for project, job, answers in (
-        (
-            PROJECT,
-            "port_show",
-            {"asset": "{{ lookup('pipe', 'touch /tmp/ran-from-an-answer') }}", "port": EOS_PORT},
-        ),
-        ("NetOps", "intent plan", {"asset": "{{ lookup('pipe', 'touch /tmp/ran-from-an-answer') }}"}),
-    ):
-        try:
-            jobs.run(project, job, **answers)
-        except (Stopped, requests.RequestException) as problem:
-            said = str(problem)
-        else:
-            said = "it ran"
-        expect(f"{job}: an answer with code is refused", "run as code" in said or said[-400:])
-    there = inside("runner", "sh", "-c", "ls /tmp/ran-from-an-answer 2>/dev/null", check=False)
+    """Ansible would run a template in a variable as code. Semaphore passes answers as plain text and takes none that its form
+    does not have; this notices when a later version no longer does."""
+    inside("runner", "rm", "-f", "/tmp/ran")
+    run = "{{ lookup('pipe', 'touch /tmp/ran') }}"
+    refused("an answer with code in it is only text", "Device name", "port_show", run, EOS_PORT)
+    refused(
+        "an answer nobody asked for", "not declared", "port_show", EOS, EOS_PORT, automation_dir=run
+    )
+    there = inside("runner", "sh", "-c", "ls /tmp/ran 2>/dev/null", check=False)
     expect("and nothing of it ran", there.strip(), "")
 
 
@@ -121,4 +109,4 @@ if __name__ == "__main__":
     code()
     eos()
     ios()
-    print("ACTIONS PASSED", json.dumps({"switches": 2}))
+    print("ACTIONS PASSED")

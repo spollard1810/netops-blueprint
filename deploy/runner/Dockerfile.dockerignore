@@ -3,7 +3,6 @@
 !uv.lock
 !.python-version
 !automation/collections.yml
-!deploy/runner/ansible-playbook
 !packages/inventory/pyproject.toml
 !packages/inventory/netops_inventory
 !connectors
