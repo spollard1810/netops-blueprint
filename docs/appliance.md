@@ -31,8 +31,7 @@ boot). On failure fix the cause and rerun `install.sh`; never regenerate state o
 Then, in order:
 
 ```sh
-sudo sh /srv/netops/automation/openbao.sh init      # shares go to people, not to disk
-sudo netopsctl unseal
+sudo sh /srv/netops/automation/openbao.sh init
 sudo netopsctl policies
 sudo netopsctl approle read && sudo netopsctl approle write && sudo netopsctl approle collector
 sudo netopsctl jobs plan && sudo netopsctl jobs apply <sha256>
@@ -51,7 +50,8 @@ operators in each application before sharing access, then retire the bootstrap l
 | Semaphore | https://semaphore.netops.internal:8443 | `admin` (`SEMAPHORE_ADMIN_PW` in `compose.env`) |
 | OpenBao | https://openbao.netops.internal:8443/ui | token from your operator policy |
 
-After every reboot OpenBao starts sealed: jobs fail closed until a quorum runs `netopsctl unseal`.
+OpenBao unlocks itself after a reboot ([how](setup.md#the-secrets-store)). The `secret_id`s are valid for a year: replace them
+with `netopsctl approle` before that.
 
 ## Add an inventory feed
 
@@ -84,7 +84,7 @@ The `reconcile` job in Semaphore project NetOps write reads `inventory/reconcile
 ## Maintenance
 
 With `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` set for root: drain jobs (disable schedules in Semaphore),
-`netopsctl stop`, `netopsctl backup`, `netopsctl start`, unseal, `netopsctl verify`. For compatible code-only
+`netopsctl stop`, `netopsctl backup`, `netopsctl start`, `netopsctl verify`. For compatible code-only
 releases pin a trusted `/etc/netops/release.pub`, keep `.sha256` and `.sig` beside the archive, then while stopped:
 `netopsctl upgrade /absolute/release.tar.gz` or `netopsctl rollback`. Upgrade refuses releases that change platform
 files (compose services, databases, runner); rehearse those on a fresh host.

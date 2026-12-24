@@ -1,11 +1,10 @@
 #!/bin/sh
 # OpenBao operations for the platform (service `openbao` in deploy/compose). Runs the `bao` CLI inside the
 # container, so nothing is installed on the host.
-#   init [SHARES THRESHOLD]   first start only: prints unseal key shares and the root token ONCE.
-#                             Hand each share to a different person; nothing is written to disk.
-#   unseal                    after every restart: asks for shares until unsealed (input hidden)
+#   init                      first start only: create the store. It unlocks itself from then on (openbao/config.hcl)
+#   admin NAME                create a person's administrator account for the web page, or give it a new password
 #   status                    seal state
-#   policies                  (root or admin token) enable KV v2 + AppRole and (re)write the policies and roles
+#   policies                  enable KV v2 + AppRole and (re)write the policies and roles
 #                             generated from automation/secrets.yml: netops-read, netops-write, collector, editor, admin
 #   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
 #                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
@@ -19,8 +18,8 @@
 #                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
 #   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
 #                             never a job policy). docs/identity.md#okta
-# Commands that change OpenBao ask for your administrator name and password (setup's last step creates that account), or
-# for a token when you leave the name empty. Nothing is stored. Without a terminal: a token on stdin.
+# Commands that change OpenBao make a one-hour administrator token with the recovery key in state/foundation/admin, so
+# whoever may run Docker on this server may run them. Every use is in the audit log.
 set -eu
 cd "$(dirname "$0")/.."
 env_file=state/foundation/compose.env
@@ -29,45 +28,24 @@ bao() { dc exec -T openbao bao "$@" </dev/null; }
 dc() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml "$@"; }
 # tools/credentials.py runs in the runner image (it has the pinned Python libraries), not on the host.
 py() { dc run --rm --no-deps -T -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python runner -m tools.credentials "$@"; }
-hidden() { printf '%s: ' "$1" >&2; stty -echo 2>/dev/null || true; read -r answer; stty echo 2>/dev/null || true; echo >&2; }
-ask_token() {
-  name=
-  if [ -t 0 ]; then printf 'OpenBao administrator (empty: use a token): ' >&2; read -r name; fi
-  if [ -n "$name" ]; then
-    echo "$name" | grep -Eqx '[A-Za-z0-9._-]+' || { echo 'not a user name' >&2; exit 1; }
-    hidden Password
-    BAO_TOKEN=$(printf '%s' "$answer" | dc exec -T openbao bao write -field=token "auth/userpass/login/$name" password=-)
-  else
-    hidden 'OpenBao token'
-    BAO_TOKEN=$answer
-  fi
-  [ -n "$BAO_TOKEN" ] || { echo "empty token" >&2; exit 1; }
-  export BAO_TOKEN
-}
+setup() { PYTHONPATH=$PWD "$([ -x state/venv/bin/python ] && echo state/venv/bin/python || echo python3)" -m tools.setup "$@"; }
+administrator() { BAO_TOKEN=$(setup token); export BAO_TOKEN; }
 authed() { dc exec -T -e BAO_TOKEN openbao bao "$@"; }  # value passed from the environment, never argv
 case ${1:-} in
-  init)
-    shares=${2:-5} threshold=${3:-3}
-    [ "$threshold" -ge 2 ] && [ "$threshold" -lt "$shares" ] || { echo 'need 2 <= threshold < shares' >&2; exit 2; }
-    bao operator init -key-shares="$shares" -key-threshold="$threshold"
-    echo 'Distribute the shares now. Keep the root token until you have an administrator account: the shares cannot make one.' >&2 ;;
-  unseal)
-    while bao status -format=json | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["sealed"] else 1)'; do
-      printf 'Unseal key share: ' >&2
-      stty -echo 2>/dev/null || true; read -r share; stty echo 2>/dev/null || true; echo >&2
-      bao operator unseal "$share" >/dev/null
-    done
-    echo 'Unsealed.' ;;
+  init) setup store ;;
+  admin)
+    [ "$#" = 2 ] || { echo 'admin NAME' >&2; exit 2; }
+    setup admin "$2" ;;
   status) bao status || true ;;
   policies)
-    ask_token
+    administrator
     mount=$(py mount)
     authed secrets list -format=json | grep -q "\"$mount/\"" || authed secrets enable -path="$mount" kv-v2
     authed auth list -format=json | grep -q '"approle/"' || authed auth enable approle
     for role in read write collector editor admin; do
       py policy "$role" | authed policy write "netops-$role" -
     done
-    # Short-lived job tokens; secret_ids expire after a year and are rotated with `approle`.
+    # Short-lived job tokens; secret_ids expire after a year; the upkeep job replaces them every month.
     for role in read write collector; do
       authed write "auth/approle/role/netops-$role" token_policies="netops-$role" \
         token_ttl=10m token_max_ttl=30m secret_id_ttl=8760h >/dev/null
@@ -75,7 +53,7 @@ case ${1:-} in
     echo "Policies and roles written from automation/secrets.yml (mount $mount)." ;;
   approle)
     case ${2:-} in read|write|collector) ;; *) echo 'approle read|write|collector' >&2; exit 2 ;; esac
-    ask_token
+    administrator
     role_id=$(authed read -field=role_id "auth/approle/role/netops-$2/role-id")
     secret_id=$(authed write -f -field=secret_id "auth/approle/role/netops-$2/secret-id")
     if [ "$2" = collector ]; then
@@ -92,7 +70,7 @@ case ${1:-} in
     issuer=$(setting OKTA_ISSUER) id=$(setting OPENBAO_OKTA_CLIENT_ID) secret=$(setting OPENBAO_OKTA_CLIENT_SECRET)
     [ -n "$issuer" ] && [ -n "$id" ] && [ -n "$secret" ] ||
       { echo 'Set OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and OPENBAO_OKTA_CLIENT_SECRET in compose.env first.' >&2; exit 1; }
-    ask_token
+    administrator
     authed auth list -format=json | grep -q '"oidc/"' || authed auth enable oidc
     # The client secret goes in on stdin, never on a command line.
     printf '{"oidc_discovery_url": "%s", "oidc_client_id": "%s", "oidc_client_secret": "%s", "default_role": "okta"}' \
@@ -107,21 +85,21 @@ JSON
   okta-group)
     [ "$#" = 3 ] || { echo 'okta-group GROUP POLICY' >&2; exit 2; }
     case $3 in netops-read|netops-write|netops-collector) echo 'Job policies belong to AppRoles, not people.' >&2; exit 2 ;; esac
-    ask_token
+    administrator
     accessor=$(authed auth list -format=json | python3 -c 'import json, sys; print(json.load(sys.stdin)["oidc/"]["accessor"])')
     group=$(authed write -field=id "identity/group/name/okta-$2" type=external policies="$3")
     authed write identity/group-alias name="$2" mount_accessor="$accessor" canonical_id="$group" >/dev/null
     echo "Okta group $2 -> OpenBao policy $3" ;;
   known-hosts)
     [ "$#" = 2 ] && [ -s "$2" ] || { echo 'known-hosts FILE' >&2; exit 2; }
-    ask_token
+    administrator
     mount=$(py mount)
     for path in devices/read devices/write; do
       dc exec -T -e BAO_TOKEN openbao bao kv patch -mount="$mount" "$path" known_hosts=- < "$2" >/dev/null
     done
     echo "known_hosts in $mount/devices/read and $mount/devices/write replaced from $2" ;;
   netdisco-queue)
-    ask_token
+    administrator
     mount=$(py mount)
     ND_PASS=$(openssl rand -hex 24); export ND_PASS
     # OpenBao first: if it refuses, the account keeps the password it has. Hashed by Netdisco's own code.
@@ -153,5 +131,5 @@ for row in rows:
     # shellcheck disable=SC2016 # expanded inside the container
     dc exec -T openbao sh -c 'mv /openbao/logs/audit.log "/openbao/logs/audit-$(date -u +%Y%m%dT%H%M%SZ).log" && kill -HUP 1'
     echo 'New audit file started.' ;;
-  *) sed -n '2,23p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,22p' "$0" >&2; exit 2 ;;
 esac

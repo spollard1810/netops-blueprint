@@ -1,4 +1,5 @@
-"""python -m tools.setup install | onboard [--answers FILE]   (started by setup.sh)
+"""python -m tools.setup install | onboard [--answers FILE] | upkeep | restore FOLDER   (started by setup.sh)
+                       store | admin NAME | token         (started by automation/openbao.sh)
 
 --answers runs the onboarding without screens from a JSON file ("-" for stdin): {"step": {"field": "value"}}.
 """
@@ -6,21 +7,10 @@
 import getpass
 import json
 import os
+import subprocess
 import sys
 
-from .services import LOG, Stopped, Vault
-
-
-def sign_in():
-    """The first login exists until the unlock keys are handed over; from then on a person signs in."""
-    if Vault().administrator():
-        return
-    if Vault().status().get("sealed"):
-        raise Stopped(
-            "The secrets store is locked. Unlock it with 3 keys: sh automation/openbao.sh unseal"
-        )
-    name = input("OpenBao administrator: ").strip()
-    os.environ["BAO_TOKEN"] = Vault.sign_in(name, getpass.getpass("Password: "))
+from .services import LOG, ROOT, Stopped, Vault
 
 
 def main(arguments):
@@ -32,13 +22,37 @@ def main(arguments):
         case ["onboard"]:
             from .screens import Onboarding
 
-            sign_in()
             Onboarding().run()
         case ["onboard", "--answers", source]:
             from .steps import unattended
 
             text = sys.stdin.read() if source == "-" else open(source, encoding="utf-8").read()
             return unattended(json.loads(text))
+        case ["upkeep"]:
+            from .upkeep import alone, upkeep
+
+            with alone() as free:
+                if free:
+                    upkeep()
+        case ["restore", folder]:
+            from .upkeep import alone, restore
+
+            password = os.environ.get("BACKUP_PASSWORD") or getpass.getpass("Backup password: ")
+            with alone(wait=True):
+                restore(folder, password)
+            # The restored version installs itself; everything it finds done, it leaves.
+            return subprocess.call(["sh", "setup.sh", "install"], cwd=ROOT)
+        case ["store"]:
+            Vault().initialize()
+            print("The secrets store is open and unlocks itself after every restart.")
+        case ["admin", name]:
+            secret = getpass.getpass(f"New password for {name}: ")
+            if secret != getpass.getpass("The same again: "):
+                raise Stopped("The two passwords differ")
+            Vault().add_administrator(name, secret)
+            print(f"{name} can sign in at OpenBao's web page (method: Username).")
+        case ["token"]:
+            print(Vault().token())
         case _:
             raise SystemExit(__doc__)
     return 0

@@ -26,7 +26,9 @@ ENDPOINTS = {
 def verify():
     status = identity.custody()
     if status["sealed"]:
-        raise RuntimeError("OpenBao sealed: sh automation/openbao.sh unseal")
+        raise RuntimeError(
+            "OpenBao is locked: restart it; if it stays locked, OPENBAO_SEAL_KEY is wrong"
+        )
     print("OpenBao unsealed")
     with requests.Session() as session:
         session.trust_env = False

@@ -36,6 +36,7 @@ from .services import (
     settings,
     stored,
 )
+from .upkeep import alone, renew
 
 OXIDIZED = STATE / "oxidized" / "secrets"
 TFVARS = STATE / "gitops" / "setup.tfvars.json"
@@ -254,12 +255,7 @@ def vault():
     """OpenBao: create, open, policies, and the logins the platform itself needs."""
     store = Vault()
     store.initialize()
-    if not store.administrator():
-        print("    The unlock keys were handed over: logins and policies stay as they are.")
-        print("    If this version changed automation/secrets.yml: sh automation/openbao.sh policies")
-        return
-    token = store.token() + "\n"
-    script("openbao.sh", "policies", data=token)
+    script("openbao.sh", "policies")
     roles = {}
     for role in ("read", "write"):
         base = f"auth/approle/role/netops-{role}/"
@@ -277,7 +273,6 @@ def vault():
         script(
             "openbao.sh",
             "netdisco-queue",
-            data=token,
             env={"NETDISCO_URL": "https://netdisco.netops.internal"},
         )
     if not store.get("archive/write"):
@@ -317,12 +312,9 @@ def jobs():
     reviewed("semaphore-objects.sh")
     ready = ADMIN / "semaphore-logins"
     if not ready.exists():
-        store, semaphore = Vault(), Jobs()
-        for role, project in (("read", "NetOps"), ("write", "NetOps write")):
-            secret = store.bao(
-                "write", "-f", "-field=secret_id", f"auth/approle/role/netops-{role}/secret-id"
-            )
-            semaphore.set_login(project, stored("gitea-token-read"), secret.strip())
+        for project in ("NetOps", "NetOps write"):
+            Jobs().set_git_login(project, stored("gitea-token-read"))
+        renew()
         save(ready, "stored in Semaphore\n")
 
 
@@ -406,14 +398,15 @@ def install():
     access = ROOT / "automation" / "access.yml"
     if not access.exists():
         shutil.copyfile(ROOT / "examples" / "access.yml", access)
-    for number, (title, stage) in enumerate(STAGES, 1):
-        print(f"[{number}/{len(STAGES)}] {title}", flush=True)
-        try:
-            stage()
-        except subprocess.TimeoutExpired as slow:
-            raise Stopped(
-                f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again"
-            ) from None
+    with alone(wait=True):
+        for number, (title, stage) in enumerate(STAGES, 1):
+            print(f"[{number}/{len(STAGES)}] {title}", flush=True)
+            try:
+                stage()
+            except subprocess.TimeoutExpired as slow:
+                raise Stopped(
+                    f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again"
+                ) from None
     address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
     print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
     print("Every address and login: sh automation/foundation.sh logins")

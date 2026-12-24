@@ -61,7 +61,6 @@ Device network: the runner, Oxidized and the Netdisco backend join the external 
 
 ## Recovery
 
-`automation/backup-databases.sh` streams every database in `postgres/databases` into an off-host Restic repository
-(`deploy/ubuntu/netops-backup.timer`). For a consistent cold copy stop the services and also keep Gitea `/data`,
-NetBox media, the OpenBao and Caddy volumes, `compose.env` and the archive age identity. OpenBao data is useless
-without a quorum of unseal shares: store them separately from the backups.
+The nightly backup and `sh setup.sh restore` are described in [setup.md](setup.md#it-looks-after-itself); the code is
+`tools/setup/upkeep.py`. One backup holds a dump of every database, OpenBao's own snapshot, the Gitea, NetBox media, Caddy and
+runner volumes, and this folder with its `state/`.

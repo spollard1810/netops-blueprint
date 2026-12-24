@@ -11,6 +11,12 @@ set -C
   done
   # Semaphore encrypts its key store with this (32 random bytes, base64).
   printf 'SEMAPHORE_ACCESS_KEY=%s\n' "$(openssl rand -base64 32)"
+  # Opens OpenBao at every start (openbao/config.hcl). Without it the stored logins are lost, backups included.
+  printf 'OPENBAO_SEAL_KEY=%s\n' "$(openssl rand -base64 32)"
+  # Encrypts the backups (tools/setup/upkeep.py): the one thing to keep outside this server.
+  printf 'BACKUP_PASSWORD=%s\n' "$(openssl rand -hex 16)"
+  # The upkeep job reports to the health page with it (gatus.yaml).
+  printf 'HEALTH_TOKEN=%s\n' "$(openssl rand -hex 24)"
   # Gitea Actions instance runner token: Gitea reads it at start, the `ci` runner registers with it.
   printf 'CI_RUNNER_TOKEN=%s\n' "$(openssl rand -hex 24)"
 } > .env

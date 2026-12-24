@@ -3,13 +3,14 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from connectors.solarwinds import connector
 from lab.swis import simulator
 from netops_inventory import onboard, source
-from tools.setup import services, steps
+from tools.setup import services, steps, upkeep
 
 STEP = {step.id: step for step in steps.STEPS}
 
@@ -120,36 +121,17 @@ class Setup(unittest.TestCase):
         # A new session asks SolarWinds again with the stored login.
         self.assertTrue(STEP["mapping"].reference(steps.Session())[1])
 
-    def test_a_form_that_is_gone_afterwards_leaves_no_secret(self):
-        """The last step deletes the keys, and with them its own questions."""
-        keys = self.root / "openbao-init.json"
-        keys.write_text('{"unseal_keys_b64": ["k1", "k2"], "root_token": "t"}')
-
-        class Vault:
-            file = keys
-
-            def add_administrator(self, name, secret):
-                return "token"
-
-            def bao(self, *args):
-                return ""
-
-        answers = {
-            "name": "jdoe",
-            "password": "canary-canary-1",
-            "again": "canary-canary-1",
-            "key": "k2",
-        }
-        with patch.object(steps, "Vault", Vault), patch.object(services, "inside", lambda *a, **k: ""):
-            self.assertFalse(self.take("keys", **answers | {"key": "k3"}).ok)
-            self.assertFalse(self.take("keys", **answers | {"again": "canary"}).ok)
-            self.assertTrue(keys.exists())
-            self.assertTrue(self.take("keys", **answers).ok)
-        self.assertFalse(keys.exists())
+    def test_an_administrator_password_is_typed_twice_and_not_kept(self):
+        made = {}
+        self.store.add_administrator = made.__setitem__
+        answers = {"name": "jdoe", "password": "canary-canary-1", "again": "canary-canary-1"}
+        self.assertFalse(self.take("account", **answers | {"again": "canary"}).ok)
+        self.assertEqual(made, {})
+        self.assertTrue(self.take("account", **answers).ok)
+        self.assertEqual(made, {"jdoe": "canary-canary-1"})
         kept = (self.root / "onboarding.json").read_text()
         self.assertIn("jdoe", kept)
         self.assertNotIn("canary", kept)
-        self.assertNotIn("k2", kept)
 
     def test_mapping_is_previewed_and_written_as_differences(self):
         self.orion.nodes[0]["custom"] = {"Plant": "HARBOR", "Community": "public"}
@@ -282,3 +264,54 @@ class Files(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Upkeep(unittest.TestCase):
+    def test_nightly_work_runs_once_a_night_and_retries_every_hour(self):
+        def at(text):
+            return datetime.fromisoformat(f"2030-05-{text}:00+00:00")
+
+        self.assertTrue(upkeep.due({}, at("01T14:00")))
+        done = {
+            "tried": "2030-05-01T02:10:00+00:00",
+            "done": "2030-05-01T02:20:00+00:00",
+            "problem": "",
+        }
+        self.assertFalse(upkeep.due(done, at("01T23:59")))
+        self.assertFalse(upkeep.due(done, at("02T01:59")))
+        self.assertTrue(upkeep.due(done, at("02T02:05")))
+        # A server that was off at night catches up when it is on.
+        self.assertTrue(upkeep.due(done, at("03T09:00")))
+        failed = done | {"tried": "2030-05-02T02:05:00+00:00", "problem": "share not mounted"}
+        self.assertFalse(upkeep.due(failed, at("02T02:50")))
+        self.assertTrue(upkeep.due(failed, at("02T03:05")))
+        month = timedelta(days=upkeep.RENEW_DAYS)
+        self.assertFalse(upkeep.due(done, at("30T03:00"), month))
+        self.assertTrue(upkeep.due(done, at("31T03:00"), month))
+
+    def test_a_job_is_reported_after_failing_twice_in_a_row(self):
+        def tasks(*states):
+            return [{"tpl_alias": "onboard", "status": state} for state in states]
+
+        self.assertEqual(upkeep.failing_jobs(tasks("error", "error", "success")), ["onboard"])
+        self.assertEqual(upkeep.failing_jobs(tasks("error", "success", "error")), [])
+        self.assertEqual(upkeep.failing_jobs(tasks("running", "error", "error")), ["onboard"])
+        self.assertEqual(upkeep.failing_jobs(tasks("error")), [])
+
+    def test_an_unmounted_share_is_never_mistaken_for_a_new_folder(self):
+        with (
+            tempfile.TemporaryDirectory() as share,
+            patch.object(upkeep, "folder", lambda: share),
+            patch.object(upkeep, "settings"),
+            patch.object(upkeep, "restic") as restic,
+            self.assertRaisesRegex(services.Stopped, "Is the share mounted"),
+        ):
+            upkeep.backup()
+        restic.assert_not_called()
+
+    def test_one_problem_does_not_hide_the_others(self):
+        def stopped():
+            raise services.Stopped("no login")
+
+        self.assertEqual(upkeep.attempt(stopped), "no login")
+        self.assertEqual(upkeep.attempt(lambda: None), "")

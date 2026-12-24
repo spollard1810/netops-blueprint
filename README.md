@@ -100,7 +100,7 @@ python -m netops_inventory.setup check-nvrs
 | SolarWinds | candidate address for an approved NodeID | enroll targets or overwrite approved mappings |
 | NetBox | DCIM/IPAM, canonical hardware and approved cabling | infer cable or device identity from a learned MAC |
 | Semaphore | job launch, schedules, run history, who may launch which job | hold job credentials, launch arbitrary commands or accept untrusted branches |
-| OpenBao | every job credential, readable per job class | unseal itself or hand write credentials to read jobs |
+| OpenBao | every job credential, readable per job class | hand write credentials to read jobs |
 | Netdisco / AXIS | switch sightings, neighbor observations, NVR inventory and camera identifiers | infer camera health or control any camera or recorder |
 
 The [automation catalog](automation/catalog.yml) describes distinct read, archive and write jobs. The CLI runs without the platform; camera inventory is optional. Reuse existing NetBox, Gitea and Netdisco installations independently. Okta is not required. Only one system should own each write path. The core flow does not need Diode or emulators.

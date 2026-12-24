@@ -15,7 +15,7 @@ stored at (`netops/sources/<name>` for each feed, `netops/<path>` for each job c
 ## Store values
 
 ```sh
-sh automation/openbao.sh status                       # must be initialized and unsealed
+sh automation/openbao.sh status                       # must be initialized and not sealed
 bao kv put -mount=netops devices/read username=... password=... known_hosts=@switch_known_hosts
 bao kv put -mount=netops sources/monitor username=... password=...
 ```
