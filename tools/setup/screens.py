@@ -2,9 +2,11 @@
 
 import asyncio
 
+from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.suggester import Suggester
 from textual.widgets import (
     Button,
@@ -163,19 +165,22 @@ class Onboarding(App):
         table = DataTable(cursor_type="row", zebra_stripes=True)
         table.add_columns(*columns)
         for row in rows:
-            table.add_row(*(str(cell) for cell in row))
+            # Text: a plain string would turn :CD: in a fingerprint into an emoji and [x] in a name into markup.
+            table.add_row(*(Text(str(cell)) for cell in row))
         return table
 
     def widget(self, field, value):
         name = f"field-{field.name}"
         label, help = field.label, field.help
         if field.kind == "confirm":
-            label, box = "", Checkbox(field.label, bool(value), id=name, compact=True)
+            label, box = "", Checkbox(Content(field.label), bool(value), id=name, compact=True)
         elif field.kind == "choice":
             options = [(text, key) for key, text in field.options]
             box = Select(options, value=value, allow_blank=False, compact=True, id=name)
         elif field.kind == "many":
-            box = SelectionList(*((text, key, key in value) for key, text in field.options), id=name)
+            box = SelectionList(
+                *((Content(text), key, key in value) for key, text in field.options), id=name
+            )
         else:
             box = Input(
                 str(value or ""),

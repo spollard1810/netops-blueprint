@@ -286,7 +286,9 @@ class SolarWinds(Step):
                 rows=[
                     ("Issued to", found["subject"]),
                     ("Valid until", found["until"]),
-                    ("SHA-256", found["sha256"]),
+                    # In two halves: all of it has to be visible to be compared.
+                    ("SHA-256", found["sha256"][:48]),
+                    ("", found["sha256"][48:]),
                 ],
             )
         except requests.exceptions.RequestException as problem:
@@ -488,7 +490,7 @@ class Mapping(Step):
             text += f" {unplaced} have no site and would go to the site Unplaced."
         return Result(
             text,
-            columns=("Name", "Address", "Model", "Platform", "Role", "Where", "Problem"),
+            columns=("Name", "Problem", "Address", "Model", "Platform", "Role", "Where"),
             rows=table,
         )
 
@@ -497,12 +499,12 @@ def _row(device):
     where = " / ".join(filter(None, [device["region"], device["site"], *device["location"]]))
     return (
         device["name"] or f"node {device['id']}",
+        ", ".join(device["blocking"]) or "ok",
         device["address"] or "",
         device["model"] or "",
         device["platform"] or "",
         device["role"] or "",
         where,
-        ", ".join(device["blocking"]),
     )
 
 
@@ -865,7 +867,7 @@ class Import(Step):
             lambda: set(names) <= _backed_up() and set(names.values()) <= set(_polled()), self.wait
         )
         polled, saved = _polled(), _backed_up()
-        table, missing = [], 0
+        table, missing, noted = [], 0, 0
         for device in devices:
             seen = polled.get(device["address"]) or {}
             notes = []
@@ -875,10 +877,12 @@ class Import(Step):
                 notes.append("another name than in SolarWinds")
             if device["name"] not in saved:
                 notes.append("no backup yet")
-            missing += bool(notes)
+            missing += not seen or device["name"] not in saved
+            noted += bool(notes)
             table.append(
                 (
                     device["name"],
+                    ", ".join(notes) or "ok",
                     device["model"],
                     seen.get("name", ""),
                     " ".join(
@@ -886,20 +890,19 @@ class Import(Step):
                     ),
                     seen.get("ports", ""),
                     "yes" if device["name"] in saved else "no",
-                    ", ".join(notes),
                 )
             )
         text = f"{len(table) - missing} of {len(table)} devices are in NetBox, read and backed up."
-        if missing:
+        if noted:
             text += " Look at the notes; run this step again after correcting something."
         columns = (
             "Device",
+            "Note",
             "SolarWinds says",
             "It calls itself",
             "It says it is",
             "Ports",
             "Backup",
-            "Note",
         )
         return Result(text, ok=missing < len(table), columns=columns, rows=table)
 
