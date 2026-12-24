@@ -68,9 +68,10 @@ class Session:
             kept = json.loads(PROGRESS.read_text(encoding="utf-8"))
             self.answers, self.done = kept["answers"], kept["done"]
 
-    def finish(self, step, answers):
-        secret = {f.name for f in step.fields(self) if f.kind in ("secret", "confirm")}
-        self.answers[step.id] = {k: v for k, v in answers.items() if k not in secret}
+    def finish(self, step, answers, fields):
+        """`fields`: what was asked, from before the step ran (a step may ask something else, or nothing, afterwards)."""
+        harmless = {f.name for f in fields if f.kind in ("text", "choice", "many")}
+        self.answers[step.id] = {k: v for k, v in answers.items() if k in harmless}
         if step.id not in self.done:
             self.done.append(step.id)
         # What follows was checked against the old answers.
@@ -1043,7 +1044,8 @@ def unattended(given):
         if step.id not in given:
             continue
         print(f"== {step.title}", flush=True)
-        answers = {f.name: f.default for f in step.fields(session)} | given[step.id]
+        fields = step.fields(session)
+        answers = {f.name: f.default for f in fields} | given[step.id]
         result = step.run(session, answers)
         if result.rows:
             widths = [
@@ -1060,7 +1062,7 @@ def unattended(given):
         print("ok  " if result.ok else "NO  ", result.message, flush=True)
         if not result.ok:
             return 1
-        session.finish(step, answers)
+        session.finish(step, answers, fields)
     return 0
 
 

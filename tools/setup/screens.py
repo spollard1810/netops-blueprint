@@ -231,7 +231,7 @@ class Onboarding(App):
 
     @on(Button.Pressed, "#skip")
     def skip(self):
-        self.session.finish(self.step, {})
+        self.session.finish(self.step, {}, [])
         self.action_next()
 
     @on(Button.Pressed, "#next")
@@ -246,7 +246,7 @@ class Onboarding(App):
 
     @work(exclusive=True, group="check")
     async def check(self):
-        step, values = self.step, self.values()
+        step, values, fields = self.step, self.values(), self.fields
         self.busy = True
         for button in self.query(Button):
             button.disabled = True
@@ -258,5 +258,5 @@ class Onboarding(App):
         finally:
             self.busy = False
         if result.ok:
-            self.session.finish(step, values)
+            self.session.finish(step, values, fields)
         self.show(step, values, result)
