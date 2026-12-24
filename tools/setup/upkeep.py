@@ -297,11 +297,14 @@ def disk():
     return ""
 
 
-def failing_jobs(tasks):
-    """Names of jobs whose last two runs both failed. `tasks`: newest first, as Semaphore lists them."""
+def failing_jobs(tasks, scheduled):
+    """Names of scheduled jobs whose last two runs both failed. `tasks`: newest first, as Semaphore lists them.
+
+    Whoever starts a job by hand sees its result; only what runs by itself needs an alert.
+    """
     runs = {}
     for task in tasks:
-        if task["status"] in ("success", "error"):
+        if task["template_id"] in scheduled and task["status"] in ("success", "error"):
             runs.setdefault(task["tpl_alias"], []).append(task["status"])
     return sorted(name for name, last in runs.items() if last[:2] == ["error", "error"])
 
@@ -310,8 +313,11 @@ def jobs():
     semaphore = Jobs()
     names = []
     for project in semaphore.http.call("GET", "/projects"):
+        base = f"/project/{project['id']}"
+        schedules = semaphore.http.call("GET", base + "/schedules") or []
         names += failing_jobs(
-            semaphore.http.call("GET", f"/project/{project['id']}/tasks/last?limit=200") or []
+            semaphore.http.call("GET", base + "/tasks/last?limit=200") or [],
+            {row["template_id"] for row in schedules if row["active"]},
         )
     return f"failed twice in a row: {', '.join(names)}" if names else ""
 

@@ -291,12 +291,17 @@ class Upkeep(unittest.TestCase):
 
     def test_a_job_is_reported_after_failing_twice_in_a_row(self):
         def tasks(*states):
-            return [{"tpl_alias": "onboard", "status": state} for state in states]
+            return [{"template_id": 7, "tpl_alias": "onboard", "status": s} for s in states]
 
-        self.assertEqual(upkeep.failing_jobs(tasks("error", "error", "success")), ["onboard"])
-        self.assertEqual(upkeep.failing_jobs(tasks("error", "success", "error")), [])
-        self.assertEqual(upkeep.failing_jobs(tasks("running", "error", "error")), ["onboard"])
-        self.assertEqual(upkeep.failing_jobs(tasks("error")), [])
+        def failing(*states, scheduled=(7,)):
+            return upkeep.failing_jobs(tasks(*states), scheduled)
+
+        self.assertEqual(failing("error", "error", "success"), ["onboard"])
+        self.assertEqual(failing("error", "success", "error"), [])
+        self.assertEqual(failing("running", "error", "error"), ["onboard"])
+        self.assertEqual(failing("error"), [])
+        # Started by hand: the person who did sees it.
+        self.assertEqual(failing("error", "error", scheduled=()), [])
 
     def test_an_unmounted_share_is_never_mistaken_for_a_new_folder(self):
         with (
