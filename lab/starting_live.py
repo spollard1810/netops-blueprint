@@ -27,7 +27,9 @@ def main():
     text = re.sub(r"<secret [^>]+>", "Example-12345", text).replace("/32\n", "/24\n")
     admin = (STATE / "lab/lab_admin_password").read_text().strip()
     lines = [line for line in text.splitlines() if not line.startswith("hostname ")]
-    said = ssh("admin", admin, "configure session netops-start", *lines, "abort") or "no answer"
+    # An empty switch has no address yet; this one has it on a loopback.
+    session = ("configure session netops-start", "no interface Loopback0")
+    said = ssh("admin", admin, *session, *lines, "abort") or "no answer"
     refused = [line for line in said.splitlines() if line.startswith("% ")]
     expect("the switch accepts every line", refused, [])
     expect("and keeps none", "localadmin" in (ssh("admin", admin, "show running-config") or ""), False)
