@@ -69,6 +69,11 @@ class Onboarding(App):
     .good { color: $success; }
     .bad { color: $error; }
     LoadingIndicator { height: 3; }
+    /* Textual draws a dark X in an empty box, which reads as ticked. */
+    Checkbox > .toggle--button { color: $panel; background: $panel; }
+    Checkbox.-on > .toggle--button { color: $text-success; }
+    SelectionList > .selection-list--button { color: $panel; }
+    SelectionList > .selection-list--button-highlighted { color: $panel; }
     """
     BINDINGS = [
         ("ctrl+s", "check", "Check and save"),

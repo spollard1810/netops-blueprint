@@ -197,6 +197,43 @@ class Setup(unittest.TestCase):
         self.assertIn("65:CD:37", picture)
         self.assertIn("sw[b]1", picture)
 
+    def test_an_empty_box_looks_empty(self):
+        from textual.app import App
+        from textual.widgets import Checkbox, SelectionList
+
+        from tools.setup.screens import Onboarding
+
+        class Page(App):
+            CSS = Onboarding.CSS
+
+            def compose(self):
+                yield Checkbox("no", False, compact=True)
+                yield Checkbox("yes", True, compact=True)
+                yield SelectionList(("a", 1, False), ("b", 2, False), ("c", 3, True), ("d", 4, True))
+
+        async def crosses():
+            page = Page()
+            async with page.run_test(size=(40, 12)) as pilot:
+                await pilot.pause()
+                found = []
+                for box in [*page.query(Checkbox), page.query_one(SelectionList)]:
+                    # The X of every line, and whether its colour differs from what is behind it.
+                    for y in range(box.size.height):
+                        for piece in box.render_line(y):
+                            if piece.text == "X":
+                                found.append(piece.style.color != piece.style.bgcolor)
+                    if isinstance(box, SelectionList):
+                        box.highlighted = 3
+                        await pilot.pause()
+                        found += [
+                            p.style.color != p.style.bgcolor
+                            for p in box.render_line(3)
+                            if p.text == "X"
+                        ]
+                return found
+
+        self.assertEqual(asyncio.run(crosses()), [False, True, False, False, True, True, True])
+
     def test_screens(self):
         """A person at the terminal: a typo, an untrusted certificate, then on to the mapping."""
         from textual.widgets import Button, Checkbox, Input, Static
@@ -247,10 +284,14 @@ class Setup(unittest.TestCase):
                 await pilot.press("ctrl+s")
                 await settled()
                 self.assertIn("mapping", app.session.done)
-                await pilot.pause()
-                # The result is on the screen, not somewhere below it.
-                last = app.query("DataTable").last()
-                self.assertTrue(app.screen.region.contains_region(last.region), last.region)
+                # The result is on the screen, not somewhere below it; scrolling there takes a moment.
+                for _ in range(40):
+                    last = app.query("DataTable").last()
+                    if app.screen.region.contains_region(last.region):
+                        break
+                    await pilot.pause(0.05)
+                else:
+                    self.fail(f"the result is not on the screen: {last.region}")
                 if folder := os.getenv("SCREENSHOTS"):
                     Path(folder, "mapping.svg").write_text(app.export_screenshot(), encoding="utf-8")
 
