@@ -40,7 +40,7 @@ from .services import (
     settings,
     stored,
 )
-from .upkeep import alone, backup, renew
+from .upkeep import PREVIOUS, alone, backup, renew
 
 OXIDIZED = STATE / "oxidized" / "secrets"
 TFVARS = STATE / "gitops" / "setup.tfvars.json"
@@ -418,6 +418,9 @@ def safeguard():
         return
     print("Backing everything up first", flush=True)
     try:
+        # The files here are the new version already. What the platform runs is what its own Git has: `restore` goes there.
+        git("fetch", "-q", GITEA_REPO, "main")
+        save(PREVIOUS, git("rev-parse", "FETCH_HEAD"))
         backup()
     except Stopped as problem:
         raise Stopped(
@@ -490,6 +493,7 @@ def install():
                     f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again"
                 ) from None
     save(INSTALLED, _code())
+    PREVIOUS.unlink(missing_ok=True)
     address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
     print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
     print("Every address and login: sh automation/foundation.sh logins")
