@@ -5,6 +5,7 @@ state/foundation/admin (readable by the installing user only).
 """
 
 import base64
+import getpass
 import json
 import os
 import re
@@ -384,6 +385,11 @@ def git(*args, **kwargs):
 GITEA_REPO = f"http://127.0.0.1:3000/{BLUEPRINT}.git"
 
 
+def _who():
+    """Gitea only sees the setup account; the person is whoever is signed in on this server."""
+    return f"By {os.environ.get('SUDO_USER') or getpass.getuser()} on {os.uname().nodename}"
+
+
 def publish(files, title, say=lambda text: None, timeout=1500):
     """Put settings files of this checkout into Git like any change: branch, pull request, checks, merge.
 
@@ -404,7 +410,7 @@ def publish(files, title, say=lambda text: None, timeout=1500):
     api.call(
         "POST",
         f"{repo}/contents",
-        {"branch": "main", "new_branch": branch, "message": title, "files": changes},
+        {"branch": "main", "new_branch": branch, "message": f"{title}\n\n{_who()}", "files": changes},
     )
     merge(branch, title, say, timeout)
     return True

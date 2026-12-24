@@ -42,6 +42,8 @@ x-nb: &nb
     SECRET_KEY: ${NB_SECRET:?}
     API_TOKEN_PEPPER_1: ${NB_PEPPER:?}
     CORS_ORIGIN_ALLOW_ALL: 'false'
+    # Days the change log is kept: who changed what, and where a device was plugged in before.
+    CHANGELOG_RETENTION: ${NETBOX_CHANGELOG_DAYS:-400}
 services:
   netbox:
     <<: *nb

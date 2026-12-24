@@ -596,12 +596,21 @@ SNMP = r"""
 use SNMP;
 my %login = $ENV{COMMUNITY} ? (Version => 2, Community => $ENV{COMMUNITY}) : (Version => 3, SecLevel => "authPriv",
   SecName => $ENV{SNMP_USER}, AuthProto => $ENV{AUTH}, AuthPass => $ENV{AUTH_PASS}, PrivProto => $ENV{PRIV}, PrivPass => $ENV{PRIV_PASS});
-my $s = SNMP::Session->new(DestHost => $ENV{ADDRESS}, Timeout => 3000000, Retries => 1, UseNumeric => 1, %login) or die "login not usable\n";
+my @how = (DestHost => $ENV{ADDRESS}, Timeout => 3000000, Retries => 1, UseNumeric => 1, %login);
+my $s = SNMP::Session->new(@how) or die "login not usable\n";
 my $v = SNMP::VarList->new([".1.3.6.1.2.1.1.5", 0], [".1.3.6.1.2.1.1.1", 0]);
 my ($name, $about) = $s->get($v);
 die(($s->{ErrorStr} || "no answer") . "\n") if $s->{ErrorNum} || !defined $name;
 $about =~ s/\s+/ /g;
-print "$name\t$about\n";
+my $vlans = "";
+if ($ENV{PER_VLAN}) {
+  # Cisco keeps one MAC table per VLAN and shows it in the context vlan-N; VLAN 1 always exists.
+  my $one = SNMP::Session->new(@how, Context => "vlan-1");
+  $one->get(SNMP::VarList->new([".1.3.6.1.2.1.17.1.2", 0]));
+  # It answered a moment ago: silence now is a refusal, too.
+  $vlans = "no" if $one->{ErrorStr} =~ /authorization|no ?access|context|timeout/i;
+}
+print "$name\t$about\t$vlans\n";
 """
 SSH = r"""
 umask 077
@@ -629,14 +638,15 @@ COMMANDS = {
 }
 
 
-def try_snmp(address, login):
+def try_snmp(address, login, per_vlan=False):
+    """[name, description, "no" when the login may not read the MAC tables], or None without an answer."""
     done = inside(
         *("nd-backend", "/home/netdisco/bin/netdisco-env", "perl", "-e", SNMP + "\n1;"),
-        env={"ADDRESS": address, **login},
+        env={"ADDRESS": address, "PER_VLAN": "1" if per_vlan else "", **login},
         check=False,
         timeout=60,
     )
-    return done.strip().split("\t") if "\t" in done else None
+    return done.strip("\n").split("\t") if "\t" in done else None
 
 
 def try_ssh(address, user, secret, platform=""):
@@ -741,7 +751,10 @@ class Logins(Step):
 
         def attempt(device):
             session.say(f"Trying {device['name']}")
-            snmp = try_snmp(device["address"], login)
+            cisco = device["platform"] in ("ios", "nxos") and "SNMP_USER" in login
+            # Two ways to make an AES-256 key exist; Cisco uses its own. Netdisco gets both.
+            both = [login, login | {"PRIV": "AES256C"}] if login.get("PRIV") == "AES256" else [login]
+            snmp = next(filter(None, (try_snmp(device["address"], one, cisco) for one in both)), None)
             problem, name = try_ssh(device["address"], user, secret, device["platform"])
             return (
                 device["name"],
@@ -749,10 +762,12 @@ class Logins(Step):
                 snmp[0] if snmp else "NO: no answer with this login",
                 "NO: " + problem if problem else name,
                 snmp[1][:60] if snmp else "",
+                "NO" if snmp and snmp[2] else "",
             )
 
         with ThreadPoolExecutor(4) as pool:
-            rows = list(pool.map(attempt, devices))
+            tried = list(pool.map(attempt, devices))
+        rows, blind = [row[:5] for row in tried], [row[0] for row in tried if row[5]]
         columns = ("Device", "Address", "Name by SNMP", "Name by SSH", "It says it is")
         works = [row for row in rows if not row[2].startswith("NO:") and not row[3].startswith("NO:")]
         if not works:
@@ -767,6 +782,11 @@ class Logins(Step):
         text = f"Both logins work on {len(works)} of {len(rows)} devices and are saved."
         if len(works) < len(rows):
             text += " The others are read as soon as they accept these logins too."
+        if blind:
+            text += (
+                f" But {', '.join(blind)} would show no connected devices: the SNMPv3 group cannot read the MAC table of "
+                "each VLAN. Add to the switch: snmp-server group GROUP v3 priv context vlan- match prefix read VIEW"
+            )
         return Result(text, columns=columns, rows=rows)
 
     def store(self, session, answers, login, user, secret):
@@ -784,11 +804,13 @@ class Logins(Step):
         if not login.get("COMMUNITY"):
             polling["device_auth"] = [
                 {
-                    "tag": "snmpv3",
+                    "tag": tag,
                     "user": login["SNMP_USER"],
                     "auth": {"proto": login["AUTH"], "pass": login["AUTH_PASS"]},
-                    "priv": {"proto": login["PRIV"], "pass": login["PRIV_PASS"]},
+                    "priv": {"proto": cipher, "pass": login["PRIV_PASS"]},
                 }
+                for tag, cipher in (("snmpv3", login["PRIV"]), ("snmpv3-cisco", "AES256C"))
+                if tag == "snmpv3" or login["PRIV"] == "AES256"
             ]
         # Compose expands $ in this file.
         settings.set(
