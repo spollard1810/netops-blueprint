@@ -8,10 +8,12 @@
 #     device-user, device-password   read-only device login
 #     git-key                        repository-scoped deploy key for BACKUP_REMOTE
 #     observed-key                   repository-scoped deploy key for OBSERVED_REMOTE (empty file: not published)
+#     cloudvision                    address and token of CloudVision (connectors/cloudvision; empty file: not used)
 #     known-hosts                    host keys of the Git server, and of switches whose key you verified yourself
 services:
   oxidized:
-    extends: {file: services/base.yaml, service: built}
+    # outbound: CloudVision as a Service, when Arista switches are read through it.
+    extends: {file: services/base.yaml, service: built-outbound}
     profiles: [oxidized]
     build:
       context: ../..
@@ -33,7 +35,7 @@ services:
       BACKUP_REMOTE: ${BACKUP_REMOTE:-}
       AGE_RECIPIENTS: ${AGE_RECIPIENTS:-}
       OBSERVED_REMOTE: ${OBSERVED_REMOTE:-}
-    secrets: [oxidized_device_user, oxidized_device_password, oxidized_git_key, oxidized_observed_key, oxidized_known_hosts]
+    secrets: [oxidized_device_user, oxidized_device_password, oxidized_git_key, oxidized_observed_key, oxidized_known_hosts, oxidized_cloudvision]
     volumes:
       - inventory:/srv/inventory:ro
       - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
@@ -78,6 +80,7 @@ secrets:
   oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}
   oxidized_git_key: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/git-key'}
   oxidized_observed_key: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/observed-key'}
+  oxidized_cloudvision: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/cloudvision'}
   oxidized_known_hosts: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/known-hosts'}
 networks:
   mgmt:

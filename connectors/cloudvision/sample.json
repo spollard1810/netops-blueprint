@@ -1,0 +1,4 @@
+[
+  {"key": {"deviceId": "SSJ00000001"}, "softwareVersion": "4.32.2F", "modelName": "DCS-7050SX3-48YC8-F", "fqdn": "leaf-01.example.net", "hostname": "leaf-01", "systemMacAddress": "02:00:00:00:00:01", "streamingStatus": "STREAMING_STATUS_ACTIVE"},
+  {"key": {"deviceId": "SSJ00000002"}, "softwareVersion": "4.32.2F", "modelName": "DCS-7050SX3-48YC8", "fqdn": "LEAF-02.example.net", "hostname": "LEAF-02", "systemMacAddress": "02:00:00:00:00:02", "streamingStatus": "STREAMING_STATUS_INACTIVE"}
+]

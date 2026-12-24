@@ -19,6 +19,9 @@ input:
   default: ssh
   ssh:
     secure: true  # verify host keys against the known-hosts secret
+models:
+  eoscloudvision:  # Arista switches read through CloudVision (inventory/onboarding.yml read_from_cloudvision)
+    input: cloudvision
 output:
   default: file
   file:

@@ -130,6 +130,8 @@ case $1 in
     # so NetBox starts on a fresh host; Plan / Push say so until then.
     mkdir -p state/netbox-secrets && chmod 700 state/netbox-secrets
     [ -e state/netbox-secrets/semaphore-token ] || install -m 644 /dev/null state/netbox-secrets/semaphore-token
+    # Compose secrets of Oxidized that came later; empty means "not used".
+    [ ! -d state/oxidized/secrets ] || [ -e state/oxidized/secrets/cloudvision ] || install -m 600 /dev/null state/oxidized/secrets/cloudvision
     mkdir -p "$state/tls" # the company's certificate for the web pages, if there is one (sh setup.sh address)
     dc config -q
     # Caddy first: its root CA is mounted into the runner and given to browsers.

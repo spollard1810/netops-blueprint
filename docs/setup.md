@@ -38,13 +38,14 @@ nothing is reset. Details are in `state/setup.log`.
 | 2. SolarWinds | username and password, or an API key | signs in at once. A self-signed certificate is shown so you can compare its fingerprint |
 | 3. Match the fields | say which SolarWinds field is the site, building, ... | shows every device as it would be imported |
 | 4. First devices | pick a few you know well | |
-| 5. Switch logins | SNMP and SSH | tries both on those devices before saving |
-| 6. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
-| 7. ClearPass | the addresses it sends syslog from, or skip | starts the receiver and shows what arrived |
-| 8. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
-| 9. Start | turn on the recurring jobs | |
-| 10. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
-| 11. Your account | an OpenBao administrator account for its web page | signs in with it |
+| 5. Arista CloudVision | address and token, or skip | signs in and shows which switches it can read there |
+| 6. Switch logins | SNMP and SSH | tries both on those devices before saving |
+| 7. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
+| 8. ClearPass | the addresses it sends syslog from, or skip | starts the receiver and shows what arrived |
+| 9. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
+| 10. Start | turn on the recurring jobs | |
+| 11. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
+| 12. Your account | an OpenBao administrator account for its web page | signs in with it |
 
 Leave with `Ctrl+Q` at any time and continue with `sh setup.sh onboard`. Logins are never kept in the progress file.
 To import more devices later, run the same command and change step 4.
@@ -99,7 +100,7 @@ You get an alert when:
 If the whole server is down, it cannot tell you: let SolarWinds watch `https://SERVER:8006`. `journalctl -u netops-upkeep` shows
 every run.
 
-**Keep one thing outside this server: the backup password** shown in step 10 (`BACKUP_PASSWORD` in
+**Keep one thing outside this server: the backup password** shown in step 11 (`BACKUP_PASSWORD` in
 `state/foundation/compose.env`). Without it nobody can read the backups.
 
 What still needs you: installing Ubuntu's and this platform's updates, and changing passwords that expire elsewhere
@@ -113,9 +114,10 @@ changes nothing.
 | Login | Change it there, then run here | Without a gap |
 |---|---|---|
 | SolarWinds | `sh setup.sh onboard`, step 2 | make a second account, enter it, delete the first |
-| Switches: SNMP and read-only SSH | `sh setup.sh onboard`, step 5; restarts the poller and the backups | add the new user on the switches first, remove the old one afterwards |
+| Switches: SNMP and read-only SSH | `sh setup.sh onboard`, step 6; restarts the poller and the backups | add the new user on the switches first, remove the old one afterwards |
 | Switches: pushes | `sh setup.sh push-login` | the same |
-| Palo Alto SD-WAN | `sh setup.sh onboard`, step 6 | a service account can have a new secret; the old one ends at once, so enter it directly |
+| Palo Alto SD-WAN | `sh setup.sh onboard`, step 7 | a service account can have a new secret; the old one ends at once, so enter it directly |
+| CloudVision | `sh setup.sh onboard`, step 5 | a service account can have two tokens |
 | Meraki | OpenBao page, `netops/meraki/read`; then run `onboard_meraki_check` | a dashboard account can have two keys |
 | Okta client secrets | `state/okta.yml`, `sh setup.sh okta on` | Okta can hold two secrets per application |
 | Your OpenBao account | `sh automation/openbao.sh admin NAME` | |

@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import socket
 import ssl
 import subprocess
@@ -26,6 +27,7 @@ import requests
 import yaml
 
 from connectors.clearpass import connector as clearpass
+from connectors.cloudvision import connector as cloudvision
 from connectors.ion import connector as ion
 from connectors.solarwinds import connector as solarwinds
 from netops_inventory import mapping, onboard
@@ -242,16 +244,7 @@ class SolarWinds(Step):
             Field("password", "Password", "secret", when=("kind", "password")),
             Field("key", "API key", "secret", when=("kind", "key")),
         ]
-        if seen := session.memory.get("certificate"):
-            fields.append(
-                Field(
-                    "trust",
-                    f"I compared it: trust the certificate {seen['short']}",
-                    "confirm",
-                    default=False,
-                )
-            )
-        return fields
+        return fields + _trust_field(session, "SolarWinds")
 
     def run(self, session, answers):
         server = (answers.get("server") or "").strip().rstrip("/")
@@ -270,29 +263,11 @@ class SolarWinds(Step):
             url = _swis_url(server)
         except Stopped as problem:
             return Result(str(problem), ok=False)
-        seen = session.memory.get("certificate") or {}
-        # `fingerprint`: compared beforehand, for a run without screens.
-        trusted = answers.get("fingerprint") or None
-        if answers.get("trust") and seen.get("url") == url:
-            trusted = seen["sha256"]
+        trusted = _trusted(session, answers, url, "SolarWinds")
         try:
             rows, paths = _ask_solarwinds(url, login, trusted)
         except requests.exceptions.SSLError:
-            found = _certificate(url)
-            session.memory["certificate"] = found
-            return Result(
-                f"{url} shows a certificate this server cannot verify. SolarWinds creates one like this for itself. "
-                "Compare the fingerprint with the certificate on the SolarWinds server, then tick the box and check again.",
-                ok=False,
-                columns=("Certificate", ""),
-                rows=[
-                    ("Issued to", found["subject"]),
-                    ("Valid until", found["until"]),
-                    # In two halves: all of it has to be visible to be compared.
-                    ("SHA-256", found["sha256"][:48]),
-                    ("", found["sha256"][48:]),
-                ],
-            )
+            return _unverified(session, url, "SolarWinds")
         except requests.exceptions.RequestException as problem:
             return Result(f"{url} did not answer properly: {type(problem).__name__}", ok=False)
         except (ValueError, RuntimeError) as problem:
@@ -334,7 +309,7 @@ def _swis_url(server):
 
 def _certificate(url):
     parts = urlsplit(url)
-    pem = ssl.get_server_certificate((parts.hostname, parts.port), timeout=10)
+    pem = ssl.get_server_certificate((parts.hostname, parts.port or 443), timeout=10)
     digest = sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
     text = services.run("openssl", "x509", "-noout", "-subject", "-enddate", data=pem)
     shown = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
@@ -346,6 +321,37 @@ def _certificate(url):
         "subject": shown.get("subject", "").strip(),
         "until": shown.get("notAfter", ""),
     }
+
+
+def _unverified(session, url, system):
+    found = session.memory["certificate " + system] = _certificate(url)
+    return Result(
+        f"{url} shows a certificate this server cannot verify. {system} creates one like this for itself. "
+        f"Compare the fingerprint with the certificate on the {system} server, then tick the box and check again.",
+        ok=False,
+        columns=("Certificate", ""),
+        rows=[
+            ("Issued to", found["subject"]),
+            ("Valid until", found["until"]),
+            # In two halves: all of it has to be visible to be compared.
+            ("SHA-256", found["sha256"][:48]),
+            ("", found["sha256"][48:]),
+        ],
+    )
+
+
+def _trust_field(session, system):
+    seen = session.memory.get("certificate " + system)
+    text = f"I compared it: trust the certificate {seen['short']}" if seen else ""
+    return [Field("trust", text, "confirm", default=False)] if seen else []
+
+
+def _trusted(session, answers, url, system):
+    """The fingerprint somebody compared, on the screen or beforehand (`fingerprint`, for a run without screens)."""
+    seen = session.memory.get("certificate " + system) or {}
+    if answers.get("trust") and seen.get("url") == url:
+        return seen["sha256"]
+    return answers.get("fingerprint") or None
 
 
 def _ask_solarwinds(url, login, fingerprint=None):
@@ -693,6 +699,105 @@ def read_ssh(answers, said):
     return "signed in, but may not read the configuration (show running-config)", ""
 
 
+class CloudVision(Step):
+    id = "cloudvision"
+    title = "Arista CloudVision"
+    optional = True
+    intro = (
+        "If CloudVision manages your Arista switches, their configurations can be read from it instead of logging in to each "
+        "switch. It needs a service account token with a view-only role. Skip this to read every Arista switch by SSH."
+    )
+    action = "Sign in and save"
+    needs = ("networks", "devices")
+
+    def fields(self, session):
+        return [
+            Field(
+                "server",
+                "CloudVision",
+                help="your server, or the service's address, for example www.arista.io",
+            ),
+            Field("token", "Service account token", "secret"),
+            Field(
+                "switches",
+                "Read from it",
+                default="all",
+                help="all, or names of sites and switches; the others are read by SSH",
+            ),
+            *_trust_field(session, "CloudVision"),
+        ]
+
+    def run(self, session, answers):
+        server, token = ((answers.get(name) or "").strip() for name in ("server", "token"))
+        # Names of sites can hold spaces, so only commas separate.
+        listed = [part.strip() for part in (answers.get("switches") or "").split(",") if part.strip()]
+        if not server or not token or not listed:
+            return Result("Enter the address, the token, and all or the names", ok=False)
+        url = (server if "://" in server else "https://" + server).rstrip("/")
+        trusted = _trusted(session, answers, url, "CloudVision")
+        login = {"CLOUDVISION_URL": url, "CLOUDVISION_TOKEN": token, "CLOUDVISION_FINGERPRINT": trusted}
+        try:
+            with variables(**login, **_trust()):
+                fields = cloudvision.load_mapping(ROOT / "inventory" / "mappings")
+                found = cloudvision.records(cloudvision.read(fields)[0], fields)
+        except requests.exceptions.SSLError:
+            return _unverified(session, url, "CloudVision")
+        except requests.exceptions.RequestException as problem:
+            return Result(f"{url} did not answer properly: {type(problem).__name__}", ok=False)
+        except (ValueError, RuntimeError) as problem:
+            return Result(str(problem), ok=False)
+        before = documents(ONBOARDING).get("read_from_cloudvision")
+        write_settings(read_from_cloudvision=True if listed == ["all"] else listed)
+        wanted = onboard.read_from_cloudvision(ROOT / ONBOARDING)
+        rows, missing = [], 0
+        for device in chosen(session):
+            if device["platform"] != "eos":
+                continue
+            if not wanted(device["name"], device["site"]):
+                rows.append((device["name"], "by SSH", "", "", ""))
+                continue
+            try:
+                known = cloudvision.named(found, device["name"])
+                rows.append(
+                    (
+                        device["name"],
+                        "by CloudVision",
+                        known["model"],
+                        known["serial"],
+                        known["version"],
+                    )
+                )
+            except ValueError as problem:
+                missing += 1
+                rows.append((device["name"], f"NO: {problem}", "", "", ""))
+        if missing and missing == len(rows):
+            write_settings(read_from_cloudvision=before)
+            return Result(
+                "Signed in, but CloudVision has none of the chosen switches. Nothing was saved.",
+                ok=False,
+                columns=("Switch", "Read", "Model", "Serial number", "EOS"),
+                rows=rows,
+            )
+        stored = {"url": url, "token": token} | ({"fingerprint": trusted} if trusted else {})
+        Vault().put("cloudvision/read", **stored)
+        save(
+            OXIDIZED / "cloudvision",
+            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in login.items() if value),
+        )
+        compose("restart", "oxidized", "oxidized-trigger")  # reads its login files once, at start
+        if "import" in session.done:
+            services.publish(
+                {ONBOARDING: (ROOT / ONBOARDING).read_text("utf-8")},
+                "Read from CloudVision",
+                session.say,
+            )
+        return Result(
+            f"Signed in. CloudVision knows {len(found)} devices. The token is stored in OpenBao.",
+            columns=("Switch", "Read", "Model", "Serial number", "EOS"),
+            rows=rows,
+        )
+
+
 class Logins(Step):
     id = "logins"
     title = "Switch logins"
@@ -754,6 +859,7 @@ class Logins(Step):
         if len(login.get("AUTH_PASS", "12345678")) < 8 or len(login.get("PRIV_PASS", "12345678")) < 8:
             return Result("SNMPv3 passwords have at least 8 characters", ok=False)
         devices = [device for device in chosen(session) if device["address"]][:10]
+        by_cloudvision = onboard.read_from_cloudvision(ROOT / ONBOARDING)
 
         def attempt(device):
             session.say(f"Trying {device['name']}")
@@ -761,7 +867,10 @@ class Logins(Step):
             # Two ways to make an AES-256 key exist; Cisco uses its own. Netdisco gets both.
             both = [login, login | {"PRIV": "AES256C"}] if login.get("PRIV") == "AES256" else [login]
             snmp = next(filter(None, (try_snmp(device["address"], one, cisco) for one in both)), None)
-            problem, name = try_ssh(device["address"], user, secret, device["platform"])
+            if device["platform"] == "eos" and by_cloudvision(device["name"], device["site"]):
+                problem, name = "", "read through CloudVision"
+            else:
+                problem, name = try_ssh(device["address"], user, secret, device["platform"])
             return (
                 device["name"],
                 device["address"],
@@ -1257,6 +1366,7 @@ STEPS = (
     SolarWinds(),
     Mapping(),
     Devices(),
+    CloudVision(),
     Logins(),
     Ion(),
     ClearPass(),

@@ -27,12 +27,22 @@ from .catalog import definition, known
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
 REARCHIVE = timedelta(hours=23)
+# First line of a switch read through CloudVision (`netops cloudvision-config`); the rest is its configuration.
+CLOUDVISION = "! CloudVision: "
 
 
-def targets(devices: list[Device]) -> str:
-    """Oxidized CSV source: name,ip,model,group (site). Switches only; nothing from discovery."""
+def targets(devices: list[Device], by_cloudvision=lambda name, site: False) -> str:
+    """Oxidized CSV source: name,ip,model,group (site). Switches only; nothing from discovery.
+
+    `by_cloudvision(name, site)`: read this Arista switch through CloudVision, not SSH (onboard.read_from_cloudvision).
+    """
+
+    def model(d):
+        through = d.platform == "eos" and by_cloudvision(d.name, d.site)
+        return "eoscloudvision" if through else PLATFORMS[d.platform].oxidized
+
     rows = [
-        f"{d.name},{d.address},{PLATFORMS[d.platform].oxidized},{d.site}"
+        f"{d.name},{d.address},{model(d)},{d.site}"
         for d in sorted(devices, key=lambda d: d.name)
         if collectors.switch(d)
     ]
@@ -43,6 +53,9 @@ def targets(devices: list[Device]) -> str:
 
 def split(text: str) -> tuple[str, str]:
     """Separate Oxidized's leading model comments (header) from the device configuration."""
+    if text.startswith(CLOUDVISION):
+        header, _, body = text.partition("\n")
+        return header, body
     lines = text.splitlines(keepends=True)
     end = len(lines)
     for index, line in enumerate(lines):
@@ -57,6 +70,8 @@ def split(text: str) -> tuple[str, str]:
 def parse(platform: str, header: str, body: str) -> Facts:
     """Model, serial and firmware from the Oxidized header. Ambiguity raises (collectors.field)."""
     field = collectors.field
+    if platform == "eos" and header.startswith(CLOUDVISION):
+        return Facts(**json.loads(header.removeprefix(CLOUDVISION)))
     if platform == "ios":
         entry = r'^NAME: *"[^"]*", *DESCR: *"[^"]*"\s*\nPID: *([^,\s]+)\s*,[^\n]*SN: *(\S+)'
         chassis = re.search(entry, header, re.M)

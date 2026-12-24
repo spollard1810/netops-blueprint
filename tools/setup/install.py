@@ -257,7 +257,7 @@ def keys():
             OXIDIZED / "git-key",
         )
     # Compose needs every file; empty means "not set yet" to Oxidized.
-    for name in ("device-user", "device-password", "observed-key", "known-hosts"):
+    for name in ("device-user", "device-password", "observed-key", "known-hosts", "cloudvision"):
         if not (OXIDIZED / name).exists():
             save(OXIDIZED / name, "")
     if not (OXIDIZED / "known-hosts").read_text().startswith("gitea "):

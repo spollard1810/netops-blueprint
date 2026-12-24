@@ -91,7 +91,7 @@ class Setup(unittest.TestCase):
         self.assertFalse(self.take("solarwinds", **self.login, trust=False).ok)
         self.assertTrue(self.take("solarwinds", **self.login, trust=True).ok)
         kept = self.store["solarwinds/read"]
-        self.assertEqual(kept["fingerprint"], self.session.memory["certificate"]["sha256"])
+        self.assertEqual(kept["fingerprint"], self.session.memory["certificate SolarWinds"]["sha256"])
         # Another certificate at the same address is refused, before the login is sent.
         env = {
             "SWIS_URL": kept["url"],
@@ -157,6 +157,47 @@ class Setup(unittest.TestCase):
             self.assertEqual(self.take("clearpass", senders="192.0.2.100").rows, [("Camera", 1)])
         self.assertEqual(stored["COMPOSE_PROFILES"], "netbox,health,syslog")
         self.assertEqual(self.store, {})
+
+    def test_cloudvision_is_chosen_only_when_it_has_the_switches(self):
+        from lab.cloudvision import TOKEN, Tenant
+        from lab.cloudvision import simulator as cloud
+
+        self.assertTrue(self.take("networks", networks="192.0.2.0/24").ok)
+        restarted, tenant = [], Tenant()
+        here = [
+            {"name": name, "platform": platform, "site": "Harbor"}
+            for name, platform in (("leaf-02", "eos"), ("access-01", "ios"))
+        ]
+        for name, value in {
+            "OXIDIZED": self.root / "oxidized",
+            "chosen": lambda session: here,
+            "compose": lambda *args: restarted.append(args),
+        }.items():
+            patcher = patch.object(steps, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with cloud(tenant) as (url, _):
+            login = {"server": url, "token": TOKEN}
+            self.assertIn("cannot verify", self.take("cloudvision", **login).message)
+            wrong = self.take("cloudvision", server=url, token="canary", trust=True)
+            self.assertIn("refused the token", wrong.message)
+            silent = self.take("cloudvision", **login, trust=True)
+            self.assertIn("none of the chosen", silent.message)
+            self.assertEqual((self.store, restarted), ({}, []))
+            self.assertIsNone(steps.documents(steps.ONBOARDING).get("read_from_cloudvision"))
+            here.append({"name": "leaf-01", "platform": "eos", "site": "Harbor"})
+            result = self.take("cloudvision", **login, trust=True, switches="LEAF-01, Depot East")
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(
+            [row[:2] for row in result.rows], [("leaf-02", "by SSH"), ("leaf-01", "by CloudVision")]
+        )
+        self.assertEqual(
+            steps.documents(steps.ONBOARDING)["read_from_cloudvision"], ["LEAF-01", "Depot East"]
+        )
+        self.assertEqual(set(self.store["cloudvision/read"]), {"url", "token", "fingerprint"})
+        self.assertIn(TOKEN, (self.root / "oxidized/cloudvision").read_text())
+        self.assertNotIn(TOKEN, (self.root / "onboarding.json").read_text())
+        self.assertEqual(restarted, [("restart", "oxidized", "oxidized-trigger")])
 
     def test_an_administrator_password_is_typed_twice_and_not_kept(self):
         made = {}

@@ -68,6 +68,7 @@ flowchart LR
 | **Telegraf** (profile `syslog`, optional) | `services/syslog.yaml` | The last syslog messages about endpoints, which NetBox's job *Endpoint types* reads | Contacts anything; starts a job; keeps other messages | `deploy/compose/syslog/telegraf.conf` |
 | **SolarWinds** (existing, external) | — | Which devices exist and their site: the job `onboard` puts them into NetBox. Monitoring; NodeIDs | Authorizes a configuration change; deletes anything in NetBox | `inventory/onboarding.yml`, `inventory/mappings/solarwinds.yml` ([connectors](connectors.md)); `automation/reconcile.yml` |
 | **Prisma SD-WAN** (existing, external) | — | ION routers: which exist, their site, interfaces, LAN networks and WAN circuits (job `onboard_ion`), live BGP and VPN state (job `ion_status`) | Changes anything in Prisma SD-WAN | `connectors/ion/`, `inventory/mappings/ion.yml` |
+| **Arista CloudVision** (existing, external, optional) | — | Changes on the switches it manages. The configuration of the switches named in `read_from_cloudvision`, which Oxidized asks it for instead of using SSH | Is changed from here | `inventory/onboarding.yml`, [cloudvision](../connectors/cloudvision/README.md) |
 | **ClearPass** (existing, external) | — | What an endpoint is, sent here by syslog | Is asked anything; says where a device is plugged in (that is Netdisco's) | the export filter in ClearPass, `inventory/mappings/clearpass.yml` |
 
 A finding (drift, a new MAC, a new neighbor) is **evidence**, never permission to change a device. There are two

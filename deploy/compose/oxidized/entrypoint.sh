@@ -25,6 +25,9 @@ fi
 install -o oxidized -g oxidized -m 0600 "$secrets/oxidized_known_hosts" "$home/.ssh/known_hosts"
 touch /var/lib/oxidized-keys/known_hosts "$home/router.db"
 cat /var/lib/oxidized-keys/known_hosts >> "$home/.ssh/known_hosts"
+# Arista switches read through CloudVision (connectors/cloudvision). Empty file: no CloudVision.
+cp -R /etc/oxidized/input /etc/oxidized/model "$home/"
+install -o oxidized -g oxidized -m 0400 "$secrets/oxidized_cloudvision" "$run/cloudvision.env"
 # JSON strings are valid YAML scalars, so secrets need no manual quoting.
 yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
 {
@@ -38,7 +41,7 @@ yaml() { jq -Rrs 'rtrimstr("\n") | tojson' "$secrets/$1"; }
     NETOPS_ARCHIVE_STATE /var/lib/oxidized/archive-state \
     PATH /usr/local/bin:/usr/bin:/bin "${observed[@]}"
 } > "$run/hook.env"
-chown oxidized:oxidized "$home/config" "$home/router.db" "$run/hook.env"
+chown -R oxidized:oxidized "$home/config" "$home/router.db" "$run/hook.env" "$home/input" "$home/model"
 # Oxidized does not start without a target, so wait here until NetBox lists one (healthcheck: `waiting`).
 targets once || true
 while [ ! -s "$home/router.db" ]; do

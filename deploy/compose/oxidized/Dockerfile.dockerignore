@@ -12,4 +12,7 @@
 !deploy/compose/oxidized/archive-hook.sh
 !deploy/compose/oxidized/sanitize.rb
 !deploy/compose/oxidized/targets.sh
+!deploy/compose/oxidized/cloudvision-read.sh
+!deploy/compose/oxidized/input
+!deploy/compose/oxidized/model
 **/__pycache__

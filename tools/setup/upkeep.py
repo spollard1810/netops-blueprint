@@ -302,6 +302,7 @@ BORROWED = {
     "solarwinds/read": "SolarWinds",
     "ion/read": "Palo Alto SD-WAN",
     "meraki/read": "Meraki",
+    "cloudvision/read": "CloudVision",
     "devices/read": "read-only switch login",
     "devices/write": "switch login for pushes",
 }

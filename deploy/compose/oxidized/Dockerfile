@@ -23,8 +23,12 @@ COPY deploy/compose/oxidized/config.yaml /etc/oxidized/config.yaml
 COPY deploy/compose/oxidized/entrypoint.sh /usr/local/bin/oxidized-entrypoint
 COPY deploy/compose/oxidized/archive-hook.sh /usr/local/bin/archive-hook
 COPY deploy/compose/oxidized/targets.sh /usr/local/bin/targets
+COPY deploy/compose/oxidized/cloudvision-read.sh /usr/local/bin/cloudvision-read
+COPY deploy/compose/oxidized/input /etc/oxidized/input
+COPY deploy/compose/oxidized/model /etc/oxidized/model
 COPY deploy/compose/oxidized/sanitize.rb /usr/local/bin/oxidized-sanitize
 # Same owner and mode as in the NetBox image: whichever container starts first creates the shared volume.
-RUN install -d -m 2775 -g root /srv/inventory && chmod 755 /usr/local/bin/oxidized-entrypoint /usr/local/bin/archive-hook /usr/local/bin/oxidized-sanitize /usr/local/bin/targets
+RUN install -d -m 2775 -g root /srv/inventory && chmod 755 /usr/local/bin/oxidized-entrypoint /usr/local/bin/archive-hook /usr/local/bin/oxidized-sanitize /usr/local/bin/targets /usr/local/bin/cloudvision-read \
+    && chmod -R a+rX /etc/oxidized
 ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/oxidized-entrypoint"]
 CMD []

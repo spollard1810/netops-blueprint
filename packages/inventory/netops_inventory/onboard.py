@@ -35,11 +35,12 @@ def _settings(path):
             "new_host_keys",
             "start_with",
             "cloudvision_exceptions",
+            "read_from_cloudvision",
         }
     ):
         raise ValueError(
-            f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with and "
-            "cloudvision_exceptions"
+            f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with, "
+            "cloudvision_exceptions and read_from_cloudvision"
         )
     listed = settings.get("cloudvision_exceptions") or {}
     if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
@@ -72,6 +73,22 @@ def cloudvision_exception(path, name, today=None):
         return False
     listed = _settings(Path(path)).get("cloudvision_exceptions") or {}
     return name in listed and (today or date.today()) <= listed[name]
+
+
+def read_from_cloudvision(path):
+    """A test of (switch name, site): is this Arista switch read through CloudVision (`read_from_cloudvision`: true, or a
+    list of sites and switch names) instead of SSH, the default."""
+    chosen = _settings(Path(path)).get("read_from_cloudvision") if Path(path).is_file() else None
+    if chosen in (None, True, False):
+        return lambda name, site: bool(chosen)
+    if (
+        not chosen
+        or not isinstance(chosen, list)
+        or not all(isinstance(item, str) and slug(item) for item in chosen)
+    ):
+        raise ValueError(f"{path}: read_from_cloudvision is true, or a list of sites and switch names")
+    wanted = {slug(item) for item in chosen}
+    return lambda name, site: bool(wanted & {slug(name), slug(site)})
 
 
 def start_with(path):

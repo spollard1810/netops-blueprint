@@ -3,7 +3,8 @@
 # Oxidized to reload it. Started by the entrypoint; `targets once` does one round.
 #
 # A switch is a target only once its SSH host key is known: from the known-hosts secret, or recorded here on first
-# contact (inventory/onboarding.yml new_host_keys, default record). A recorded key is never replaced: if the switch
+# contact (inventory/onboarding.yml new_host_keys, default record). One read through CloudVision (read_from_cloudvision
+# there) needs none. A recorded key is never replaced: if the switch
 # answers with another one, Oxidized refuses it. After replacing a switch, forget its key:
 #   docker compose exec oxidized targets forget ADDRESS
 set -uo pipefail
@@ -22,8 +23,8 @@ known_hosts() {
 round() {
   [ -s "$list" ] || return 1
   wanted=
-  if grep -q '{' "$list"; then wanted=$(netops oxidized-targets) || return 1; fi
-  addresses=$(cut -d, -f2 <<< "$wanted")
+  if grep -q '{' "$list"; then wanted=$(netops oxidized-targets --settings "$settings") || return 1; fi
+  addresses=$(grep -v ,eoscloudvision, <<< "$wanted" | cut -d, -f2)
   record=true
   grep -Eq '^new_host_keys:[[:space:]]*refuse' "$settings" 2>/dev/null && record=false
   for address in $addresses; do
@@ -51,7 +52,7 @@ round() {
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     address=$(cut -d, -f2 <<< "$line")
-    if ssh-keygen -F "$address" -f "$home/.ssh/known_hosts" > /dev/null 2>&1; then
+    if [[ $line == *,eoscloudvision,* ]] || ssh-keygen -F "$address" -f "$home/.ssh/known_hosts" > /dev/null 2>&1; then
       ready+="$line"$'\n'
     else
       waiting+=" $(cut -d, -f1 <<< "$line")"
@@ -65,7 +66,7 @@ round() {
     echo "$(wc -l < "$home/router.db") switches to back up" >&2
     if [ -s "$home/pid" ]; then
       # Oxidized cannot run without a target: stop it, the container restarts and waits for one.
-      if [ -n "$ready" ]; then curl -fsS -m 30 -o /dev/null http://127.0.0.1:8888/reload; else kill "$(cat "$home/pid")"; fi
+      if [ -n "$ready" ]; then curl --noproxy '*' -fsS -m 30 -o /dev/null http://127.0.0.1:8888/reload; else kill "$(cat "$home/pid")"; fi
     fi
   fi
   [ -z "$waiting" ]

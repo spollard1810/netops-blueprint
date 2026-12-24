@@ -17,7 +17,7 @@ FIELD_NAMES_ALLOWED = {
 
 
 # Field names no API owns: finding them elsewhere proves nothing.
-EVERYDAY_WORDS = {"status"}
+EVERYDAY_WORDS = {"status", "hostname"}
 
 
 def imports(path):

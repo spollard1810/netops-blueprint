@@ -1,12 +1,14 @@
 """Facts, the encrypted configuration archive (backup, Oxidized hook, diff) and NetBox device sync."""
 
+import json
 from dataclasses import asdict
 from pathlib import Path
 
+from connectors.cloudvision import connector as cloudvision
 from connectors.ion import connector as ion
-from netops_inventory import source
+from netops_inventory import onboard, source
 
-from .. import backup, change, collectors, config_diff, diode, netbox, oxidized
+from .. import Refused, backup, change, collectors, config_diff, diode, netbox, oxidized
 from ..catalog import definition
 from . import emit, reviewed
 
@@ -16,6 +18,7 @@ NAMES = (
     "backup",
     "sync",
     "oxidized-targets",
+    "cloudvision-config",
     "archive-store",
     "backup-api",
     "ion-status",
@@ -31,7 +34,10 @@ def register(job):
     job("backup", target=True)
     job("backup-api")
     job("ion-status", target=True)
-    job("oxidized-targets")
+    job("oxidized-targets").add_argument(
+        "--settings", type=Path, default=Path("inventory/onboarding.yml")
+    )
+    job("cloudvision-config", target=True)
     job("archive-store", target=True).add_argument("file", type=Path)
     cmd = job("sync", target=True, write=True)
     cmd.add_argument("--sink", choices=["netbox", "diode"], default="netbox")
@@ -63,7 +69,17 @@ def run(args, devices, device):
             emit(result)
             return 2 if any(value.startswith("failed") for value in result.values()) else 0
         case "oxidized-targets":
-            print(oxidized.targets(devices), end="")
+            print(oxidized.targets(devices, onboard.read_from_cloudvision(args.settings)), end="")
+        case "cloudvision-config":
+            if device.platform != "eos":
+                raise Refused("CloudVision manages Arista switches only")
+            try:
+                known, config = cloudvision.configuration(device.name, cloudvision.load_mapping())
+            except (ValueError, RuntimeError) as error:  # our own words, without device output
+                raise Refused(str(error)) from None
+            facts = {key: known[key] for key in ("model", "serial", "version")}
+            print(oxidized.CLOUDVISION + json.dumps(facts))
+            print(config, end="")
         case "archive-store":
             emit({"snapshot": oxidized.store(device, args.file, args.library)})
         case "collect" | "backup" | "sync":
