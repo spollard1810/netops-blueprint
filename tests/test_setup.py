@@ -53,12 +53,13 @@ class Setup(unittest.TestCase):
         }
         self.session = steps.Session()
 
-    def take(self, name, **answers):
-        step = STEP[name]
-        answers = {f.name: f.default for f in step.fields(self.session)} | answers
+    def take(self, step_id, /, **answers):
+        step = STEP[step_id]
+        fields = step.fields(self.session)
+        answers = {f.name: f.default for f in fields} | answers
         result = step.run(self.session, answers)
         if result.ok:
-            self.session.finish(step, answers)
+            self.session.finish(step, answers, fields)
         return result
 
     def connect(self):
@@ -118,6 +119,37 @@ class Setup(unittest.TestCase):
         self.assertEqual(steps.Session().done, ["networks", "solarwinds"])
         # A new session asks SolarWinds again with the stored login.
         self.assertTrue(STEP["mapping"].reference(steps.Session())[1])
+
+    def test_a_form_that_is_gone_afterwards_leaves_no_secret(self):
+        """The last step deletes the keys, and with them its own questions."""
+        keys = self.root / "openbao-init.json"
+        keys.write_text('{"unseal_keys_b64": ["k1", "k2"], "root_token": "t"}')
+
+        class Vault:
+            file = keys
+
+            def add_administrator(self, name, secret):
+                return "token"
+
+            def bao(self, *args):
+                return ""
+
+        answers = {
+            "name": "jdoe",
+            "password": "canary-canary-1",
+            "again": "canary-canary-1",
+            "key": "k2",
+        }
+        with patch.object(steps, "Vault", Vault), patch.object(services, "inside", lambda *a, **k: ""):
+            self.assertFalse(self.take("keys", **answers | {"key": "k3"}).ok)
+            self.assertFalse(self.take("keys", **answers | {"again": "canary"}).ok)
+            self.assertTrue(keys.exists())
+            self.assertTrue(self.take("keys", **answers).ok)
+        self.assertFalse(keys.exists())
+        kept = (self.root / "onboarding.json").read_text()
+        self.assertIn("jdoe", kept)
+        self.assertNotIn("canary", kept)
+        self.assertNotIn("k2", kept)
 
     def test_mapping_is_previewed_and_written_as_differences(self):
         self.orion.nodes[0]["custom"] = {"Plant": "HARBOR", "Community": "public"}
