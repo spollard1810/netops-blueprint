@@ -61,8 +61,10 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
 1. **Branch.** NetBox > Branches > Add (name it after the ticket). Activate it (the banner shows the branch).
    Edits to port names, descriptions, state, mode, VLANs, or to VLANs themselves are refused outside a branch.
 2. **Edit.** Device > Interfaces > edit the port; IPAM > VLANs for VLANs (Site = the switch's site).
-3. **Preview.** On the device page (branch still active) **Branch preview**, or Customization > Scripts >
-   Branch preview with no device: every switch the branch changes, the lines a push would send and their rollback.
+3. **Preview.** With the branch active, the switch's tab **Planned config** shows its whole configuration: red lines go, green
+   lines come, everything else is what the switch has. NetOps > **Changes in this branch** shows the changed ports of all
+   switches on one page, for example after moving fifty ports to another VLAN. The script **Branch preview** gives the same
+   as commands, with their rollback.
    It compares with the config Oxidized last fetched (within the hour, or right after a push); the push itself
    reads the switch.
 4. **Approve.** Branches > your branch > Merge (privileged account). Merging is the approval; reverting a merged

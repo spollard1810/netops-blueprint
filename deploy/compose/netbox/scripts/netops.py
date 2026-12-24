@@ -87,7 +87,7 @@ class BranchPreview(Script):
                 self.log_success(f"{device}: nothing to send", obj=device)
                 continue
             self.log_warning(
-                f"{device}: {len(result['send'].splitlines())} lines (vs. config observed "
+                f"{device}: {len(result['send'].splitlines())} lines (against its last backup; last change there "
                 f"{result['observed']:%Y-%m-%d %H:%M} UTC)",
                 obj=device,
             )

@@ -34,7 +34,7 @@ def observed(device, source):
 
 
 def preview(device, source):
-    """{device, observed: time, rows: the configuration with the changes marked, send, rollback}, or {device, error} and
+    """{device, observed: when that configuration last changed, rows: the configuration with the changes marked, send, rollback}, or {device, error} and
     rows if it got that far."""
     found = {"device": device}
     try:

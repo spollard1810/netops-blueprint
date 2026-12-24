@@ -11,7 +11,7 @@
   <div class="card-header d-flex justify-content-between align-items-center">
     <div><a href="{% url 'dcim:device_netops_planned' pk=item.device.pk %}"><strong>{{ item.device }}</strong></a>
       <span class="badge text-bg-green">+{{ item.added }}</span> <span class="badge text-bg-red">-{{ item.removed }}</span></div>
-    {% if item.observed %}<span class="text-secondary">read {{ item.observed|isodatetime:"minutes" }} UTC</span>{% endif %}
+    {% if item.observed %}<span class="text-secondary">last change on the switch {{ item.observed|isodatetime:"minutes" }} UTC</span>{% endif %}
   </div>
   {% if item.error %}<div class="card-body text-danger">A push would be refused. {{ item.error }}</div>{% endif %}
   {% if item.rows %}{% include 'netops_netbox/config_rows.html' with rows=item.rows %}

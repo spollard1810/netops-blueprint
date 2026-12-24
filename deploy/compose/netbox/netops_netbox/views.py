@@ -155,8 +155,10 @@ class PlannedConfigView(generic.ObjectView):
         only = "changes" in request.GET
         if only and "rows" in found:
             found["rows"] = sections.changed_blocks(found["rows"])
+        rows = found.get("rows") or []
         return {
             "found": found,
+            "first": next((n for n, (mark, _) in enumerate(rows) if mark != " "), None),
             "only": only,
             "branch": _branch(),
             "managed": instance.tags.filter(slug=sections.MANAGED).exists(),

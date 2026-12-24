@@ -12,13 +12,16 @@
       {% else %}
       <span class="badge text-bg-green">Same</span> Ports and VLANs on the switch are what {% if branch %}branch <strong>{{ branch }}</strong>{% else %}NetBox{% endif %} says
       {% endif %}
-      <div class="text-secondary">Everything without a colour is the switch's own configuration, read {{ found.observed|isodatetime:"minutes" }} UTC. Nothing is sent from this page.
+      <div class="text-secondary">Everything without a colour is the switch's own configuration from its last backup (last change seen {{ found.observed|isodatetime:"minutes" }} UTC). Nothing is sent from this page.
       {% if not managed %}This switch has no baseline yet, so it cannot be pushed to.{% endif %}</div>
     </div>
+    <div class="btn-list flex-nowrap">
     {% if only %}<a class="btn btn-sm btn-secondary" href="?">Whole configuration</a>
-    {% else %}<a class="btn btn-sm btn-secondary" href="?changes">Only the changes</a>{% endif %}
+    {% else %}{% if first is not None %}<a class="btn btn-sm btn-primary" href="#change">First change</a>{% endif %}
+    <a class="btn btn-sm btn-secondary" href="?changes">Only the changes</a>{% endif %}
+    </div>
   </div>
-  {% include 'netops_netbox/config_rows.html' with rows=found.rows %}
+  {% include 'netops_netbox/config_rows.html' with rows=found.rows tall=True %}
 </div>
 {% if found.send %}
 <details class="card mt-3"><summary class="card-header">Commands a push would send, and how it would undo them</summary>
