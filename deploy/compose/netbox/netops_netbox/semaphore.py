@@ -71,10 +71,15 @@ def run(project, template, answers, message, timeout=900):
         # Nobody waits for it any more, so it must not start later.
         _call("POST", f"/project/{pid}/tasks/{task['id']}/stop", {"force": True})
         status = f"cancelled: not started within {timeout} s, other jobs were running"
-    output = [
-        COLOR.sub("", line["output"])
-        for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output")
-    ]
+    # Semaphore writes the last lines a moment after it has called the task finished.
+    for _ in range(10):
+        output = [
+            COLOR.sub("", line["output"])
+            for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output") or []
+        ]
+        if status in RUNNING or any("PLAY RECAP" in line for line in output):
+            break
+        time.sleep(1)
     public = _config()["semaphore_url"].rstrip("/")
     return {
         "status": status,

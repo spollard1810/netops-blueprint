@@ -387,7 +387,13 @@ class Jobs:
                     f"job {job} is still running after {timeout // 60} minutes; see Semaphore"
                 )
             time.sleep(2)
-        lines = [row["output"] for row in self.http.call("GET", f"{base}/tasks/{task}/output") or []]
+        for _ in range(10):  # the last lines are written a moment after the task has finished
+            lines = [
+                row["output"] for row in self.http.call("GET", f"{base}/tasks/{task}/output") or []
+            ]
+            if any("PLAY RECAP" in line for line in lines):
+                break
+            time.sleep(1)
         if status != "success":
             raise Stopped(f"job {job} failed:\n" + "\n".join(lines[-15:]))
         return lines
