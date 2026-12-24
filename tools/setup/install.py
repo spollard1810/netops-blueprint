@@ -445,8 +445,12 @@ def fetch():
         return
     try:
         git("merge", "-q", "--no-edit", branch)
-    except Stopped:
+    except Stopped as problem:
         both = git("diff", "--name-only", "--diff-filter=U").split()
+        if not both:
+            raise Stopped(
+                f"Nothing was changed. Git could not add the new version:\n{problem}"
+            ) from None
         git("merge", "--abort")
         raise Stopped(
             "Nothing was changed: these files were edited here and in the new version. Merge them by hand "
