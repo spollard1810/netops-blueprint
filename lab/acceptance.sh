@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 step() { printf '\n######## %s\n' "$1"; shift; "$@" || { echo "ACCEPTANCE FAILED at: $*" >&2; exit 1; }; }
-python=$([ -x state/venv/bin/python ] && echo state/venv/bin/python || echo python3)
+python=${PYTHON:-$([ -x state/venv/bin/python ] && echo state/venv/bin/python || echo python3)}
 case ${1:-} in
   offline)
     step 'Code, playbooks, services, unit tests, examples' env REQUIRE_DOCKER=1 sh automation/validate.sh all
