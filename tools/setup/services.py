@@ -280,6 +280,18 @@ class Vault:
     def put(self, path, **fields):
         self.bao("kv", "put", "-mount=netops", path, "-", data=json.dumps(fields))
 
+    def stored_at(self, path):
+        """When the present value was stored (ISO time), or ""."""
+        text = inside(
+            *("openbao", "bao", "kv", "metadata", "get", "-mount=netops", "-format=json", path),
+            env={"BAO_TOKEN": self.token()},
+            check=False,
+        )
+        if not text.strip().startswith("{"):
+            return ""
+        data = json.loads(text)["data"]
+        return data["versions"][str(data["current_version"])]["created_time"]
+
     def get(self, path):
         """The stored fields, or {}."""
         text = inside(

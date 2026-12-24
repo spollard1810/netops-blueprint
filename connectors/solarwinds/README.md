@@ -18,6 +18,16 @@ the import follows. There is no second approval queue ([running it](../../docs/c
 | Platform and role | patterns on `MachineType` | held back as an unsupported model |
 | Management IP | `IPAddress` | held back |
 
+**Your sites are SolarWinds groups?** The name `group` stands for the groups a node is directly in, for example
+`Core; Site - Harbor`. Pick the one you mean with a pattern in `inventory/mappings/solarwinds.yml`:
+
+```yaml
+fields:
+  site: {from: group, pattern: 'Site - (?P<value>[^;]+)'}
+```
+
+A group inside another group is not looked into: a node counts only where it is a member itself or by a rule.
+
 - `HARBOR`, `harbor ` and `Harbor` are one site. Truly different spellings go under `values:` in your mapping file.
 - An address outside `inventory/onboarding.yml` is held back and never sent a login: SolarWinds can hold an old or reused IP.
 - Held-back devices are listed with the reason and never contacted.

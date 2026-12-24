@@ -36,6 +36,35 @@ values:
 A field you name replaces its default completely; the others keep theirs. An unknown name is refused with the list of
 valid ones. If a value needs more than this, write a small function in that connector instead of a cleverer file.
 
+**In the browser**, without touching a file on the server:
+
+1. Gitea > `network/blueprint` > `inventory/mappings/solarwinds.yml` > pencil icon. (New file: **Add File**, with that name.)
+2. Change it. Below, choose **Create a new branch for this commit and start a pull request**. The checks refuse unknown names
+   and mistakes.
+3. See what it would do: Semaphore > NetOps > `onboard_check` > **Run**, with your branch name under *Git branch*. It reads
+   SolarWinds and shows the result; nothing is written.
+4. Merge. The hourly import uses it from then on. **Undo:** *Revert* on the merged pull request.
+
+Only people with write access to that repository can do this, and every change keeps its author and reason.
+
+## Who owns what
+
+One source decides each value. The others never overwrite it.
+
+| In NetBox | Decided by | To change it |
+|---|---|---|
+| Which devices exist; name, site, building, room | SolarWinds (`site_owner: netbox` keeps name and site here) | SolarWinds |
+| The same for SD-WAN routers, Meraki devices | their cloud | there |
+| Site of a switch NetBox pushes to | NetBox, because its VLANs come from its site | NetBox |
+| Port description, state, VLANs of a switch with a baseline | NetBox, merged branches | NetBox branch, then push |
+| Everything else in a switch's configuration | the switch; compared with `standards/` | by hand, or CloudVision |
+| Where an endpoint is plugged in, its address and name | Netdisco | the network itself |
+| What an endpoint is | ClearPass, by syslog | ClearPass |
+| Serial number | first filled by a person or `sync`; **Compare with the network** shows differences | NetBox |
+| Cables | a person; **Compare with the network** suggests them | NetBox |
+
+A device is recognized by its record's ID in the source, then by name and address together; an endpoint by its MAC address.
+
 ## See the result before anything is written
 
 ```bash

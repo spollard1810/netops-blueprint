@@ -163,6 +163,18 @@ values:
         self.assertNotIn("CustomProperties.Site", " ".join(self.queries))
         self.assertIn("N.CustomProperties.City AS ", " ".join(self.queries))
 
+    def test_a_site_can_be_a_solarwinds_group(self):
+        result = self.run_import(
+            node(1, groups=["Site - Harbor", "Core"]),
+            node(2, groups=["Core"]),
+            node(3),
+            local="fields: {site: {from: group, pattern: 'Site - (?P<value>[^;]+)'}}",
+        )
+        self.assertEqual([d["site"] for d in result["devices"]], ["harbor", "unplaced", "unplaced"])
+        self.assertNotIn("N.group", " ".join(self.queries))
+        self.run_import(node(1))
+        self.assertNotIn("ContainerMembers", " ".join(self.queries), "asked only when mapped")
+
     def test_wrong_files_are_refused_with_a_reason(self):
         for text, reason in (
             ("fields: {sight: custom.Site}", "unknown name sight; use: .*site"),

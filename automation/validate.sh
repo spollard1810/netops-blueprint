@@ -156,7 +156,11 @@ check_domain() {
     python -m tools.migration.ownership examples/awx/templates.json examples/awx/operations.yml examples/awx/routes.yml
     netops --inventory examples/inventory.yml validate examples/facts.json
     netops --inventory examples/inventory.yml oxidized-targets > /dev/null
-    python -m connectors check solarwinds --sample > /dev/null
+    # With this company's own mappings and settings, so a mistake in them never gets merged.
+    for source in connectors/*/mapping.yml; do
+        source=$(basename "$(dirname "$source")")
+        python -m connectors check "$source" --sample > /dev/null
+    done
     python -m connectors.solarwinds.intake connectors/solarwinds/sample.json --approved examples/inventory.yml > "$work/candidates.json"
     ansible-playbook -i localhost, automation/bootstrap.yml -e operation=rehearse
     netops --inventory examples/inventory.yml neighbors --sample examples/observations.yml > "$work/links.yml"

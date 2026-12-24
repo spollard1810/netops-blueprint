@@ -34,6 +34,12 @@ class Orion:
             ]
         if "FROM Orion.Pollers " in sql:
             return [r for r in self.pollers if r["NetObject"] == p["target"]]
+        if "FROM Orion.ContainerMembers " in sql:
+            return [
+                {"NodeID": node["NodeID"], "GroupName": name}
+                for node in self.nodes
+                for name in node.get("groups", ())
+            ]
         if "FROM Orion.CustomProperty " in sql:
             return [
                 {"Field": name}
@@ -46,7 +52,7 @@ class Orion:
         if "NodeID > @cursor" in sql:
             custom = re.findall(r"N\.CustomProperties\.(\w+) AS (\w+)", sql)
             return [
-                {k: v for k, v in n.items() if k != "custom"}
+                {k: v for k, v in n.items() if k not in ("custom", "groups")}
                 | {alias: n.get("custom", {}).get(name) for name, alias in custom}
                 for n in self.nodes
                 if n["NodeID"] > p["cursor"]

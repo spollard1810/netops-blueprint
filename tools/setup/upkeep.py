@@ -297,6 +297,35 @@ def renew():
         script("openbao.sh", "approle", "collector")
 
 
+# Logins of other systems, which nobody here can renew: where each is changed (docs/setup.md, Change a login).
+BORROWED = {
+    "solarwinds/read": "SolarWinds",
+    "ion/read": "Palo Alto SD-WAN",
+    "meraki/read": "Meraki",
+    "devices/read": "read-only switch login",
+    "devices/write": "switch login for pushes",
+}
+
+
+def aged(stored, limit, now):
+    """What to say about logins older than `limit` days. `stored`: {name: ISO time, or "" when there is none}."""
+    old = []
+    for name, when in stored.items():
+        # OpenBao writes nanoseconds.
+        days = (now - datetime.fromisoformat(when[:19] + "+00:00")).days if when else 0
+        if limit and days > limit:
+            old.append(f"{name} ({days} days)")
+    return f"change these logins, docs/setup.md#change-a-login: {', '.join(old)}" if old else ""
+
+
+def ages():
+    store = Vault()
+    limit = int(settings.get("LOGIN_MAX_DAYS") or 365)
+    return aged(
+        {name: store.stored_at(path) for path, name in BORROWED.items()}, limit, datetime.now(UTC)
+    )
+
+
 def cleanup():
     """Images and build leftovers of earlier versions, and audit logs older than a year."""
     size = inside("openbao", "stat", "-c", "%s", "/openbao/logs/audit.log")
@@ -504,6 +533,7 @@ def upkeep(now=None):
     nightly = (
         ("backup", backup, timedelta(days=1)),
         ("logins", renew, timedelta(days=RENEW_DAYS)),
+        ("ages", ages, timedelta(days=1)),
         ("cleanup", cleanup, timedelta(days=1)),
     )
     for name, task, every in nightly:
@@ -516,6 +546,7 @@ def upkeep(now=None):
             save(NOTES, json.dumps(notes, indent=2) + "\n")
             print(name, note["problem"] or "ok", flush=True)
         problems[name] = note.get("problem", "")
+    problems["logins"] = "; ".join(filter(None, (problems["logins"], problems.pop("ages"))))
     problems |= {
         "disk": attempt(disk),
         "jobs": attempt(jobs),

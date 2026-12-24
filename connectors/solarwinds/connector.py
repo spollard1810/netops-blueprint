@@ -98,7 +98,12 @@ def custom_properties(query):
 
 
 # Fields of every node that can say what or where it is, offered next to the custom properties when mapping.
-COLUMNS = ("Caption", "SysName", "DNS", "IPAddress", "MachineType", "Vendor", "Location")
+COLUMNS = ("Caption", "SysName", "DNS", "IPAddress", "MachineType", "Vendor", "Location", "group")
+# `group` is ours: the names of the SolarWinds groups a node is in, in one text. A mapping picks one with a pattern.
+GROUPS = (
+    "SELECT M.MemberPrimaryID AS NodeID, M.Container.Name AS GroupName FROM Orion.ContainerMembers M "
+    "WHERE M.MemberEntityType = 'Orion.Nodes'"
+)
 
 
 def everything(query):
@@ -121,6 +126,7 @@ def column(path):
 
 def collect_nodes(query, paths=("IPAddress", "Caption", "MachineType")):
     """Every visible node as {"NodeID": ..., <path>: value}. Refuses a list that changed while it was read."""
+    grouped, paths = "group" in paths, [path for path in paths if path != "group"]
     aliases = {f"p{i}": path for i, path in enumerate(paths) if "." in path}
     select = ", ".join(
         ["N.NodeID"]
@@ -150,6 +156,12 @@ def collect_nodes(query, paths=("IPAddress", "Caption", "MachineType")):
         or query("SELECT COUNT(NodeID) AS Total FROM Orion.Nodes")[0]["Total"] != total
     ):
         raise ValueError("inventory changed; rerun the review")
+    if grouped:
+        groups = {}
+        for row in query(GROUPS):
+            groups.setdefault(row["NodeID"], set()).add(str(row["GroupName"]))
+        for node in result:
+            node["group"] = "; ".join(sorted(groups.get(node["NodeID"], ())))
     return result
 
 

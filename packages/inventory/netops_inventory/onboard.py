@@ -41,6 +41,11 @@ def _settings(path):
             f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with and "
             "cloudvision_exceptions"
         )
+    listed = settings.get("cloudvision_exceptions") or {}
+    if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
+        raise ValueError(
+            f"{path}: cloudvision_exceptions needs a last day per switch: {{access-01: 2026-01-31}}"
+        )
     return settings
 
 
@@ -66,10 +71,6 @@ def cloudvision_exception(path, name, today=None):
     if not Path(path).is_file():
         return False
     listed = _settings(Path(path)).get("cloudvision_exceptions") or {}
-    if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
-        raise ValueError(
-            f"{path}: cloudvision_exceptions needs a last day per switch: {{access-01: 2026-01-31}}"
-        )
     return name in listed and (today or date.today()) <= listed[name]
 
 

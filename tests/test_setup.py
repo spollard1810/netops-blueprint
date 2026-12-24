@@ -499,6 +499,17 @@ class Upkeep(unittest.TestCase):
         self.assertEqual(since, {})
         self.assertEqual(look(60, a=23, b=58), "", "a is only now found late")
 
+    def test_logins_nobody_changed_for_a_year_are_named(self):
+        now = datetime(2026, 12, 1, tzinfo=UTC)
+        stored = {
+            "SolarWinds": "2025-11-01T10:00:00.123456789Z",
+            "Meraki": "2026-11-01T10:00:00Z",
+            "ION": "",
+        }
+        self.assertIn("SolarWinds (394 days)", upkeep.aged(stored, 365, now))
+        self.assertNotIn("Meraki", upkeep.aged(stored, 365, now))
+        self.assertEqual(upkeep.aged(stored, 0, now), "", "0 turns it off")
+
     def test_jobs_nothing_runs_are_named(self):
         now = datetime(2026, 1, 5, 12, tzinfo=UTC)
         tasks = [

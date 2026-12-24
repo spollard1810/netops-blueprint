@@ -105,6 +105,33 @@ every run.
 What still needs you: installing Ubuntu's and this platform's updates, and changing passwords that expire elsewhere
 (SolarWinds, switches): `sh setup.sh onboard`, the same step again.
 
+## Change a login
+
+Give the new password first where it belongs, then here. Every command below tries it before it is stored, and a wrong one
+changes nothing.
+
+| Login | Change it there, then run here | Without a gap |
+|---|---|---|
+| SolarWinds | `sh setup.sh onboard`, step 2 | make a second account, enter it, delete the first |
+| Switches: SNMP and read-only SSH | `sh setup.sh onboard`, step 5; restarts the poller and the backups | add the new user on the switches first, remove the old one afterwards |
+| Switches: pushes | `sh setup.sh push-login` | the same |
+| Palo Alto SD-WAN | `sh setup.sh onboard`, step 6 | a service account can have a new secret; the old one ends at once, so enter it directly |
+| Meraki | OpenBao page, `netops/meraki/read`; then run `onboard_meraki_check` | a dashboard account can have two keys |
+| Okta client secrets | `state/okta.yml`, `sh setup.sh okta on` | Okta can hold two secrets per application |
+| Your OpenBao account | `sh automation/openbao.sh admin NAME` | |
+| Emergency account `admin` in NetBox, Gitea, Semaphore, Netdisco | in the application itself, under your name > password. Keep it somewhere safe: `foundation.sh logins` shows only the first one | |
+
+What you need not do: the jobs' own logins to OpenBao are replaced every month. Passwords between the services never leave
+this server. `sh automation/openbao.sh netdisco-queue` replaces the one the *Refresh* button uses.
+
+The health page reminds you when one of the first five is older than a year (`LOGIN_MAX_DAYS` in
+`state/foundation/compose.env`, 0 = never). Who read or changed which login: `sh automation/openbao.sh audit`; it is always on.
+
+**Passwords that exist for minutes only, through Okta and ClearPass:** not built, because it needs your ClearPass and Okta
+design. The place for it is one task, *Publish job_env and device_login* in `automation/_secrets.yml`: whatever puts the
+switch user and password there is used for exactly one job. Oxidized and Netdisco read all day and keep a fixed read-only
+login either way.
+
 ## Move to a new server, or start again after a disaster
 
 On an empty server that can reach the backup folder:
