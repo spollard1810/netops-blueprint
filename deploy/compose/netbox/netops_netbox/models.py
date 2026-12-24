@@ -13,7 +13,12 @@ from netops_inventory import endpoints
 class EndpointStatusChoices(ChoiceSet):
     ACTIVE = endpoints.ACTIVE
     MISSING = endpoints.MISSING
-    CHOICES = [(ACTIVE, "Active", "green"), (MISSING, "Missing", "red")]
+    STALE = endpoints.STALE
+    CHOICES = [
+        (ACTIVE, "Active", "green"),
+        (MISSING, "Missing", "red"),
+        (STALE, "Switch not answering", "orange"),
+    ]
 
 
 class EndpointKindChoices(ChoiceSet):

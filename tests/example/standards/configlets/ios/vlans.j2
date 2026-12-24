@@ -1,0 +1,9 @@
+{#- VLAN definitions: every VLAN assigned to the device's site in NetBox (IPAM > VLANs, Site = this site).
+    Pushed by NetBox (standards/platforms/ios.yml `push`). VLAN 1 always exists and is never listed; the default
+    name (VLAN0030 for VLAN 30) is not printed by the switch, so it is not written either. -#}
+{% for vlan in device.site.vlans.all() if vlan.vid != 1 %}
+vlan {{ vlan.vid }}
+{% if vlan.name != 'VLAN%04d' % vlan.vid %}
+ name {{ vlan.name }}
+{% endif %}
+{% endfor %}

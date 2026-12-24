@@ -1,0 +1,4 @@
+# Site "lab-cisco": NetBox config context "Standard - site lab-cisco". Overrides the global values for that site only.
+snmp:
+  contact: network-lab
+  location: lab cisco emulator

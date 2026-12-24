@@ -30,7 +30,16 @@ round() {
     ssh-keygen -F "$address" -f "$home/.ssh/known_hosts" > /dev/null 2>&1 || echo "$address"
   done > "$home/unknown"
   if [ -s "$home/unknown" ] && $record; then
-    ssh-keyscan -T 5 -t ed25519,ecdsa,rsa -f "$home/unknown" 2>/dev/null > "$home/scanned"
+    ssh-keyscan -T 5 -t ed25519,ecdsa,rsa -f "$home/unknown" 2>/dev/null | grep -v '^#' > "$home/scanned"
+    # ssh-keyscan cannot talk to older IOS (SHA-1 key exchange only). ssh can, and stops after it has the key.
+    while IFS= read -r address; do
+      ssh-keygen -F "$address" -f "$home/scanned" > /dev/null 2>&1 || echo "$address"
+    done < "$home/unknown" | xargs -r -P 16 -I '{}' sh -c 'ssh -n -T -o BatchMode=yes -o PreferredAuthentications=none \
+      -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$1/old.$2" -o HashKnownHosts=no -o ConnectTimeout=5 \
+      -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1 \
+      -o Ciphers=+aes128-cbc,aes256-cbc -l netops "$2" exit > /dev/null 2>&1; :' sh "$home" '{}'
+    cat "$home"/old.* >> "$home/scanned" 2>/dev/null
+    rm -f "$home"/old.*
     if [ -s "$home/scanned" ]; then
       cat "$home/scanned" >> "$learned"
       echo "recorded the SSH host key of: $(cut -d' ' -f1 "$home/scanned" | sort -u | xargs)" >&2

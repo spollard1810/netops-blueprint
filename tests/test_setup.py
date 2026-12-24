@@ -1,9 +1,10 @@
 import asyncio
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -192,6 +193,58 @@ class Setup(unittest.TestCase):
         self.assertEqual((shown["site"], shown["models"]), ("custom.Plant", "PA-440 = panos firewall"))
         self.assertTrue(self.take("mapping", site="", models="").ok)
         self.assertEqual(steps.documents(steps.MAPPING)["fields"], {})
+
+    def test_what_ssh_says_is_not_mixed_up_with_what_the_switch_prints(self):
+        config = "== show running-config\nhostname sw1\ninterface Vlan10\n no ip unreachables\n"
+        good = "== show version\nCisco IOS\n" + config
+        banner = "Unauthorized access is refused. Permission denied to strangers. Do not resolve.\n"
+        self.assertEqual(steps.read_ssh(good + "== ssh said\n" + banner), ("", "sw1"))
+        for said, answer in (
+            ("netops@192.0.2.1: Permission denied (password).\n", "refused the login"),
+            ("ssh: connect to host 192.0.2.1 port 22: Connection timed out\n", "no SSH connection"),
+            (
+                "Unable to negotiate with 192.0.2.1 port 22: no matching key exchange method found. "
+                "Their offer: diffie-hellman-group1-sha1\n",
+                "diffie-hellman-group1-sha1",
+            ),
+            (banner, "may not read the configuration"),
+        ):
+            empty = "== show version\n== show running-config\n== ssh said\n"
+            self.assertIn(answer, steps.read_ssh(empty + said)[0])
+        limited = "== show inventory\n% Authorization failed.\n" + good
+        self.assertEqual(
+            steps.read_ssh(limited + "== ssh said\n")[0], "signed in, but may not run: show inventory"
+        )
+
+    @unittest.skipUnless(os.name == "posix", "runs the shell script")
+    def test_the_login_test_runs_every_command_with_the_old_methods_allowed(self):
+        """The script itself, with an `ssh` that prints its arguments."""
+        with tempfile.TemporaryDirectory() as bin_:
+            ssh = Path(bin_, "ssh")
+            ssh.write_text('#!/bin/sh\necho "$@"\necho "said by ssh" >&2\n')
+            ssh.chmod(0o755)
+            done = subprocess.run(
+                ["sh", "-c", steps.SSH],
+                env={
+                    "PATH": f"{bin_}:{os.environ['PATH']}",
+                    "ADDRESS": "192.0.2.1",
+                    "LOGIN_USER": "netops",
+                    "LOGIN_PASSWORD": "x",
+                    "COMMANDS": "show version\nshow running-config",
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        rows = done.stdout.splitlines()
+        self.assertEqual(
+            [row for row in rows if row.startswith("== ")],
+            ["== show version", "== show running-config", "== ssh said"],
+        )
+        for command in ("show version", "show running-config"):
+            row = next(row for row in rows if row.endswith(f"-l netops 192.0.2.1 {command}"))
+            self.assertIn("diffie-hellman-group14-sha1", row)
+            self.assertIn("aes128-cbc", row)
 
     def test_only_the_chosen_devices_are_imported(self):
         self.connect()
@@ -399,6 +452,32 @@ class Upkeep(unittest.TestCase):
         self.assertEqual(failing("error"), [])
         # Started by hand: the person who did sees it.
         self.assertEqual(failing("error", "error", scheduled=()), [])
+
+    def test_a_service_that_does_not_run_is_named(self):
+        rows = [
+            "netbox running healthy",
+            "worker exited",
+            "runner running unhealthy",
+            "ci restarting",
+            "db-init exited",
+        ]
+        self.assertEqual(
+            upkeep.down({"netbox", "worker", "runner", "ci", "oxidized"}, rows),
+            {"ci": "restarting", "oxidized": "missing", "runner": "hanging", "worker": "exited"},
+        )
+        self.assertEqual(upkeep.down({"netbox"}, rows), {})
+
+    def test_jobs_nothing_runs_are_named(self):
+        now = datetime(2026, 1, 5, 12, tzinfo=UTC)
+        tasks = [
+            {"tpl_alias": name, "status": state, "created": created}
+            for name, state, created in (
+                ("onboard", "waiting", "2026-01-05T10:59:00Z"),
+                ("discover", "waiting", "2026-01-05T11:30:00Z"),
+                ("backup_api", "running", "2026-01-05T08:00:00Z"),
+            )
+        ]
+        self.assertEqual(upkeep.stuck(tasks, now), ["onboard"])
 
     def test_an_unmounted_share_is_never_mistaken_for_a_new_folder(self):
         with (

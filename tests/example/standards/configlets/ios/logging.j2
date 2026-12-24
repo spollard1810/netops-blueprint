@@ -1,0 +1,3 @@
+{% for host in (logging | default({})).hosts | default([]) %}
+logging host {{ host }}
+{% endfor %}

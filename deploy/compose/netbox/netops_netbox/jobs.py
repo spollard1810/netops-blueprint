@@ -52,7 +52,10 @@ def run():
             for record in records
             if record["switch"] in names
         ],
-        uplinks={(names[switch], port) for switch, port in topology["uplinks"] if switch in names},
+        **{
+            kind: {(names[switch], port) for switch, port in topology[kind] if switch in names}
+            for kind in ("uplinks", "doubtful")
+        },
         own=topology["own"],
         polled=removed
         | {names[address] for address, info in topology["switches"].items() if info["fresh"]},

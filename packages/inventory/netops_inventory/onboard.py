@@ -135,9 +135,11 @@ def place(records, allowed, only=None):
         for device in devices:
             if device["name"] not in only:
                 device["blocking"].append("not in start_with")
+    # A node that is not imported anyway takes nobody's name.
+    wanted = [device for device in devices if not device["blocking"]]
     for field in ("name", "address"):
-        count = Counter(device[field] for device in devices if device[field])
-        for device in devices:
+        count = Counter(device[field] for device in wanted if device[field])
+        for device in wanted:
             if count[device[field]] > 1:
                 device["blocking"].append(f"{field} used by several devices")
     names = _spelling(devices)

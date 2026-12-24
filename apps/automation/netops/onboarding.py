@@ -43,6 +43,7 @@ class Import:
         self.report = {
             "linked": [],
             "moved": [],
+            "renamed": [],
             "differences": [],
             "held_back": [],
             "not_in_source": [],
@@ -179,6 +180,7 @@ class Import:
                 self.created["devices"] += 1
                 self.keys[key] = found
         else:
+            self.rename(found, name)
             for label, ours, theirs in (
                 ("name", found["name"], name),
                 ("address", _primary(found) or address, address),
@@ -194,6 +196,15 @@ class Import:
         # Also finishes a device whose earlier run stopped half way.
         if address and _primary(found) is None:
             self.address(found, address, port, templated)
+
+    def rename(self, found, name):
+        """The source owns the name as it owns the site. An old name would stop the backups: they check the hostname."""
+        old = found["name"]
+        if not self.move or not name or (old or "").lower() == name or self.names[name]:
+            return
+        self.nb.write("PATCH", f"dcim/devices/{found['id']}", {"name": name})
+        found["name"] = name
+        self.report["renamed"].append({"from": old, "to": name})
 
     def place(self, found, device, site, location):
         if (_id(found["site"]), _id(found.get("location"))) == (site, location):

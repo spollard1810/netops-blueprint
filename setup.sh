@@ -10,6 +10,8 @@
 # EDGE_LAN_ADDRESS=10.1.2.3 sh setup.sh   the address people open the web pages on, if the detected one is wrong
 set -eu
 cd "$(dirname "$0")"
+# Logins for the services on this server must never go through a company proxy.
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
 action=${1:-all}
 case $action in all|install|check|onboard|upkeep) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,10p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }

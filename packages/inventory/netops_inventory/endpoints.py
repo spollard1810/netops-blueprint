@@ -15,6 +15,7 @@ IDENTITY = ("mac", "category", "maker", "product", "access")
 CAMERA = "Camera"  # the one category with a meaning here; a connector's mapping decides who gets it
 ACTIVE = "active"
 MISSING = "missing"
+STALE = "stale"  # its switch does not answer, so nobody knows
 
 
 def normalize(value):
@@ -32,19 +33,21 @@ def formats(mac):
     return f"{mac} {mac.replace(':', '-')} {dotted} {bare}"
 
 
-def locate(sightings, uplinks, own):
+def locate(sightings, uplinks, own, doubtful=frozenset()):
     """{mac: sighting} with one edge port per MAC.
 
     `uplinks` are (switch, port) pairs towards other network devices: every switch on the path sees the MAC there.
     `own` are MACs of the network devices themselves. A MAC seen only on uplinks is left out: it is behind a switch
-    nobody polls, and naming the uplink would send someone to the wrong place.
+    nobody polls, and naming the uplink would send someone to the wrong place. `doubtful` ports have a neighbor that may
+    be a camera or a small switch: any other port wins.
     """
     edge = [s for s in sightings if (s["switch"], s["port"]) not in uplinks and s["mac"] not in own]
     crowd = Counter((s["switch"], s["port"]) for s in edge)
     best = {}
     for sighting in edge:
-        # Newest wins. On a tie the emptier port does: an undeclared uplink carries many MACs, a desk port few.
+        # After that the newest wins. On a tie the emptier port does: an undeclared uplink carries many MACs, a desk port few.
         rank = (
+            (sighting["switch"], sighting["port"]) not in doubtful,
             sighting["seen"],
             -crowd[sighting["switch"], sighting["port"]],
             sighting["switch"],
@@ -57,13 +60,13 @@ def locate(sightings, uplinks, own):
 
 
 def compare(known, located, polled):
-    """{"new", "moved", "changed", "missing"}: MACs per kind of change.
+    """{"new", "moved", "changed", "missing", "stale"}: MACs per kind of change.
 
     `known` is {mac: {"switch", "port", "status", ...}} as stored. `polled` are the switches whose MAC table was read
     successfully just now: a MAC is missing only if its own switch answered and no longer has it. A sighting without an
     address or name is no change: the last known one is kept.
     """
-    result = {"new": [], "moved": [], "changed": [], "missing": []}
+    result = {"new": [], "moved": [], "changed": [], "missing": [], "stale": []}
     for mac, sighting in located.items():
         before = known.get(mac)
         if before is None:
@@ -71,12 +74,16 @@ def compare(known, located, polled):
         elif (before["switch"], before["port"]) != (sighting["switch"], sighting["port"]):
             result["moved"].append(mac)
         elif (
-            before["status"] != ACTIVE
+            before["status"] != (ACTIVE if sighting["switch"] in polled else STALE)
             or before.get("vlan") != sighting.get("vlan")
             or any(sighting.get(key) and before.get(key) != sighting[key] for key in ("ip", "hostname"))
         ):
             result["changed"].append(mac)
     for mac, before in known.items():
-        if mac not in located and before["status"] == ACTIVE and before["switch"] in polled:
+        if mac in located or before["status"] == MISSING:
+            continue
+        if before["switch"] in polled:
             result["missing"].append(mac)
+        elif before["status"] == ACTIVE:
+            result["stale"].append(mac)
     return result

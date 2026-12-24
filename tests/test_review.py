@@ -18,6 +18,8 @@ from netops_inventory.model import Facts, inventory
 from tools import gitea
 
 ROOT = Path(__file__).resolve().parents[1]
+# A fixed copy of a standard for the tests of the comparison itself, so that a company can change standards/ freely.
+EXAMPLE = Path(__file__).parent / "example"
 LAB = {d.name: d for d in inventory(ROOT / "lab/devices/inventory.yml")}
 FACTS = Facts("vEOS", "LABSW1000001", "4.23.2.1F")
 # A vEOS running configuration as Oxidized hands it over after its EOS secret filters (oxidized-sanitize eos).
@@ -121,17 +123,17 @@ LAB_SW1_PORTS = (
 )
 
 
-def rendered_standard(name, platform, site, device_type=None, interfaces=(), vlans=()):
+def rendered_standard(name, platform, site, device_type=None, interfaces=(), vlans=(), root=EXAMPLE):
     """What NetBox renders for a device: standards/root.j2 with the config contexts of standards/netbox.yml that
     apply to it, merged lightest first (NetBox's deep merge: mappings merge, everything else is replaced), and the
     device's NetBox ports and site VLANs."""
-    doc = yaml.safe_load((ROOT / "standards/netbox.yml").read_text(encoding="utf-8"))
+    doc = yaml.safe_load((root / "standards/netbox.yml").read_text(encoding="utf-8"))
     facts = {"platforms": platform, "sites": site, "device_types": device_type}
     context = {}
     for entry in sorted(doc["contexts"], key=lambda c: c["weight"]):
         if all(facts.get(key) in entry[key] for key in facts if key in entry):
-            merge(context, yaml.safe_load((ROOT / entry["file"]).read_text(encoding="utf-8")))
-    env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
+            merge(context, yaml.safe_load((root / entry["file"]).read_text(encoding="utf-8")))
+    env = SandboxedEnvironment(loader=FileSystemLoader(str(root)))
     env.filters["vlan_list"] = sections.vlan_list
     device = SimpleNamespace(
         name=name,
@@ -141,15 +143,46 @@ def rendered_standard(name, platform, site, device_type=None, interfaces=(), vla
     return env.get_template("standards/root.j2").render(device=device, **context)
 
 
-def scope(text, platform):
+def scope(text, platform, root=EXAMPLE):
     standard = yaml.safe_load(
-        (ROOT / f"standards/platforms/{platform}.yml").read_text(encoding="utf-8")
+        (root / f"standards/platforms/{platform}.yml").read_text(encoding="utf-8")
     )
     return observed.standard_scope(text, standard["standard"])
 
 
+class OwnStandard(unittest.TestCase):
+    """standards/ itself, whatever values and configlets it has."""
+
+    PORTS = {"eos": "Ethernet", "ios": "GigabitEthernet1/0/"}
+
+    def test_every_device_can_meet_it(self):
+        """What it renders compares equal to itself: no line is rendered that the comparison would not look at, and the
+        blocks are in the order they are compared in."""
+        doc = yaml.safe_load((ROOT / "standards/netbox.yml").read_text(encoding="utf-8"))
+        sites = {site for entry in doc["contexts"] for site in entry.get("sites", [])} | {"any-site"}
+        for platform in doc["platforms"]:
+            models = {None} | {
+                model
+                for entry in doc["contexts"]
+                if f"/configlets/{platform}/" in (ROOT / entry["file"]).read_text(encoding="utf-8")
+                for model in entry.get("device_types", [])
+            }
+            ports = [
+                port(self.PORTS.get(platform, "Ethernet") + "1", "a user", mode="access", untagged=10),
+                port(self.PORTS.get(platform, "Ethernet") + "2", "a switch", mode="tagged-all"),
+            ]
+            for site in sorted(sites):
+                for model in sorted(models, key=str):
+                    with self.subTest(platform=platform, site=site, model=model):
+                        text = rendered_standard(
+                            "switch-1", platform, site, model, ports, [(10, "users")], root=ROOT
+                        )
+                        self.assertIn("switch-1", text)
+                        self.assertEqual(scope(text, platform, root=ROOT), text)
+
+
 class ConfigurationStandard(unittest.TestCase):
-    """standards/ rendered the way NetBox does, against the observed standard/<device>.cfg (netbox-config-diff)."""
+    """A standard rendered the way NetBox does, against the observed standard/<device>.cfg (netbox-config-diff)."""
 
     def lab_sw1(self):
         return rendered_standard("lab-sw1", "eos", "lab", interfaces=LAB_SW1_PORTS, vlans=LAB_SW1_VLANS)

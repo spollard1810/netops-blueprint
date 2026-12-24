@@ -15,6 +15,8 @@
 # Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
 set -eu
 cd "$(dirname "$0")/.."
+# Logins for the services on this server must never go through a company proxy.
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
 umask 077
 state=state/foundation
 file=$state/compose.env

@@ -14,7 +14,10 @@ services:
     environment:
       # Quoted addresses with commas. An empty list would mean everybody, so the default is nobody.
       SYSLOG_FROM: ${SYSLOG_FROM:-"0.0.0.0"}
-    ports: ['5140:5140/udp', '5140:5140/tcp']
+    # Only the address people use for the web pages, not every interface.
+    ports:
+      - ${EDGE_LAN_ADDRESS:-127.0.0.1}:5140:5140/udp
+      - ${EDGE_LAN_ADDRESS:-127.0.0.1}:5140:5140/tcp
     volumes:
       - {type: bind, source: ./syslog/telegraf.conf, target: /etc/telegraf/telegraf.conf, read_only: true}
       - syslog:/srv/syslog

@@ -26,17 +26,19 @@ fields:
   platform:
     from: MachineType
     match:
-      'Nexus|N9K': nxos
-      'Catalyst|WS-C|C9[2-6]00': ios
+      # Wireless controllers and routers that are called Catalyst too: not read by this platform.
+      'C98\d0|Catalyst 98|C8[235]\d0|Catalyst 8[235]\d0':
+      'Nexus|\bN[3579]K': nxos
+      'Catalyst|WS-C|\bC(9[2-6]|38|36|29|1[0-3])\d{2}': ios
       'Arista|DCS-|vEOS': eos
       'Aruba (6|8)\d{3}': aoscx
       'Aruba 29\d{2}': aos
   role:
     from: MachineType
     match:
-      'Nexus|N9K': core
+      'Nexus|\bN[3579]K|C9[56]\d{2}|Catalyst (9[56]|6[58])\d{2}|WS-C6[58]': core
       'Arista|DCS-|vEOS': leaf
-      'Catalyst|WS-C|C9[2-6]00|Aruba': access
+      'Catalyst|WS-C|\bC\d{4}|Aruba': access
 
 # Other spellings of the same thing: value in SolarWinds -> name in NetBox.
 values:

@@ -1,0 +1,4 @@
+# Site "lab": NetBox config context "Standard - site lab". Overrides the global values for that site only.
+snmp:
+  contact: network-lab
+  location: lab rack 1

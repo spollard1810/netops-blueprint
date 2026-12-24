@@ -10,7 +10,8 @@ from netops_inventory import mapping
 from netops_inventory.endpoints import FIELDS
 
 # A MAC is current when the switch's latest MAC table read still had it, or when it only went quiet: switches forget a
-# silent device after minutes, but its link stays up. The address and names are the newest ones.
+# silent device after minutes, but its link stays up. The address and names are the newest ones. `active` counts only for
+# the quiet ones: Netdisco clears it on the right port as soon as another switch sees the MAC through its uplink.
 SIGHTINGS = """
 SELECT n.mac::text AS "node.mac", host(n.switch) AS "node.switch", n.port AS "node.port", n.vlan AS "node.vlan",
        n.time_last AT TIME ZONE %(zone)s AS "node.time_last",
@@ -22,13 +23,28 @@ LEFT JOIN LATERAL (
     SELECT ip, dns FROM node_ip WHERE mac = n.mac AND active ORDER BY time_last DESC, ip LIMIT 1) a ON true
 LEFT JOIN LATERAL (
     SELECT nbname FROM node_nbt WHERE mac = n.mac AND active ORDER BY time_last DESC LIMIT 1) b ON true
-WHERE n.active AND (n.time_last >= d.last_macsuck
-    OR (p.up = 'up' AND n.time_last AT TIME ZONE %(zone)s >= now() - make_interval(secs => %(quiet)s)))
+WHERE n.time_last >= d.last_macsuck
+    OR (n.active AND p.up = 'up' AND n.time_last AT TIME ZONE %(zone)s >= now() - make_interval(secs => %(quiet)s))
 """
-# Ports towards other network devices, and the port-channel their members belong to.
-UPLINKS = """
-SELECT host(ip) AS switch, port FROM device_port WHERE is_uplink
-UNION SELECT host(ip), slave_of FROM device_port WHERE is_uplink AND slave_of IS NOT NULL
+# Ports with a neighbor, and the port-channel they belong to. Netdisco's own `is_uplink` also marks ports of phones,
+# cameras and access points (they announce themselves like switches do) and every port-channel. A port is an uplink here
+# when the neighbor is a device Netdisco reads, or an unknown one that is no phone or access point and has many MACs.
+NEIGHBORS = """
+WITH load AS (
+    SELECT n.switch, n.port, count(DISTINCT n.mac) AS macs FROM node n JOIN device d ON d.ip = n.switch
+    WHERE n.time_last >= d.last_macsuck GROUP BY n.switch, n.port),
+neighbor AS (
+    SELECT p.ip, p.port, p.slave_of,
+           p.remote_ip IN (SELECT ip FROM device UNION SELECT alias FROM device_ip) AS known,
+           coalesce(q.remote_is_phone, false) OR coalesce(q.remote_is_wap, false) AS endpoint,
+           coalesce(l.macs, 0) > %(crowd)s AS crowd
+    FROM device_port p
+    LEFT JOIN device_port_properties q ON q.ip = p.ip AND q.port = p.port
+    LEFT JOIN load l ON l.switch = p.ip AND l.port = coalesce(p.slave_of, p.port)
+    WHERE p.is_uplink AND p.remote_ip IS NOT NULL)
+SELECT DISTINCT host(ip) AS switch, unnest(ARRAY[port, slave_of]) AS port,
+       coalesce(known, false) OR crowd AS uplink
+FROM neighbor WHERE NOT endpoint
 """
 OWN = "SELECT DISTINCT mac::text AS mac FROM device_port WHERE mac IS NOT NULL"
 SWITCHES = """
@@ -51,6 +67,7 @@ def _query(sql):
         # A switch not read for this long is unreachable: nothing on it may be called missing.
         "age": int(os.getenv("NETDISCO_MAX_AGE", "2400")),
         "quiet": int(os.getenv("NETDISCO_QUIET_AGE", "86400")),
+        "crowd": int(os.getenv("NETDISCO_UPLINK_MACS", "5")),
     }
     with psycopg.connect(
         os.environ["NETDISCO_DSN"],
@@ -83,9 +100,13 @@ def records(rows, fields):
 
 
 def topology():
-    """What else the location rules need: uplinks, the switches' own MACs, and each switch's name and freshness."""
+    """What else the location rules need: uplinks, ports that may be one, the switches' own MACs, and each switch's name
+    and freshness."""
+    neighbors = [row for row in _query(NEIGHBORS) if row["port"]]
+    uplinks = {(row["switch"], row["port"]) for row in neighbors if row["uplink"]}
     return {
-        "uplinks": {(row["switch"], row["port"]) for row in _query(UPLINKS)},
+        "uplinks": uplinks,
+        "doubtful": {(row["switch"], row["port"]) for row in neighbors} - uplinks,
         "own": {row["mac"] for row in _query(OWN)},
         "switches": {
             row["address"]: {"name": row["name"], "fresh": bool(row["fresh"])}

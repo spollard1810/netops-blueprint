@@ -9,6 +9,8 @@
 # refuses while a project has a member that file does not list (remove the member in the UI, or list them in Git).
 set -eu
 cd "$(dirname "$0")/.."
+# Logins for the services on this server must never go through a company proxy.
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
 TOFU_IMAGE=ghcr.io/opentofu/opentofu:1.13.12@sha256:3e0947935fed2fbb8c996e9b299634bb38975b210d53b0bacc7a31dd3db5dd73
 env_file=state/foundation/compose.env
 token_file=state/foundation/admin/semaphore-token

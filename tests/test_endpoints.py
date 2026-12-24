@@ -51,6 +51,13 @@ class Location(unittest.TestCase):
         for order in (rows, rows[::-1]):
             self.assertEqual(endpoints.locate(order, set(), set())[CAM]["switch"], "sw1")
 
+    def test_a_port_with_an_unknown_neighbor_is_used_only_when_nothing_better_is_known(self):
+        """A camera announces itself like a switch does; behind a small unknown switch are other people's devices."""
+        far, edge = sighting(CAM, "sw2", "Gi24", 0), sighting(CAM, "sw1", "Gi1", 9)
+        doubtful = {("sw2", "Gi24")}
+        self.assertEqual(endpoints.locate([far, edge], set(), set(), doubtful)[CAM]["switch"], "sw1")
+        self.assertEqual(endpoints.locate([far], set(), set(), doubtful)[CAM]["port"], "Gi24")
+
     def test_newest_edge_port_wins_after_a_move(self):
         rows = [sighting(CAM, "sw1", "Gi1", 10), sighting(CAM, "sw2", "Gi7", 1)]
         self.assertEqual(endpoints.locate(rows, set(), set())[CAM]["switch"], "sw2")
@@ -82,7 +89,16 @@ class Changes(unittest.TestCase):
 
     def test_unplugged_is_missing_only_if_its_switch_answered(self):
         self.assertEqual(self.compare(sighting(PC, "sw2", "Gi2")), {"missing": [CAM]})
-        self.assertEqual(self.compare(sighting(PC, "sw2", "Gi2"), polled=["sw2"]), {})
+        silent = self.compare(sighting(PC, "sw2", "Gi2"), polled=["sw2"])
+        self.assertEqual(silent, {"stale": [CAM]})
+
+    def test_nobody_claims_to_know_what_is_on_a_silent_switch(self):
+        rows = [sighting(CAM, "sw1", "Gi1"), sighting(PC, "sw2", "Gi2")]
+        self.assertEqual(self.compare(*rows, polled=["sw2"]), {"changed": [CAM]})
+        stale = self.known | {CAM: self.known[CAM] | {"status": "stale"}}
+        self.assertEqual(self.compare(*rows, polled=["sw2"], known=stale), {})
+        self.assertEqual(self.compare(*rows, known=stale), {"changed": [CAM]})
+        self.assertEqual(self.compare(rows[1], known=stale), {"missing": [CAM]})
 
     def test_missing_once_then_back_on_the_same_port(self):
         gone = self.known | {CAM: self.known[CAM] | {"status": "missing"}}

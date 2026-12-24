@@ -127,13 +127,13 @@ def identify(records):
 
 
 @transaction.atomic
-def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
+def apply(sightings, *, uplinks=(), doubtful=(), own=(), polled=(), now=None):
     """Store where every MAC is now; return how many rows each kind of change touched."""
     _one_at_a_time()
     now = now or timezone.now()
-    located = endpoints.locate(sightings, set(uplinks), set(own))
-    known = _known()
-    result = endpoints.compare(known, located, set(polled))
+    located = endpoints.locate(sightings, set(uplinks), set(own), set(doubtful))
+    known, polled = _known(), set(polled)
+    result = endpoints.compare(known, located, polled)
     links, assets = _links(located), cameras()
     # The same port of the same device under another name: the switch was renamed, nothing was replugged.
     renamed = {
@@ -162,7 +162,9 @@ def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
         if mac not in located:
             return endpoint
         sighting = located[mac]
-        endpoint.status, endpoint.missing_since = EndpointStatusChoices.ACTIVE, None
+        fresh = sighting["switch"] in polled
+        endpoint.status = EndpointStatusChoices.ACTIVE if fresh else EndpointStatusChoices.STALE
+        endpoint.missing_since = None
         endpoint.switch, endpoint.port = sighting["switch"], sighting["port"]
         endpoint.device_id, endpoint.interface_id = links[mac]
         endpoint.vlan = sighting.get("vlan")
@@ -196,6 +198,9 @@ def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
         type(moves[0]).objects.bulk_create(moves, batch_size=BATCH)
     Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["missing"]]).update(
         status=EndpointStatusChoices.MISSING, missing_since=now, last_updated=now
+    )
+    Endpoint.objects.filter(pk__in=[known[mac]["id"] for mac in result["stale"]]).update(
+        status=EndpointStatusChoices.STALE, last_updated=now
     )
     old = Endpoint.objects.filter(status=EndpointStatusChoices.MISSING, missing_since__lt=now - FORGET)
     result["forgotten"] = list(old.filter(asset=None).values_list("mac", flat=True))

@@ -5,5 +5,7 @@
 #       sh automation/netbox-access.sh plan/apply (who may press the buttons).
 set -eu
 cd "$(dirname "$0")/.."
+# Logins for the services on this server must never go through a company proxy.
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
 [ -s state/foundation/admin/semaphore-token ] || { echo 'Missing state/foundation/admin/semaphore-token.' >&2; exit 1; }
 exec python3 tools/push_setup.py

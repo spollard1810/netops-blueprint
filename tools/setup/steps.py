@@ -608,16 +608,25 @@ umask 077
 d=$(mktemp -d)
 printf '#!/bin/sh\nprintf "%%s\\n" "$LOGIN_PASSWORD"\n' > "$d/ask"
 chmod 700 "$d/ask"
-rc=0
-for command in 'show version' 'show running-config'; do
+while read -r command; do
   echo "== $command"
   SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$d/ask" timeout 40 ssh -T -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$d/known" \
     -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1 -o ConnectTimeout=8 \
-    -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 -l "$LOGIN_USER" "$ADDRESS" "$command" 2>&1 < /dev/null || rc=$?
-done
+    -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1 \
+    -o Ciphers=+aes128-cbc,aes256-cbc -l "$LOGIN_USER" "$ADDRESS" "$command" 2>> "$d/said" < /dev/null || true
+done << LIST
+$COMMANDS
+LIST
+echo "== ssh said"
+cat "$d/said"
 rm -rf "$d"
-exit $rc
 """
+# What Oxidized runs for a backup: a login that may not run one of them passes no test here and fails every backup.
+COMMANDS = {
+    "ios": ("terminal length 0", "show version", "show vtp status", "show inventory"),
+    "nxos": ("terminal length 0", "show version", "show inventory"),
+    "eos": ("show version", "show inventory"),
+}
 
 
 def try_snmp(address, login):
@@ -630,23 +639,42 @@ def try_snmp(address, login):
     return done.strip().split("\t") if "\t" in done else None
 
 
-def try_ssh(address, user, secret):
+def try_ssh(address, user, secret, platform=""):
     """(what is wrong or "", hostname from the configuration)"""
+    commands = (*COMMANDS.get(platform, ("show version",)), "show running-config")
     text = inside(
         *("runner", "sh", "-c", SSH),
-        env={"ADDRESS": address, "LOGIN_USER": user, "LOGIN_PASSWORD": secret},
+        env={
+            "ADDRESS": address,
+            "LOGIN_USER": user,
+            "LOGIN_PASSWORD": secret,
+            "COMMANDS": "\n".join(commands),
+        },
         check=False,
-        timeout=120,
+        timeout=300,
     )
-    _, _, config = text.partition("== show running-config\n")
-    if "Permission denied" in text:
+    return read_ssh(text)
+
+
+def read_ssh(text):
+    """What the output of SSH means. A configuration or banner may contain any word, so only ssh's own lines count."""
+    answers, _, said = text.partition("== ssh said\n")
+    parts = re.split(r"^== (.+)\n", answers, flags=re.M)
+    answers = dict(zip(parts[1::2], parts[2::2], strict=True))
+    config = answers.get("show running-config", "")
+    if name := re.search(r"^\s*(?:hostname|switchname) \"?([^\s\"]+)", config, re.M):
+        for command, answer in answers.items():
+            if re.search(r"^\s*%.*(?:authoriz|not authorized|denied|invalid)", answer, re.M | re.I):
+                return f"signed in, but may not run: {command}", ""
+        return "", name[1]
+    if re.search(r"^Unable to negotiate .*", said, re.M):
+        offer = re.search(r"Their offer: (\S+)", said)
+        return f"the switch only offers old SSH methods ({offer[1] if offer else 'unknown'})", ""
+    if re.search(r"^(?:\S+@\S+: )?Permission denied", said, re.M):
         return "SSH refused the login", ""
-    if re.search("timed out|No route|refused|unreachable|resolve", text):
+    if re.search(r"^(?:ssh: |kex_exchange_|Connection |Received disconnect)", said, re.M):
         return "no SSH connection", ""
-    name = re.search(r"^\s*(?:hostname|switchname) \"?([^\s\"]+)", config, re.M)
-    if not name:
-        return "signed in, but may not read the configuration (show running-config)", ""
-    return "", name[1]
+    return "signed in, but may not read the configuration (show running-config)", ""
 
 
 class Logins(Step):
@@ -714,7 +742,7 @@ class Logins(Step):
         def attempt(device):
             session.say(f"Trying {device['name']}")
             snmp = try_snmp(device["address"], login)
-            problem, name = try_ssh(device["address"], user, secret)
+            problem, name = try_ssh(device["address"], user, secret, device["platform"])
             return (
                 device["name"],
                 device["address"],

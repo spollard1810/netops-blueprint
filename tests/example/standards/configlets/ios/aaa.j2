@@ -1,0 +1,5 @@
+{# Keys are never part of the standard: they live in OpenBao and are redacted in the observed state. #}
+{% for server in (aaa | default({})).tacacs | default([]) %}
+tacacs server {{ server.name }}
+ address ipv4 {{ server.address }}
+{% endfor %}

@@ -1,0 +1,3 @@
+{% for server in (dns | default({})).servers | default([]) %}
+ip name-server vrf default {{ server }}
+{% endfor %}

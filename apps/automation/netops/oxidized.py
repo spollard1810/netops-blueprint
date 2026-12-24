@@ -70,7 +70,7 @@ def parse(platform: str, header: str, body: str) -> Facts:
         return Facts(chassis[1], chassis[2], field(version, header))
     if platform == "nxos":
         pid, serial = field(r'^NAME: *"?Chassis"?,[^\n]*\nPID: *([^,\s]+)[^\n]*SN: *(\S+)', header)
-        return Facts(pid, serial, field(r"^\s*NXOS: version +(\S+)", header))
+        return Facts(pid, serial, field(r"^\s*(?:NXOS|system): +version +(\S+)", header))
     if platform == "eos":
         return Facts(
             field(r"^\s*Model +Description\s*\n\s*-+ +-+\s*\n\s*(\S+)", header),
@@ -122,7 +122,7 @@ def store(device: Device, path: Path, library: Path) -> str:
     text = path.read_bytes().decode("utf-8")
     header, body = split(text)
     facts = parse(device.platform, header, body)
-    hostname = re.search(r"(?im)^hostname\s+\"?([^\s\"]+)", body)
+    hostname = re.search(r"(?im)^(?:hostname|switchname)\s+\"?([^\s\"]+)", body)
     if known(library, device):
         definition(library, device, facts)
     elif hostname and slug(hostname[1].split(".")[0]) != slug(device.name):

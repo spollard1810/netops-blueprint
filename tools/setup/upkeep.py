@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -37,7 +38,7 @@ NOTES = STATE / "upkeep.json"
 STAGE = STATE / "backup-stage"
 LOCAL = STATE / "backups"
 # Databases are dumped and OpenBao makes its own snapshot; these volumes are copied as they are. The rest is rebuilt.
-VOLUMES = ("git", "media", "caddy-data", "runner", "oxidized-keys")
+VOLUMES = ("git", "media", "caddy-data", "runner", "oxidized-keys", "openbao-audit")
 NOT_KEPT = ("venv", "python", "bin", "backups", "restore")
 NIGHT = 2  # o'clock, server time
 RENEW_DAYS, VALID = 30, "2160h"
@@ -279,17 +280,49 @@ def cleanup():
 # --- what people should know -----------------------------------------------------------------------------------------
 
 
-def heal():
-    """Restart services that run but stopped answering. Services someone stopped stay stopped."""
-    rows = compose("ps", "--format", "{{.Service}} {{.State}} {{.Health}}").splitlines()
-    hanging = [row.split()[0] for row in rows if row.split()[1:] == ["running", "unhealthy"]]
-    if hanging:
+def down(expected, rows):
+    """{service: its state} for what should run and does not. `rows`: "service state health" of every container."""
+    found = {}
+    for row in rows:
+        name, state, *health = row.split()
+        found[name] = "hanging" if [state, *health] == ["running", "unhealthy"] else state
+    return {
+        name: found.get(name, "missing") for name in sorted(expected) if found.get(name) != "running"
+    }
+
+
+def heal(patience=180):
+    """Restart services that run but stopped answering, and say what is still not running afterwards."""
+    listed = json.loads(compose("config", "--format", "json"))["services"]
+    expected = {name for name, service in listed.items() if service.get("restart") == "unless-stopped"}
+
+    def look():
+        return down(
+            expected,
+            compose("ps", "-a", "--format", "{{.Service}} {{.State}} {{.Health}}").splitlines(),
+        )
+
+    problems = look()
+    if hanging := [name for name, state in problems.items() if state == "hanging"]:
         print("restarting", *hanging, flush=True)
         compose("restart", *hanging)
+        deadline = time.monotonic() + patience
+        # A service that was just started is "running starting" until it answers.
+        while (rows := compose("ps", "--format", "{{.Service}} {{.Health}}").split("\n")) and any(
+            row.split()[:1] and row.split()[0] in hanging and row.split()[1:] == ["starting"]
+            for row in rows
+        ):
+            if time.monotonic() > deadline:
+                return f"did not come back after a restart: {', '.join(hanging)}"
+            time.sleep(5)
+        problems = look()
+    return ", ".join(f"{name} is {state}" for name, state in problems.items())
 
 
 def disk():
-    for path in {str(ROOT), folder()}:
+    # Databases, Git and the audit log are where Docker keeps its data, which may be another disk.
+    docker = run("docker", "info", "--format", "{{.DockerRootDir}}").strip()
+    for path in dict.fromkeys([str(ROOT), folder(), docker]):
         if os.path.exists(path):
             space = shutil.disk_usage(path)
             if space.free < max(10 * 2**30, space.total // 20):
@@ -309,17 +342,32 @@ def failing_jobs(tasks, scheduled):
     return sorted(name for name, last in runs.items() if last[:2] == ["error", "error"])
 
 
+def stuck(tasks, now):
+    """Names of jobs that have been waiting to start for an hour: nothing runs them."""
+    old = (now - timedelta(hours=1)).astimezone(UTC)
+    return sorted(
+        {
+            task["tpl_alias"]
+            for task in tasks
+            if task["status"] in ("waiting", "starting")
+            and datetime.fromisoformat(task["created"]) < old
+        }
+    )
+
+
 def jobs():
     semaphore = Jobs()
-    names = []
+    names, waiting = [], []
     for project in semaphore.http.call("GET", "/projects"):
         base = f"/project/{project['id']}"
         schedules = semaphore.http.call("GET", base + "/schedules") or []
-        names += failing_jobs(
-            semaphore.http.call("GET", base + "/tasks/last?limit=200") or [],
-            {row["template_id"] for row in schedules if row["active"]},
-        )
-    return f"failed twice in a row: {', '.join(names)}" if names else ""
+        tasks = semaphore.http.call("GET", base + "/tasks/last?limit=200") or []
+        names += failing_jobs(tasks, {row["template_id"] for row in schedules if row["active"]})
+        waiting += stuck(tasks, datetime.now(UTC))
+    problems = [f"failed twice in a row: {', '.join(names)}"] if names else []
+    if waiting:
+        problems.append(f"waiting for over an hour, nothing runs them: {', '.join(waiting)}")
+    return "; ".join(problems)
 
 
 def report(name, problem):
