@@ -63,7 +63,12 @@ need_docker() {
 
 # Pinned collections for ansible-lint and syntax checks. Already-installed pinned versions are kept.
 collections() {
-    ansible-galaxy collection install -r automation/collections.yml -p .cache/collections
+    tries=0 # Galaxy sometimes answers with an error page for a minute
+    until ansible-galaxy collection install -r automation/collections.yml -p .cache/collections; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 5 ] || exit 1
+        sleep $((tries * 15))
+    done
     export ANSIBLE_COLLECTIONS_PATH="$PWD/.cache/collections"
 }
 

@@ -33,8 +33,9 @@ services:
       GIT_SSL_CAINFO: /etc/netops/ca-bundle.crt
       CURL_CA_BUNDLE: /etc/netops/ca-bundle.crt
     volumes: &bundle
-      # Public, company and platform authorities (written by foundation.sh up).
-      - {type: bind, source: '${CA_BUNDLE:-../../state/foundation/ca-bundle.crt}', target: /etc/netops/ca-bundle.crt, read_only: true, bind: {create_host_path: false}}
+      # Public, company and platform authorities (written by foundation.sh up). A path here starts at this file's folder,
+      # not at deploy/compose like in the files next to it.
+      - {type: bind, source: '${CA_BUNDLE:-../../../state/foundation/ca-bundle.crt}', target: /etc/netops/ca-bundle.crt, read_only: true, bind: {create_host_path: false}}
   built-outbound:
     extends: {service: runtime}
     build: *build

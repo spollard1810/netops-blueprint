@@ -25,8 +25,8 @@ services:
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:8001-8006:8001-8006
       - ${EDGE_TAILNET_ADDRESS:-127.0.0.1}:8001-8006:8001-8006
     environment:
-      EDGE_LAN_ADDRESS: ${EDGE_LAN_ADDRESS:-}
-      EDGE_TAILNET_ADDRESS: ${EDGE_TAILNET_ADDRESS:-}
+      EDGE_LAN_ADDRESS: ${EDGE_LAN_ADDRESS:-127.0.0.1}
+      EDGE_TAILNET_ADDRESS: ${EDGE_TAILNET_ADDRESS:-localhost}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

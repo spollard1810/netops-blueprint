@@ -37,7 +37,10 @@ ENV PATH=/opt/netops/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 \
     ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ANSIBLE_HOST_KEY_CHECKING=True
 COPY automation/collections.yml /tmp/collections.yml
 RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
-    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections \
+    export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt; n=0 \
+ # Galaxy sometimes answers with an error page for a minute.
+ && until ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections; do \
+      n=$((n + 1)); [ "$n" -lt 5 ] || exit 1; sleep $((n * 15)); done \
  && rm /tmp/collections.yml \
  && chmod -R a+rX /usr/share/ansible/collections
 USER 1001

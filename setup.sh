@@ -143,6 +143,9 @@ if [ "$action" != onboard ]; then
   timer
   if [ -z "${EDGE_LAN_ADDRESS:-}" ]; then
     EDGE_LAN_ADDRESS=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    # No way out of this network at all: the first address that is not Docker's.
+    [ -n "$EDGE_LAN_ADDRESS" ] ||
+      EDGE_LAN_ADDRESS=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth)/ {sub("/.*", "", $4); print $4; exit}')
   fi
   export EDGE_LAN_ADDRESS
   # This replaces the script it was started from, so nothing here may follow it.
