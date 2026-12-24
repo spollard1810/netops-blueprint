@@ -1,64 +1,56 @@
-# Network operations blueprint
+# NetOps platform
 
-**[Platform map](docs/platform.md): which container owns what, where to edit it, and how changes flow through Git.** Start there.
+One place that shows what is in the network, where every device is plugged in, and what every switch is configured to do.
+It installs on one Ubuntu server with one command and is built from maintained open projects: NetBox, Netdisco, Oxidized,
+Gitea, Semaphore, OpenBao, Caddy, PostgreSQL.
 
-**Platform:** NetBox, Netdisco, Oxidized, Gitea, Semaphore (jobs), OpenBao (secrets), Caddy (HTTPS, internal CA), PostgreSQL, Valkey and Gatus, all in one Docker Compose project. Every job is defined once in [automation/catalog.yml](automation/catalog.yml); every credential a job may read is named once in [automation/secrets.yml](automation/secrets.yml). [Signed appliance install](docs/appliance.md) · [Docker host runbook](docs/ubuntu.md) · [environment and secrets](docs/environment.md) · [config as code](gitops/README.md) · [vEOS lab](docs/lab.md#veos-lab-switches) · [API repair index](docs/api-index.md). External connections and schedules start disabled.
+| You want to | It does |
+|---|---|
+| Find a device by MAC address | searches in NetBox and shows the switch port, and when it was moved, went missing or appeared |
+| Know what is in the network | brings in devices, sites and buildings from SolarWinds, Prisma SD-WAN and Meraki, every hour |
+| See what changed on a switch | keeps every configuration version, encrypted, and shows differences |
+| Keep to a standard | compares every switch with it and lists what deviates |
+| Change ports and VLANs | in NetBox: edit in a branch, review, merge, plan, push. Checked, rolled back when it fails |
 
-**[Configuration standard](docs/standards.md)** is the one definition of how a switch should be configured: per-platform configlets and values in `standards/`, rendered by NetBox and compared with each switch's observed configuration by the read-only netbox-config-diff plugin. No whole-device replacement or automatic remediation. Use only the signed artifacts matching this revision. The previous release is not an in-place upgrade target.
+Nothing about your company is in this repository. You enter it on the server.
 
-**New server.** On an empty Ubuntu Server 24.04 or 26.04, one command installs everything and then walks you through
-connecting SolarWinds and your switches: [docs/setup.md](docs/setup.md).
+## Start
 
 ```sh
-sh setup.sh
+git clone YOUR-COPY-OF-THIS-REPOSITORY netops && cd netops
+sh setup.sh check     # is this server suitable? changes nothing
+sh setup.sh           # install, then the screens that connect your network
 ```
 
-No job migration, Okta or prior database is required. Later: `sh automation/foundation.sh status`, `stop` and `up`.
+**[docs/setup.md](docs/setup.md)** says what you need before that. Until you set up pushes, no login here can change a device.
 
-**Replacing an installed stack?** Start with the [state-preserving cutover](docs/cutover.md) and [credential onboarding](docs/credential-onboarding.md). Use `python -m lab.rehearse` on a disposable Linux builder. This rehearses a handover; it does not stop or migrate your systems. See the [mock operations exercise](docs/lab.md#maintenance-rehearsal) for the 13-device scenario.
+## Read on
 
-**Changing an existing NetBox or job controller (e.g. AWX)?** Give your agent the [migration prompt](AGENT_PROMPT.md#existing-environment), [handoff rules](AGENTS.md) and [migration plan](docs/migration.md). A fresh PoC elsewhere does not require this assessment.
-
-| Stage | Repository for operational changes | Identity |
-|---|---|---|
-| PoC | **Private Gitea**; no imported jobs required | Local accounts; leave existing systems intact |
-| After PoC acceptance | Private GitHub Enterprise, after a reviewed [cutover](docs/migration.md#github-enterprise-cutover) | Keep current application logins; follow the destination Git host's access policy |
-| Optional later project | Same private operational repository | Evaluate [Okta federation](docs/identity.md) separately |
-
-**Keep your copy private.** A public copy of this repository is reference material only: never use that one as a Semaphore repository, deployment source or configuration archive. Keep real inventory, access mappings, audit evidence and secrets outside the public copy. The public CI workflow validates examples; it does not deploy.
-
-**Device lifecycle · 0.4.0:** [Register a planned device, provision a switch hostname, enroll in SolarWinds, compare encrypted backups and publish Netdisco observations](docs/operations.md#device-lifecycle). Rehearse with `sh lab/lifecycle.sh` on a clean Linux builder. The included SWIS simulator is not a licensed SolarWinds instance.
-
-**Camera migration · 0.3.0:** [Start with one read-only preflight](docs/migration.md#camera-cutover). Existing recorder definitions now need explicit `camera_sites` for publication. NetBox is a consumer of the shared inventory model, not the owner of live observations.
-
-13 network devices in the Ubuntu PoC. [Production design](docs/scale.md): 1,300 switches and about 10,000 cameras. Not certified capacity.
-
-Start with [guided onboarding](docs/onboarding.md), [agent contract](AGENTS.md), [Ubuntu runbook](docs/ubuntu.md), [operations](docs/operations.md), [identity](docs/identity.md), [acceptance](docs/acceptance.md) and [isolated virtual lab](docs/lab.md). No credentials, vendor firmware, live inventory or video are included.
+| | |
+|---|---|
+| [Install, upgrade, back up, change logins](docs/setup.md) | [What runs where, and everyday changes](docs/platform.md) |
+| [Where data comes from, and changing the mapping](docs/connectors.md) | [Changing switches from NetBox](docs/intent-push.md) |
+| [The configuration standard](docs/standards.md) | [Sign in with Okta](docs/okta.md) |
+| [What is proven and what is not](docs/acceptance.md) | [Size for more than 300 switches](docs/scale.md) |
+| [The lab and its tests](docs/lab.md) | [Rules for people and agents who change this code](AGENTS.md) |
 
 ```mermaid
 flowchart LR
-  sw[SolarWinds NodeIDs] --> pr[Git review]
-  pr --> sem[Semaphore jobs]
-  bao[OpenBao credentials] --> sem
-  sem --> hw[Approved device or controller]
-  nd[Netdisco observations] --> sem
-  hw --> f[Normalized facts]
-  f --> nb[NetBox]
-  nb -->|Active and approved| enrollment[SolarWinds enrollment job]
-  enrollment -->|NodeID proposal| pr
-  f --> diode[Optional external Diode]
-  diode --> nb
-  types[Git-pinned hardware catalog] --> nb
-  ox[Oxidized] --> age[age encrypted snapshots]
-  age --> archive[Separate Git archive]
-  nd --> pr
-  pr --> chart[Editable Mermaid]
-  chart -->|Reviewed site image| nb
-  axis[AXIS NVR inventory] --> pg[Existing PostgreSQL updater]
-  pg --> sem
-  local[Existing local users and groups] --> nb
-  local --> sem
+  src[SolarWinds, Prisma SD-WAN, Meraki] --> nb[NetBox]
+  sw[Switches] -->|SNMP| nd[Netdisco] -->|who is on which port| nb
+  sw -->|SSH, read-only| ox[Oxidized] -->|configurations| git[Gitea]
+  git -->|compare with the standard| nb
+  cp[ClearPass syslog] -->|what a device is| nb
+  nb -->|Plan, Push| job[Semaphore job] -->|only the reviewed lines| sw
+  bao[OpenBao] -->|logins| job
 ```
+
+**Keep your copy private.** It will hold your networks, names and access list. This repository itself holds no credentials,
+vendor images or inventory. Licences, including the one component that is not open source: [platform.md](docs/platform.md#licences).
+
+The rest of this page is about special cases: an existing NetBox or AWX, camera recorders, and running commands locally. For
+those start with the [migration plan](docs/migration.md), the [cutover](docs/cutover.md) or the
+[signed appliance](docs/appliance.md).
 
 ## Onboard a brownfield site
 

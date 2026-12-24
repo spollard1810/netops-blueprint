@@ -1,6 +1,22 @@
 # Release gates and audit record
 
-## Feature qualification map · 0.6.0-rc2
+## Prove it yourself
+
+One script runs every proof this repository has, on a lab host with Docker:
+
+| Command | Takes | What it proves |
+|---|---|---|
+| `sh lab/acceptance.sh offline` | 10 min | code, playbooks and service files are valid; the rules in a real NetBox: what a push refuses, endpoints new, moved, missing and behind a silent switch, imports from SolarWinds and SD-WAN, the comparison with the network |
+| `sh lab/acceptance.sh live` | 45 min | on five lab switches: a device added in SolarWinds is imported, polled and backed up by itself; pushes, a rejected line rolled back, dangerous changes refused; a machine that is plugged in, moved and unplugged |
+| `sh lab/acceptance.sh server` | 60 min | an empty Ubuntu server: installation, the whole Okta handoff against a stand-in, everything back after a restart |
+
+Tested by hand on such a server, not in the script: installation behind a proxy that opens TLS, upgrade, a broken upgrade
+and rollback, restore onto an empty server.
+
+**Not proven, because it needs your equipment:** real Cisco switches (SNMP, backups, pushes), a real Okta, SolarWinds,
+ClearPass, Prisma SD-WAN or Meraki tenant, and 1,300 switches at once. Start each of these with one device.
+
+## Feature qualification map
 
 Evidence levels are not interchangeable. `automation/validate.sh` checks the offline contracts. `automation/release-checks.sh` adds the real SQL queue, metrics, Kubernetes schema and diagram renderer. `sh lab/lifecycle.sh` uses disposable NetBox/Netdisco plus a simulated SWIS server. Use only on dedicated lab hosts. For a signed appliance first prove install and `doctor` with no sources, then rehearse `lab.appliance` and `lab.poller` on an isolated, explicitly disposable guest. Never mark an existing installation disposable. The table covers the operations in `automation/catalog.yml` and the platform around them. A synthetic test does **not** admit a hardware cohort.
 

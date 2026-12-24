@@ -201,7 +201,9 @@ def main():
         "NetBox does not trust the certificate" in text or text,
     )
     stand_in(everyone)
-    sh("sh", "automation/foundation.sh", "up")
+    sh(
+        "sh", "setup.sh", "address", NAME, f"{WORK}/web.crt", f"{WORK}/web.key"
+    )  # signed by the new authority
     answer(gitea={"client_secret": "wrong"})
     text = okta("check", check=False)
     expect("a wrong secret is named", "WRONG Gitea" in text and "ok    NetBox" in text or text)
