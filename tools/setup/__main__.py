@@ -1,4 +1,5 @@
-"""python -m tools.setup install | fetch | onboard [--answers FILE] | upkeep | restore FOLDER | rollback   (started by setup.sh)
+"""python -m tools.setup install | fetch | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
+                       address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access   (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
 --answers runs the onboarding without screens from a JSON file ("-" for stdin): {"step": {"field": "value"}}.
@@ -50,6 +51,24 @@ def main(arguments):
                 restore(where, password)
             # The restored version installs itself; everything it finds done, it leaves.
             return subprocess.call(["sh", "setup.sh", "install"], cwd=ROOT)
+        case ["address", name, *files] if len(files) in (0, 2):
+            from .address import set_address
+            from .upkeep import alone
+
+            with alone(wait=True):
+                set_address(name, *files)
+        case ["access"]:
+            from .install import access
+            from .upkeep import alone
+
+            with alone(wait=True):
+                access()
+        case ["okta", verb] if verb in ("sheet", "check", "on", "off", "status"):
+            from .okta import COMMANDS
+            from .upkeep import alone
+
+            with alone(wait=True):
+                COMMANDS[verb]()
         case ["store"]:
             Vault().initialize()
             print("The secrets store is open and unlocks itself after every restart.")

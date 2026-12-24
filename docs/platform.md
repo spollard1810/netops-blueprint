@@ -149,7 +149,7 @@ it runs by itself: a merge alone never changes a switch. Semaphore rejects launc
 | Put a switch into NetBox | `sync plan` / `sync` (facts from Netdisco), or `sync_archive plan` / `sync_archive` (facts Oxidized proved; for switches whose SNMP reports no version, e.g. vEOS). |
 | Require a second person on every PR (recommended before the first push to a real switch) | `required_approvals: 1` in `gitops/gitea/branches.yml`, PR, `sh automation/gitea-objects.sh plan` and `apply <sha256>`. |
 | Give someone access, or let them run changes | Their account must exist in Semaphore (first Okta sign-in, or the admin creates it). PR to `automation/access.yml` (operator account; `privileged` = their separate privileged account), then `sh automation/semaphore-objects.sh plan` and `apply <sha256>`. Never add members in the UI: `plan` refuses while one is unlisted. |
-| Turn on Okta for an application | `docs/identity.md#okta` (prepared, off by default). |
+| Turn on Okta sign-in | [okta.md](okta.md) (prepared, off by default): `sh setup.sh okta sheet`, `check`, `on`, `off`. |
 | Bump a collection or Python dependency | `automation/collections.yml` or `uv lock`; `docker compose build runner` (via foundation `up`). Python code ships in the image, playbooks come from Git. |
 | Add a NetBox field or link | `gitops/netbox/*.yml`, run `automation/netbox-objects.yml --check --diff`, review, apply with the printed SHA256. |
 

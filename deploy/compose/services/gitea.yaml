@@ -1,7 +1,7 @@
 # Gitea: the private Git server and source of truth for this repository and the encrypted config archive.
 services:
   gitea:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: outbound}
     image: docker.gitea.com/gitea:1.25.5@sha256:f846d26a4fc389c5806a580a765e00bfdd1fd181e6f2060da98ea2669d914472
     profiles: [git]
     mem_limit: 768m
@@ -20,11 +20,12 @@ services:
       GITEA__service__REQUIRE_SIGNIN_VIEW: 'true'
       GITEA__security__INSTALL_LOCK: 'true'
       GITEA__repository__DEFAULT_PRIVATE: private
-      # Okta sign-in is an auth source added by `sh automation/foundation.sh okta gitea` (docs/identity.md#okta).
-      # A first Okta sign-in must link to an existing local account by its password; no account is created.
-      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: 'false'
+      # Okta sign-in is an auth source `sh setup.sh okta on` adds. A first sign-in makes an account that sees nothing until
+      # someone adds it to a team. If the name is taken, the person must know that account's password.
+      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: 'true'
+      GITEA__oauth2_client__USERNAME: preferred_username
       GITEA__oauth2_client__ACCOUNT_LINKING: login
-      GITEA__oauth2_client__OPENID_CONNECT_SCOPES: openid profile email groups
+      GITEA__oauth2_client__OPENID_CONNECT_SCOPES: profile email
       # Actions: the `ci` runner (services/ci.yaml) registers with this instance token. `uses:` resolves
       # against this Gitea only, never public GitHub; the workflows use shell steps.
       # Webhooks may call NetBox only (tools/review_setup.py: a push to main syncs NetBox's data sources).

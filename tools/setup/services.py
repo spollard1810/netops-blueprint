@@ -122,6 +122,20 @@ class Settings:
 
 
 settings = Settings()
+PORTS = {
+    "netbox": 8001,
+    "gitea": 8002,
+    "semaphore": 8003,
+    "netdisco": 8004,
+    "openbao": 8005,
+    "health": 8006,
+}
+
+
+def web(app):
+    """The address people open a web page by."""
+    host = settings.get("PUBLIC_NAME") or settings.get("EDGE_LAN_ADDRESS")
+    return f"https://{host}:{PORTS[app]}" if host else f"https://{app}.netops.internal:8443"
 
 
 def compose(*args, **kwargs):

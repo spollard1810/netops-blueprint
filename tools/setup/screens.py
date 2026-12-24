@@ -25,9 +25,9 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from . import steps
-from .services import settings
+from .services import web
 
-GOODBYE = "Everything is set up. NetBox: https://{}:8001"
+GOODBYE = "Everything is set up. NetBox: {}"
 
 
 class Names(Suggester):
@@ -252,7 +252,7 @@ class Onboarding(App):
             if self.open(step):
                 self.show(step)
                 return
-        self.exit(message=GOODBYE.format(settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"))
+        self.exit(message=GOODBYE.format(web("netbox")))
 
     @work(exclusive=True, group="check")
     async def check(self):

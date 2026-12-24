@@ -1,7 +1,6 @@
 # Okta sign-in for NetBox (OIDC through python-social-auth, which NetBox ships). netbox-docker loads every file in
 # /etc/netbox/config; this one changes nothing until NETBOX_OKTA_CLIENT_ID is set in compose.env.
-#   Okta app: OIDC Web application, sign-in redirect https://netbox.netops.internal:8443/oauth/complete/okta-openidconnect/
-#   compose.env: OKTA_ISSUER, NETBOX_OKTA_CLIENT_ID, NETBOX_OKTA_CLIENT_SECRET (docs/identity.md#okta)
+# `sh setup.sh okta on` sets it (docs/okta.md).
 # Authorization stays in NetBox: an Okta user is a separate NetBox account with no groups and no permissions until a
 # NetBox admin adds it to NetBox groups. Local accounts keep working (break-glass).
 from os import environ

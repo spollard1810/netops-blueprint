@@ -8,7 +8,7 @@
 # through Caddy, or http://127.0.0.1:3001 on the host.
 services:
   semaphore:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: outbound}
     image: semaphoreui/semaphore:v2.20.26@sha256:354676eb4ccf7e0cf136a68bbe59d1bce1dce63d286af84cb212177eecb6e33e
     profiles: [jobs]
     depends_on: {db-init: {condition: service_completed_successfully}}
@@ -32,9 +32,9 @@ services:
       # Empty: the UI loads its scripts relative to whatever address opened it (https://semaphore.netops.internal:8443
       # or https://<EDGE address>:8003). A full URL here would be written into every page as <base href>.
       SEMAPHORE_WEB_ROOT: ''
-      # Okta sign-in (OIDC). `{}` = local accounts only; the value to set in compose.env: docs/identity.md#okta.
+      # Okta sign-in (OIDC), written by `sh setup.sh okta on`. Empty = local accounts only.
       # Okta accounts are separate (external) users; a local account is never taken over by email.
-      SEMAPHORE_OIDC_PROVIDERS: ${SEMAPHORE_OIDC_PROVIDERS:-{}}
+      SEMAPHORE_OIDC_PROVIDERS: ${SEMAPHORE_OIDC_PROVIDERS:-}
       SEMAPHORE_EXTERNAL_AUTH_EMAIL_MATCHING: never
       TZ: UTC
     healthcheck:

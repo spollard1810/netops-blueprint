@@ -10,8 +10,6 @@
 #   logins  print every web UI address with its first login, and the lab logins (reads state/: private terminal only)
 #   admin gitea|netbox   create the first administrator interactively
 #   admin netdisco       create Netdisco's administrator "admin" with a random password in state/foundation/admin/netdisco-admin
-#   okta gitea                    add or update Gitea's Okta sign-in source from OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and
-#                                 GITEA_OKTA_CLIENT_SECRET in compose.env (docs/identity.md#okta)
 # Which services run: COMPOSE_PROFILES in state/foundation/compose.env.
 set -eu
 cd "$(dirname "$0")/.."
@@ -24,8 +22,7 @@ admin=$state/admin
 case ${1:-} in
   init|up|status|stop|down|park|logins) [ "$#" = 1 ] || exit 2 ;;
   admin) [ "$#" = 2 ] || exit 2 ;;
-  okta) [ "$#" = 2 ] && [ "$2" = gitea ] || exit 2 ;;
-  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|admin {gitea|netbox|netdisco}|okta gitea' >&2; exit 2 ;;
+  *) echo 'Usage: sh automation/foundation.sh init|up|status|stop|down|park|logins|admin {gitea|netbox|netdisco}' >&2; exit 2 ;;
 esac
 fail() { echo "$*" >&2; exit 1; }
 # Shell values override --env-file in Compose: never inherit another install's settings.
@@ -67,7 +64,7 @@ case $1 in
   logins)
     secret() { if [ -s "$1" ]; then tr -d '\r\n' < "$1"; else printf '(none: %s)' "$1"; fi; }
     url() { printf 'https://%s.netops.internal:8443' "$1"; }
-    addresses=$(printf '%s ' "$(setting EDGE_LAN_ADDRESS)" "$(setting EDGE_TAILNET_ADDRESS)" | xargs)
+    addresses=$(printf '%s ' "$(setting PUBLIC_NAME)" "$(setting EDGE_LAN_ADDRESS)" "$(setting EDGE_TAILNET_ADDRESS)" | xargs)
     echo "Web UIs. Hosts-file line in docs/platform.md, pointing at: ${addresses:-127.0.0.1 (ssh -N -L 8443:127.0.0.1:8443 <this host>)}"
     [ -z "$addresses" ] || echo "  Without a hosts file: https://ADDRESS:8001 NetBox, :8002 Gitea, :8003 Semaphore, :8004 Netdisco, :8005 OpenBao, :8006 Health"
     printf '  %-10s %-42s %-10s %s\n' \
@@ -112,19 +109,6 @@ case $1 in
       *) fail 'Choose gitea, netbox or netdisco.' ;;
     esac
     exit ;;
-  okta)
-    issuer=$(setting OKTA_ISSUER) id=$(setting GITEA_OKTA_CLIENT_ID) secret=$(setting GITEA_OKTA_CLIENT_SECRET)
-    [ -n "$issuer" ] && [ -n "$id" ] && [ -n "$secret" ] ||
-      fail 'Set OKTA_ISSUER, GITEA_OKTA_CLIENT_ID and GITEA_OKTA_CLIENT_SECRET in compose.env first.'
-    gitea() { dc exec -T --user git gitea gitea admin auth "$@"; }
-    source_id=$(gitea list | awk -F'\t' '$2 == "okta" {print $1}')
-    # Groups arrive in the `groups` claim; team mapping is left to a reviewed Gitea change (docs/identity.md#okta).
-    set -- --name okta --provider openidConnect --key "$id" --secret "$secret" \
-      --auto-discover-url "${issuer%/}/.well-known/openid-configuration" \
-      --scopes openid --scopes profile --scopes email --scopes groups --group-claim-name groups
-    if [ -n "$source_id" ]; then gitea update-oauth --id "$source_id" "$@"; else gitea add-oauth "$@"; fi
-    echo "Gitea sign-in source 'okta' points at $issuer. Callback: <GITEA_URL>/user/oauth2/okta/callback"
-    exit ;;
   init|up)
     # Upgrades: append any secret a newer generate-env.sh knows and compose.env lacks. Existing values never change.
     fresh=$(mktemp -d)
@@ -146,17 +130,18 @@ case $1 in
     # so NetBox starts on a fresh host; Plan / Push say so until then.
     mkdir -p state/netbox-secrets && chmod 700 state/netbox-secrets
     [ -e state/netbox-secrets/semaphore-token ] || install -m 644 /dev/null state/netbox-secrets/semaphore-token
+    mkdir -p "$state/tls" # the company's certificate for the web pages, if there is one (sh setup.sh address)
     dc config -q
     # Caddy first: its root CA is mounted into the runner and given to browsers.
     if enabled edge; then
       dc up -d --wait --wait-timeout 120 caddy
       dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$state/caddy-root.crt"
       chmod 644 "$state/caddy-root.crt"
-      # What the jobs trust: the public authorities, your company's (installed on this host the Ubuntu way, with
-      # update-ca-certificates) and the platform's own. Written in place: the file is mounted into the runner.
-      cat /etc/ssl/certs/ca-certificates.crt "$state/caddy-root.crt" > "$state/ca-bundle.crt"
-      chmod 644 "$state/ca-bundle.crt"
     fi
+    # What services trust: the public authorities, your company's (installed on this host the Ubuntu way, with
+    # update-ca-certificates) and the platform's own. Written in place: the file is mounted.
+    cat /etc/ssl/certs/ca-certificates.crt "$state/caddy-root.crt" > "$state/ca-bundle.crt" 2> /dev/null || true
+    chmod 644 "$state/ca-bundle.crt"
     # --build: the runner and Oxidized images carry the netops code; rebuild them when the checkout changed.
     dc up -d --build --wait --wait-timeout 900 --remove-orphans
     touch "$state/initialized"

@@ -39,6 +39,7 @@ from .services import (
     script,
     settings,
     stored,
+    web,
 )
 from .upkeep import PREVIOUS, alone, backup, renew
 
@@ -340,15 +341,11 @@ def jobs():
 
 def netbox_objects():
     """Custom fields, links and tags; the standard; what each group may do; who may merge."""
-    address = settings.get("EDGE_LAN_ADDRESS")
     env = {
         "NETBOX_URL": "http://netbox:8080",
         "NETBOX_TOKEN": stored("netbox-token"),
-        "SEMAPHORE_URL": f"https://{address}:8003"
-        if address
-        else "https://semaphore.netops.internal:8443",
-        "OBSERVED_URL": (f"https://{address}:8002" if address else "https://gitea.netops.internal:8443")
-        + "/network/observed-state",
+        "SEMAPHORE_URL": web("semaphore"),
+        "OBSERVED_URL": web("gitea") + "/network/observed-state",
     }
 
     def play(*args):
@@ -363,11 +360,32 @@ def netbox_objects():
     digest = play().split("approval=", 1)[1][:64]
     play("-e", "approval=" + digest)
     reviewed("standards-objects.sh")
+    _people()
+    reviewed("gitea-objects.sh")
+
+
+def _people():
     # Permissions appear one plan after the groups they belong to.
     for _ in range(3):
         if "Plan sha256" not in reviewed("netbox-access.sh"):
             break
-    reviewed("gitea-objects.sh")
+
+
+def access():
+    """automation/access.yml as merged, applied to Semaphore and NetBox. The merge was the review."""
+    if git("status", "--porcelain"):
+        raise Stopped(
+            "This folder has changes that are not committed. Commit or discard them (git status)."
+        )
+    git("fetch", "-q", GITEA_REPO, "main")
+    git("merge", "-q", "--ff-only", "FETCH_HEAD")
+    reviewed("semaphore-objects.sh")
+    _people()
+    people = yaml.safe_load((ROOT / "automation" / "access.yml").read_text(encoding="utf-8"))["people"]
+    for name, roles in people.items():
+        print(f"{name}: {roles['operator']} prepares and plans", end="")
+        print(f", {roles['privileged']} approves and pushes" if roles.get("privileged") else "")
+    print(f"{len(people)} people have access; nobody else.")
 
 
 def backups():
@@ -494,8 +512,7 @@ def install():
                 ) from None
     save(INSTALLED, _code())
     PREVIOUS.unlink(missing_ok=True)
-    address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
-    print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
+    print(f"\nInstalled. NetBox: {web('netbox')}  (user admin)")
     print("Every address and login: sh automation/foundation.sh logins")
     print(
         f"To avoid the browser's certificate warning, trust {FOUNDATION / 'caddy-root.crt'} on your PC."

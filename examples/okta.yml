@@ -1,0 +1,17 @@
+# What your Okta administrators sent back (docs/okta.md). This file stays on this server and is never put in Git.
+# Then: sh setup.sh okta check    and, when everything is ok: sh setup.sh okta on
+# An application you leave empty keeps its local accounts.
+
+issuer: https://ORG.okta.com      # exactly as they give it, for example with /oauth2/default at the end
+
+netbox:
+  client_id:
+  client_secret:
+
+gitea:
+  client_id:
+  client_secret:
+
+semaphore:
+  client_id:
+  client_secret:

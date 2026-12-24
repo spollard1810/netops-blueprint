@@ -897,7 +897,7 @@ class ClearPass(Step):
     wait = 150  # ClearPass sends every two minutes at most
 
     def reference(self, session):
-        server = settings.get("EDGE_LAN_ADDRESS") or "this server"
+        server = settings.get("PUBLIC_NAME") or settings.get("EDGE_LAN_ADDRESS") or "this server"
         return ("In ClearPass", "Administration > External Servers"), [
             ("Syslog Targets", f"{server}, port 5140, UDP or TCP"),
             ("Syslog Export Filters", "Export Template: Insight Logs"),

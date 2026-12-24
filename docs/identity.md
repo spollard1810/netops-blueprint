@@ -27,40 +27,8 @@ Semaphore project membership is code, accounts are not: `automation/access.yml` 
 
 ## Okta
 
-Prepared and switched off: every application signs in with Okta through its **own** OIDC support (no broker, no
-SAML needed), and nothing below runs until an operator sets the values and runs the step. Turning Okta on is the
-separate Okta project: pilot one non-admin group, test group removal, logout, denied access and recovery, and get
-approval per service. Local accounts stay as monitored break-glass; an Okta sign-in never takes over a local account
-by matching name or email.
-
-In Okta create one **OIDC Web application per row** (separate client secrets), with exactly the redirect URI listed,
-and assign only the groups that need it. MFA comes from Okta's sign-in policy; give the privileged `*-adm` identities
-a stricter one. Group claims: add a `groups` claim to the authorization server (filter to the network groups).
-
-Values go in `state/foundation/compose.env` (never Git), then `sh automation/foundation.sh up`:
-
-```sh
-OKTA_ISSUER=https://ORG.okta.com                 # or a custom authorization server: https://ORG.okta.com/oauth2/default
-SEMAPHORE_OIDC_PROVIDERS={"okta":{"display_name":"Okta","provider_url":"https://ORG.okta.com","client_id":"…","client_secret":"…","redirect_url":"https://semaphore.netops.internal:8443/api/auth/oidc/okta/redirect","scopes":["openid","profile","email"],"username_claim":"preferred_username","name_claim":"name","email_claim":"email"}}
-NETBOX_OKTA_CLIENT_ID=…
-NETBOX_OKTA_CLIENT_SECRET=…
-GITEA_URL=https://gitea.netops.internal:8443/
-GITEA_OKTA_CLIENT_ID=…
-GITEA_OKTA_CLIENT_SECRET=…
-OPENBAO_OKTA_CLIENT_ID=…
-OPENBAO_OKTA_CLIENT_SECRET=…
-```
-
-| Application | Okta redirect URI | Turn on | Who may do what |
-|---|---|---|---|
-| Semaphore | `https://semaphore.netops.internal:8443/api/auth/oidc/okta/redirect` | `SEMAPHORE_OIDC_PROVIDERS`, `up` | `automation/access.yml`; Okta accounts appear as their `preferred_username` (usually the Okta login, e.g. `jdoe@corp.example`) after the first sign-in, then list them |
-| NetBox | `https://netbox.netops.internal:8443/oauth/complete/okta-openidconnect/` | `NETBOX_OKTA_*`, `up` (`deploy/compose/netbox/okta.py`) | NetBox groups; a new Okta user has no group and no permission |
-| Gitea | `https://gitea.netops.internal:8443/user/oauth2/okta/callback` | `GITEA_URL`, `GITEA_OKTA_*`, `up`, then `sh automation/foundation.sh okta gitea` | existing org teams; the first Okta sign-in links to an existing local account by its password, never registers one |
-| OpenBao (people only) | `https://openbao.netops.internal:8443/ui/vault/auth/oidc/oidc/callback`, `http://localhost:8250/oidc/callback` (CLI) | give the `openbao` service egress to Okta (its `secrets` network is internal: add the `default` network in `services/openbao.yaml`), `sh automation/openbao.sh okta`, then `sh automation/openbao.sh okta-group GROUP netops-editor` | one policy per mapped Okta group; job AppRoles are unchanged and refused here |
-| Netdisco | — (no OIDC) | Okta LDAP Interface (LDAPS) in Netdisco's `ldap` settings (`deploy/compose/netdisco/deployment.yml`); users must already exist in Netdisco with LDAP sign-in ticked | Netdisco roles; never guest mode, admin or port control for viewers |
-| Health page (Gatus) | — | not needed: no asset data (Gatus has native OIDC if it is ever published) | — |
-
-Elevation needs no Semaphore Enterprise: Okta authenticates, `automation/access.yml` decides. Mapping Okta groups to
-Semaphore roles automatically is an Enterprise feature and is not used.
+Prepared and off. How to turn it on, with a request sheet for your Okta team: **[okta.md](okta.md)**. Each application signs
+in with Okta through its own OIDC support: no broker, no SAML. Okta says who somebody is; `automation/access.yml` says what
+they may do. Mapping Okta groups to Semaphore roles automatically is a paid Semaphore feature and is not used.
 
 Automated accounts use scoped API/SCM credentials and AppRoles, not user sessions. Rotate client secrets together and invalidate sessions on incidents. Avoid access logging of queried MACs and protect job output and Netdisco history as asset data.

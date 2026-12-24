@@ -19,6 +19,7 @@ import requests
 from tools.access import PROJECTS
 
 from . import services
+from .address import expiring
 from .services import (
     ROOT,
     STATE,
@@ -499,7 +500,7 @@ def upkeep(now=None):
         return
     now = now or datetime.now().astimezone()
     notes = json.loads(NOTES.read_text()) if NOTES.exists() else {}
-    problems = {"services": attempt(heal)}
+    problems = {"services": "; ".join(filter(None, (attempt(heal), attempt(expiring))))}
     nightly = (
         ("backup", backup, timedelta(days=1)),
         ("logins", renew, timedelta(days=RENEW_DAYS)),

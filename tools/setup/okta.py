@@ -1,0 +1,254 @@
+"""Sign in with Okta: `sh setup.sh okta sheet | check | on | off | status` (docs/okta.md).
+
+    sheet    write state/okta-request.md, what to ask the Okta administrators for, and state/okta.yml for their answers
+    check    ask Okta whether those answers are right. Changes nothing
+    on       check, then let people sign in with Okta at NetBox, Gitea and Semaphore. Local accounts keep working
+    off      local accounts only again
+
+Okta says who somebody is. What they may do stays here, in automation/access.yml: a new Okta account can do nothing.
+"""
+
+import html
+import json
+import re
+from urllib.parse import urlencode
+
+import requests
+import yaml
+
+from .services import FOUNDATION, ROOT, STATE, Stopped, compose, inside, save, settings, web
+
+ANSWERS = STATE / "okta.yml"
+REQUEST = STATE / "okta-request.md"
+TITLE = {"netbox": "NetBox", "gitea": "Gitea", "semaphore": "Semaphore"}
+CALLBACK = {
+    "netbox": "/oauth/complete/okta-openidconnect/",
+    "gitea": "/user/oauth2/okta/callback",
+    "semaphore": "/api/auth/oidc/okta/redirect",
+}
+SCOPES = ("openid", "profile", "email")
+
+
+def redirect(app):
+    return web(app) + CALLBACK[app]
+
+
+def _template(name, **values):
+    text = (ROOT / "examples" / name).read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", value)
+    return text
+
+
+def sheet():
+    host = settings.get("PUBLIC_NAME")
+    rows = "\n".join(f"| NetOps {TITLE[app]} | `{redirect(app)}` |" for app in TITLE)
+    save(REQUEST, _template("okta-request.md", rows=rows, server=host or web("netbox")))
+    if not ANSWERS.exists():
+        save(ANSWERS, _template("okta.yml"))
+    print(
+        f"Send this to your Okta administrators:  {REQUEST}\nPut their answers here:                 {ANSWERS}"
+    )
+    if not host:
+        print(
+            "\nPeople open this server by its number. If that ever changes, Okta refuses to sign anyone in. Give it a "
+            "name first: sh setup.sh address NAME, then run this again."
+        )
+
+
+def answers():
+    if not ANSWERS.exists():
+        raise Stopped("Nothing to work with yet. Start with: sh setup.sh okta sheet")
+    try:
+        found = yaml.safe_load(ANSWERS.read_text(encoding="utf-8")) or {}
+        issuer = str(found.pop("issuer") or "").strip().rstrip("/")
+        apps = {
+            app: (str(row["client_id"] or "").strip(), str(row["client_secret"] or "").strip())
+            for app, row in found.items()
+        }
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError):
+        raise Stopped(
+            f"{ANSWERS} does not have the form it was made with. Move it away and run okta sheet"
+        ) from None
+    if unknown := set(apps) - set(TITLE):
+        raise Stopped(f"{ANSWERS}: there is nothing called {', '.join(sorted(unknown))} here")
+    if (
+        not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::\d+)?(?:/oauth2/[A-Za-z0-9]+)?", issuer)
+        or "ORG" in issuer
+    ):
+        raise Stopped(
+            f"{ANSWERS}: issuer must look like https://yourcompany.okta.com or https://yourcompany.okta.com/oauth2/default"
+        )
+    if half := [TITLE[app] for app, pair in apps.items() if any(pair) and not all(pair)]:
+        raise Stopped(f"{ANSWERS}: {', '.join(half)} needs both client_id and client_secret")
+    apps = {app: pair for app, pair in apps.items() if all(pair)}
+    if not apps:
+        raise Stopped(f"{ANSWERS} has no client_id and client_secret yet")
+    return issuer, apps
+
+
+def _ask(method, url, **kwargs):
+    # The certificates the services trust: public ones and your company's.
+    trust = FOUNDATION / "ca-bundle.crt"
+    try:
+        return requests.request(
+            method,
+            url,
+            timeout=20,
+            allow_redirects=False,
+            verify=str(trust) if trust.exists() else True,
+            **kwargs,
+        )
+    except requests.exceptions.SSLError:
+        raise Stopped(
+            f"{url} shows a certificate this server does not trust: docs/setup.md, Company certificates"
+        ) from None
+    except requests.exceptions.RequestException:
+        raise Stopped(
+            f"Cannot reach {url} from this server. Open it in the firewall or proxy"
+        ) from None
+
+
+def check():
+    """Everything that can be known without a person signing in. {app: (id, secret)} when all is well."""
+    issuer, apps = answers()
+    reply = _ask("GET", issuer + "/.well-known/openid-configuration")
+    try:
+        config = reply.json()
+        authorize, token = config["authorization_endpoint"], config["token_endpoint"]
+    except (ValueError, KeyError):
+        raise Stopped(
+            f"{issuer} is reachable but is no Okta address (status {reply.status_code})"
+        ) from None
+    if config.get("issuer") != issuer:
+        raise Stopped(f"Okta calls this issuer {config.get('issuer')}; write exactly that in {ANSWERS}")
+    print(f"ok    {issuer} answers")
+    if missing := set(SCOPES) - set(config.get("scopes_supported") or SCOPES):
+        raise Stopped(f"This authorization server does not offer: {', '.join(sorted(missing))}")
+    problems = []
+    for app, (client, secret) in apps.items():
+        wrong = _problem(app, client, secret, authorize, token)
+        print(f"{'WRONG' if wrong else 'ok   '} {TITLE[app]}{': ' + wrong if wrong else ''}")
+        problems += [wrong] if wrong else []
+    for app in TITLE:
+        if app not in apps:
+            print(f"-     {TITLE[app]}: no answer yet, stays with local accounts")
+    if problems:
+        raise Stopped("Okta does not accept everything yet; see above. Nothing was changed")
+    return issuer, apps
+
+
+def _problem(app, client, secret, authorize, token):
+    # A code nobody issued: Okta checks the client first, so the kind of refusal says whether ID and secret are right.
+    form = {"grant_type": "authorization_code", "code": "not-a-code", "redirect_uri": redirect(app)}
+    reply = _ask("POST", token, data=form, auth=(client, secret))
+    try:
+        error = reply.json().get("error")
+    except ValueError:
+        error = None
+    if error == "invalid_client" or reply.status_code == 401:
+        return "Okta does not know this client ID with this secret, or its client authentication is not 'Client secret'"
+    if error == "unauthorized_client":
+        return "the application in Okta does not allow the grant type 'Authorization Code'"
+    if error != "invalid_grant":
+        return f"unexpected answer {reply.status_code} {error or ''}".strip()
+    query = {
+        "client_id": client,
+        "redirect_uri": redirect(app),
+        "response_type": "code",
+        "scope": " ".join(SCOPES),
+        "state": "check",
+        "nonce": "check",
+    }
+    reply = _ask("GET", f"{authorize}?{urlencode(query)}")
+    if reply.status_code >= 400:
+        text = html.unescape(re.sub(r"<[^>]+>|\s+", " ", reply.text))
+        if "redirect" in text.lower():
+            return f"the sign-in redirect address in Okta must be exactly {redirect(app)}"
+        return f"Okta refuses its sign-in page (status {reply.status_code})"
+    return ""
+
+
+def _gitea(*args):
+    return inside("gitea", "gitea", "admin", "auth", *args, user="git")
+
+
+def _gitea_source():
+    rows = [line.split("\t") for line in _gitea("list").splitlines()]
+    return next((row[0].strip() for row in rows if len(row) > 1 and row[1].strip() == "okta"), "")
+
+
+def _apply(issuer, apps):
+    """Write the settings of all three for these apps (none: local accounts only) and restart what changed."""
+
+    def pair(app):
+        return apps.get(app, ("", ""))
+
+    providers = {
+        "okta": {
+            "display_name": "Okta",
+            "provider_url": issuer,
+            "client_id": pair("semaphore")[0],
+            "client_secret": pair("semaphore")[1],
+            "redirect_url": redirect("semaphore"),
+            "scopes": list(SCOPES),
+            "username_claim": "preferred_username",
+            "name_claim": "name",
+            "email_claim": "email",
+        }
+    }
+    text = json.dumps(providers, separators=(",", ":")) if "semaphore" in apps else ""
+    settings.set(
+        OKTA_ISSUER=issuer if apps else "",
+        NETBOX_OKTA_CLIENT_ID=pair("netbox")[0],
+        # Compose expands $ in this file.
+        NETBOX_OKTA_CLIENT_SECRET=pair("netbox")[1].replace("$", "$$"),
+        SEMAPHORE_OIDC_PROVIDERS=text.replace("$", "$$"),
+        GITEA_URL=web("gitea") + "/",
+    )
+    compose("up", "-d", "--wait", "--wait-timeout", "600", "gitea", "netbox", "worker", "semaphore")
+    source = _gitea_source()
+    if "gitea" in apps:
+        how = ("update-oauth", "--id", source) if source else ("add-oauth",)
+        _gitea(
+            *(*how, "--name", "okta", "--provider", "openidConnect"),
+            *("--key", pair("gitea")[0], "--secret", pair("gitea")[1]),
+            *("--auto-discover-url", issuer + "/.well-known/openid-configuration"),
+            *(part for scope in SCOPES for part in ("--scopes", scope)),
+        )
+    elif source:
+        _gitea("delete", "--id", source)
+
+
+def on():
+    issuer, apps = check()
+    print("Restarting NetBox, Gitea and Semaphore; this takes a few minutes", flush=True)
+    _apply(issuer, apps)
+    print("\nOkta sign-in is on. Try it, best in a private browser window:")
+    for app in apps:
+        print(f"  {TITLE[app]:<10} {web(app)}")
+    print(
+        "\nA new Okta account can do nothing until it is in automation/access.yml: docs/okta.md, step 5.\n"
+        "Local accounts still work. Back to only those: sh setup.sh okta off"
+    )
+
+
+def off():
+    print("Restarting NetBox, Gitea and Semaphore; this takes a few minutes", flush=True)
+    _apply("", {})
+    print(f"Local accounts only. {ANSWERS} is kept, so `sh setup.sh okta on` brings Okta back.")
+
+
+def status():
+    issuer = settings.get("OKTA_ISSUER")
+    used = {
+        "netbox": settings.get("NETBOX_OKTA_CLIENT_ID"),
+        "gitea": issuer and _gitea_source(),
+        "semaphore": settings.get("SEMAPHORE_OIDC_PROVIDERS"),
+    }
+    print(f"Okta: {issuer or 'off'}")
+    for app in TITLE:
+        print(f"  {TITLE[app]:<10} {'Okta and local accounts' if used[app] else 'local accounts'}")
+
+
+COMMANDS = {"sheet": sheet, "check": check, "on": on, "off": off, "status": status}

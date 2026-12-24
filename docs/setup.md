@@ -159,6 +159,12 @@ sudo iptables -I DOCKER-USER -i LAN-INTERFACE -p tcp -m multiport --dports 8443,
 Keep it over restarts with `iptables-persistent`. The syslog port 5140 is open only when ClearPass is set up, and takes
 messages only from the addresses you entered.
 
+A name instead of a number, and your company's certificate instead of the browser warning:
+
+```sh
+sh setup.sh address netops.example.com server.crt server.key
+```
+
 ## Send the audit trail to your SIEM
 
 | What | Where | Kept here |

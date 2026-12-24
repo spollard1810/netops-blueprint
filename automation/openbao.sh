@@ -17,7 +17,7 @@
 #   okta                      enable Okta (OIDC) sign-in for people from OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and
 #                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
 #   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
-#                             never a job policy). docs/identity.md#okta
+#                             never a job policy). docs/okta.md
 # Commands that change OpenBao make a one-hour administrator token with the recovery key in state/foundation/admin, so
 # whoever may run Docker on this server may run them. Every use is in the audit log.
 set -eu
