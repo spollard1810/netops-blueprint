@@ -23,6 +23,7 @@ FORGET = timedelta(
     days=90
 )  # missing this long is dropped, like Netdisco's expire_nodes; known cameras stay
 USER_NAME = "netdisco-sync"
+IDENTITY = ("category", "maker", "product", "access")  # written by `identify` only
 STORED = (
     "id",
     "mac",
@@ -63,6 +64,12 @@ def cameras():
     return {mac: pk for pk, data in rows if (mac := endpoints.normalize(data.get("cam_mac")))}
 
 
+def kind(asset, category):
+    """A camera is one NetBox has a record of, or one the access control system recognizes."""
+    camera = asset or category == endpoints.CAMERA
+    return EndpointKindChoices.CAMERA if camera else EndpointKindChoices.OTHER
+
+
 def _known():
     result = {}
     for row in Endpoint.objects.values(*STORED):
@@ -88,11 +95,47 @@ def _links(located):
     }
 
 
+def _one_at_a_time():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+
+
+@transaction.atomic
+def identify(records, allowed):
+    """Store what each MAC is (netops_inventory.endpoints.IDENTITY) on the endpoints in `allowed` that have it.
+
+    Where a device is plugged in stays Netdisco's; so does its name, unless Netdisco has none. An empty value is no
+    change: the last known one is kept.
+    """
+    _one_at_a_time()
+    records = {mac: record for record in records if (mac := endpoints.normalize(record["mac"]))}
+    stored = allowed.filter(mac__in=list(records))
+    changed, names, found = [], [], 0
+    for endpoint in stored:
+        found += 1
+        record = records[endpoints.normalize(endpoint.mac)]
+        new = {name: record.get(name) or getattr(endpoint, name) for name in IDENTITY}
+        new["hostname"] = endpoint.hostname or record.get("hostname") or ""
+        new["kind"] = kind(endpoint.asset_id, new["category"])
+        if all(getattr(endpoint, name) == value for name, value in new.items()):
+            continue
+        if new["hostname"] != endpoint.hostname:
+            names.append(endpoint)
+        for name, value in new.items():
+            setattr(endpoint, name, value)
+        endpoint.last_updated = timezone.now()
+        changed.append(endpoint)
+    Endpoint.objects.bulk_update(
+        changed, (*IDENTITY, "hostname", "kind", "last_updated"), batch_size=BATCH
+    )
+    search_backend.cache(names)
+    return {"found": found, "changed": len(changed)}
+
+
 @transaction.atomic
 def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
     """Store where every MAC is now; return how many rows each kind of change touched."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+    _one_at_a_time()
     now = now or timezone.now()
     located = endpoints.locate(sightings, set(uplinks), set(own))
     known = _known()
@@ -120,7 +163,7 @@ def apply(sightings, *, uplinks=(), own=(), polled=(), now=None):
 
     def fill(endpoint, mac):
         endpoint.asset_id = assets.get(mac)
-        endpoint.kind = EndpointKindChoices.CAMERA if mac in assets else EndpointKindChoices.OTHER
+        endpoint.kind = kind(endpoint.asset_id, endpoint.category)
         endpoint.last_updated = now
         if mac not in located:
             return endpoint

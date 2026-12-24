@@ -10,6 +10,7 @@ from netops_inventory.model import inventory
 MODULES = (
     "provisioning",
     "onboarding",
+    "identify",
     "archive",
     "policy",
     "writers",
@@ -46,7 +47,7 @@ def parser():
 
 def run(args):
     # The import fills NetBox, which writes the device list: on a new installation there is none yet.
-    devices = [] if args.cmd == "onboard" else inventory(args.inventory)
+    devices = [] if args.cmd in ("onboard", "identify") else inventory(args.inventory)
     device = None
     if hasattr(args, "name"):
         matches = [d for d in devices if d.name == args.name]

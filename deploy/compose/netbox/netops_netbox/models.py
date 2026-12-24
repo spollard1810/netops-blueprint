@@ -44,6 +44,11 @@ class Endpoint(NetBoxModel):
     vlan = models.PositiveIntegerField(verbose_name="VLAN", null=True, blank=True)
     ip = IPAddressField(verbose_name="IP address", null=True, blank=True)
     hostname = models.CharField(max_length=255, blank=True)
+    # What it is, as the access control system (ClearPass) says; empty when none is connected or it does not know.
+    category = models.CharField(verbose_name="Type", max_length=64, blank=True)
+    maker = models.CharField(max_length=64, blank=True)
+    product = models.CharField(max_length=128, blank=True)
+    access = models.CharField(verbose_name="NAC status", max_length=32, blank=True)
     # The inventory record of a known camera.
     asset = models.ForeignKey("dcim.Device", models.SET_NULL, null=True, blank=True, related_name="+")
     first_seen = models.DateTimeField()

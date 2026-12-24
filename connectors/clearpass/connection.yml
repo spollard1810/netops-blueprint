@@ -1,0 +1,16 @@
+# How ClearPass is asked. Settings (CLEARPASS_URL, CLEARPASS_CLIENT_ID, ...) come from automation/secrets.yml.
+# What each line can be: docs/connectors.md (Add a REST API without code).
+login:
+  type: oauth2_client_credentials
+  path: /api/oauth
+  body: json
+lists:
+  endpoints:
+    path: /api/endpoint
+    rows: _embedded.items
+    key: id
+    total: count
+    parameters: {sort: +id, calculate_count: "true"}
+    # ClearPass 6.14 also tells what a device is. Older versions do not know these two.
+    newer_parameters: {profile_details: "true", nad_details: "false"}
+    pages: {type: offset, limit: 1000, total_path: count}

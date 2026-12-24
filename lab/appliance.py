@@ -32,7 +32,9 @@ def fixtures(cert, key):
             if self.headers.get("Authorization") != "Bearer " + auth:
                 return self.send_error(401)
             if parsed.path == "/api/endpoint":
-                offset = int(parse_qs(parsed.query)["offset"][0])
+                query = parse_qs(parsed.query)
+                first = int(query["offset"][0]) + 1
+                last = min(3, first + int(query["limit"][0]) - 1)
                 return self.send(
                     {
                         "count": 3,
@@ -44,7 +46,7 @@ def fixtures(cert, key):
                                     "status": "Known",
                                     "attributes": {"ignore": "private"},
                                 }
-                                for i in range(offset + 1, min(4, offset + 3))
+                                for i in range(first, last + 1)
                             ]
                         },
                     }

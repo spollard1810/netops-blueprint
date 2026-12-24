@@ -6,6 +6,7 @@ everything after that sees only our names. Connectors are code run by existing j
 ```text
 connectors/<source>/
   connector.py   login, paging, requests
+  connection.yml the same as a description, for an ordinary REST API (then connector.py is a few lines)
   mapping.yml    their field names -> ours (shipped defaults)
   sample.json    a made-up answer, used by the tests and `--sample`
   README.md      what it reads, the permission it needs, common errors
@@ -110,7 +111,39 @@ Netdisco knows). After replacing a switch: `docker compose exec oxidized targets
 | `seen` | when the switch last had it |
 | `ip`, `hostname` | newest known address and name |
 
+**What an endpoint is** (ClearPass)
+
+| Name | Meaning |
+|---|---|
+| `mac` | which endpoint |
+| `category` | camera, phone, printer, ... The word `Camera` puts it in the camera list |
+| `maker`, `product` | who made it and what it is |
+| `hostname` | used only while Netdisco knows no name |
+| `access` | its status in the access control system |
+
 Add a name only when two sources need it.
+
+## Add a REST API without code
+
+Most REST APIs differ only in how you sign in, how they split a long list into pages, and where the rows are. Describe
+that in `connection.yml` ([ClearPass](../connectors/clearpass/connection.yml) is the example) and copy its `connector.py`:
+
+| Line | What it says |
+|---|---|
+| `login.type` | `oauth2_client_credentials` (with `path`, and `body: json` if it refuses a form), `bearer`, `api_key` (with `header`) or `http_basic` |
+| `lists.<name>.path` | the address of the list, without the server |
+| `rows` | where the rows are in the answer, e.g. `data.items` |
+| `key` | the field that is different for every row |
+| `total` | where the number of all rows is, if it tells; a shorter list is then refused |
+| `parameters` | sent with every request |
+| `newer_parameters` | the same, left out if an older version refuses them |
+| `pages` | `type`: `offset`, `page_number`, `cursor`, `json_link`, `header_link` or `single_page`; the other lines are that type's settings in [dlt](https://dlthub.com/docs/general-usage/http/rest-client#paginators) |
+
+The login comes from settings named after the folder: `<SOURCE>_URL` and `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN`, `KEY`,
+`USER` or `PASSWORD`, listed in `automation/secrets.yml`. The reader ([rest.py](../packages/inventory/netops_inventory/rest.py))
+uses the library dlt for signing in and paging. It never sends the login to another server, even if an answer points there.
+
+An API that needs several requests per device, or its own query language, gets its own code instead (SolarWinds, ION).
 
 ## Add a source
 

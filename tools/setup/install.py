@@ -180,7 +180,7 @@ def inventory():
         for row in api.call("GET", "core/object-types/?limit=1000")["results"]
         if row.get("public", True)
     }
-    writes = {k for k in kinds if k.split(".")[0] in WRITES} - NOT_WRITTEN
+    writes = {k for k in kinds if k.split(".")[0] in WRITES} - NOT_WRITTEN | {"netops_netbox.endpoint"}
     grants = {
         "netops-read": [("NetOps jobs: read", ["view"], kinds - {"users.token"})],
         "netops-write": [
