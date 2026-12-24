@@ -34,6 +34,7 @@
 | Ticket jobs, MAC notifications | `A/provision.py`, `A/solarwinds.py`, `A/bootstrap.py` | `test_lifecycle`, `test_bootstrap` |
 | Cameras | `I/cameras.py`, `I/updater.py`, `I/axis.py`, `A/camera_sync.py`, `A/diagnostics.py` | `test_onboarding`, `test_recorder_targets`, `test_observations`, `test_diagnostics` |
 | Firewalls (PAN-OS) | `I/panos.py` | `test_workflows` |
+| Your settings on top of the code, and GitHub | `tools/setup/yours.py` | `test_yours`, `lab/settings_live.py` |
 | Installation | `setup.sh`, `tools/setup/install.py`; details in `state/setup.log` | `test_setup`, `lab/vm.sh` |
 | A screen of the onboarding | `tools/setup/steps.py` (what is asked and checked), `screens.py` (how it looks) | `test_setup` |
 | Backup, restore, alerts, renewal | `tools/setup/upkeep.py` | `test_setup` |

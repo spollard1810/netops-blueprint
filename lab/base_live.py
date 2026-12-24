@@ -153,7 +153,7 @@ def details():
 
 
 def templates():
-    api, repo = gitea(), "/repos/network/blueprint"
+    api, repo = gitea(), "/repos/network/settings"
     api.call("DELETE", f"{repo}/branches/{BRANCH}", missing=True)
     answers = {
         "device": device()["id"],
@@ -164,7 +164,7 @@ def templates():
     status, log, output = form("NewTemplate", **answers)
     expect(
         "New template made a proposal",
-        (status, "/network/blueprint/pulls/" in log),
+        (status, "/network/settings/pulls/" in log),
         ("completed", True),
     )
     print(output, flush=True)

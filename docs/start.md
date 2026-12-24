@@ -231,15 +231,15 @@ comes in by itself, every hour.
 
 1. Signed in as `admin`, make each person an account in NetBox and in Semaphore, with the same name in both. In Gitea (user
    `bootstrap`) too, in a team of the organization `network`, for whoever should see configurations and settings.
-2. In Gitea, open `network/blueprint` > `automation/access.yml` > pencil icon, and add them:
+2. In Gitea, open [`network/settings`](settings.md) > `automation/access.yml` > pencil icon, and add them:
 
    ```yaml
    people:
      jdoe: {operator: jdoe, privileged: jdoe-adm}      # privileged is a second account; leave it out for most people
    ```
 
-3. Choose **Create a new branch for this commit and start a pull request**, and merge it when the checks are green.
-4. On the server: `sh setup.sh access`. After any other merged change it is `sh setup.sh apply`.
+3. Choose **Create a new branch for this commit and start a pull request**, and merge it when its check is green.
+4. A few minutes later, on the server: `sh setup.sh access`.
 
 An operator sees everything and can prepare changes. Only the privileged account can approve and send them.
 
@@ -248,7 +248,7 @@ An operator sees everything and can prepare changes. Only the privileged account
 **Everything you decide yourself, with its default, is on one page:** [decide.md](decide.md).
 
 **Enter your configuration standard.** Until you do, **Standard compliance** calls every switch different, because the shipped
-servers are examples. In Gitea change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request and merge it.
+servers are examples. In `network/settings` change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request and merge it.
 Add your own templates with NetOps > **New template**. It only compares; no switch is changed. More: [standards.md](standards.md).
 
 **Sign in with Okta.** One command writes the request for your Okta team, one checks what they send back, one turns it on, and

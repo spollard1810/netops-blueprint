@@ -32,6 +32,7 @@ policy needs a hard wall between them, give *NetOps write* a runner of its own.
 | `solarwinds/write` | the same, another account that may add nodes | only the job `solarwinds_add` |
 | `devices/read` | `username`, `password`, `known_hosts` | plans |
 | `devices/write` | the same, an account that may change switches | pushes |
+| `settings/propose` | made by the installer | a form in NetBox may propose a change to the settings |
 | `templates/write` | one field per password | [passwords in configuration templates](intent-push.md#passwords) |
 | `ion/read`, `meraki/read`, `cloudvision/read`, `panos/read` | see the README of each [connector](connectors.md) | reading those systems |
 | `netbox/read`, `netbox/write` | `url`, `token` | made by the installer |

@@ -18,6 +18,17 @@ network/blueprint:
     block_on_rejected_reviews: true
     # The checks must have run against the current main.
     block_on_outdated_branch: true
+network/settings:
+  main:
+    # Your settings: every change is a pull request, and the platform says whether it accepts them (tools/setup/yours.py).
+    enable_push: false
+    enable_status_check: true
+    status_check_contexts:
+      - netops / check
+    # 1: somebody other than the author must approve.
+    required_approvals: 0
+    dismiss_stale_approvals: true
+    block_on_rejected_reviews: true
 network/observed-state:
   main:
     # Only the Oxidized deploy key writes here (netops.observed); people read it.

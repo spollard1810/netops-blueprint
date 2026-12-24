@@ -13,6 +13,7 @@
 #   sh setup.sh template-password NAME    a password the configuration templates name, for example tacacs
 #   sh setup.sh starting-config NAME      print the first configuration of a new switch, with passwords (docs/new-switch.md)
 #   sh setup.sh okta sheet|check|on|off|status    sign in with Okta (docs/okta.md)
+#   sh setup.sh github URL|off|status      keep your settings in a private repository on GitHub (docs/settings.md)
 #   sh setup.sh flows            add Node-RED, for flows between systems (docs/flows.md)
 #   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
 #   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
@@ -30,7 +31,7 @@ case $NO_PROXY in "$inside"*) ;; *) NO_PROXY=$inside${NO_PROXY:+,$NO_PROXY} ;; e
 export NO_PROXY no_proxy="$NO_PROXY"
 [ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
-case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login|flows) ;; template-password|starting-config) : "${2:?$1 NAME}" ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,21p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login|flows|github|sync) ;; template-password|starting-config) : "${2:?$1 NAME}" ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,22p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
@@ -131,14 +132,34 @@ OnUnitInactiveSec=15min
 [Install]
 WantedBy=timers.target
 UNIT
+  # Merged settings go on top of the code, and proposals get their check (tools/setup/yours.py).
+  as_root tee /etc/systemd/system/netops-settings.service > /dev/null << UNIT
+[Unit]
+Description=NetOps settings (tools/setup/yours.py)
+Wants=network-online.target
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+User=$(id -un)
+WorkingDirectory=$PWD
+ExecStart=/bin/sh setup.sh sync
+TimeoutStartSec=1h
+UNIT
+  as_root tee /etc/systemd/system/netops-settings.timer > /dev/null << 'UNIT'
+[Unit]
+Description=NetOps settings every minute
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1min
+[Install]
+WantedBy=timers.target
+UNIT
   as_root systemctl daemon-reload
-  as_root systemctl enable --quiet --now netops-upkeep.timer
+  as_root systemctl enable --quiet --now netops-upkeep.timer netops-settings.timer
 }
 
-if [ "$action" = upkeep ]; then
-  PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup upkeep
-fi
-case $action in address|okta|access|push-login|template-password|starting-config|flows)
+case $action in upkeep|sync) PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$action" ;; esac
+case $action in address|okta|access|push-login|template-password|starting-config|flows|github)
   [ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$@" ;;
 esac

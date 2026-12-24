@@ -32,7 +32,7 @@ Until you set up pushes, no login here can change a device.
 | To | Read |
 |---|---|
 | run it | [Look after the server](docs/server.md): upgrade, backup, logins, proxy · [Logins, accounts, who may do what](docs/secrets.md) · [Okta](docs/okta.md) · [More than 300 switches](docs/scale.md) |
-| use it | [What you decide, with the defaults](docs/decide.md) · [What runs where, and everyday changes](docs/platform.md) · [Change switches from NetBox](docs/intent-push.md) · [A new switch](docs/new-switch.md) · [Firmware](docs/firmware.md) · [Hand over a sold site](docs/handover.md) · [The configuration standard](docs/standards.md) · [Cameras and recorders](docs/cameras.md) · [Jobs](docs/jobs.md) |
+| use it | [What you decide, with the defaults](docs/decide.md) · [Your settings in Git](docs/settings.md) · [What runs where, and everyday changes](docs/platform.md) · [Change switches from NetBox](docs/intent-push.md) · [A new switch](docs/new-switch.md) · [Firmware](docs/firmware.md) · [Hand over a sold site](docs/handover.md) · [The configuration standard](docs/standards.md) · [Cameras and recorders](docs/cameras.md) · [Jobs](docs/jobs.md) |
 | connect it | [Where data comes from, and changing the mapping](docs/connectors.md) · [If you already run NetBox, AWX or an updater](docs/existing-systems.md) |
 | change it | [Where to fix what](docs/code-map.md) · [The lab](docs/lab.md) · [What is proven, and what is not](docs/acceptance.md) · [Rules for people and agents who change this code](AGENTS.md) |
 

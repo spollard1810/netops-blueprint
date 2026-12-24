@@ -6,7 +6,8 @@ Installing it and connecting your network: [start.md](start.md). This page is fo
 |---|---|
 | `sh setup.sh onboard` | the screens again: add switches, change a login, alerts |
 | `sh setup.sh upgrade`, `sh setup.sh rollback` | [a newer version](#install-a-newer-version), and back |
-| `sh setup.sh apply` | after a pull request was merged in Gitea: make this server match it |
+| `sh setup.sh apply` | after a change to people, `gitops/` or a new `site-` file was merged: make this server match it |
+| `sh setup.sh github URL` | keep the [settings on GitHub](settings.md#github-instead-of-gitea) |
 | `sh setup.sh access` | the same for people and roles only, quicker |
 | `sh automation/foundation.sh status` | what runs, and what is wrong |
 | `sh automation/foundation.sh logs SERVICE` | what a service says, for example `logs oxidized` |
@@ -33,8 +34,9 @@ sh setup.sh upgrade
 ```
 
 This fetches the newest version from where you cloned it, **makes a backup**, updates the services, and puts the version
-into the platform's own Git as a pull request that merges when its checks pass: jobs run what Git has. Your settings and
-logins stay. If a file was changed both here and in the new version, it names the file and changes nothing.
+into the platform's own Git as a pull request that merges when its checks pass: jobs run what Git has. [Your
+settings](settings.md) and logins stay. If you changed the code itself and the new version did too, it names the file and changes
+nothing.
 
 Did it go wrong?
 
@@ -183,7 +185,7 @@ sh setup.sh address netops.example.com server.crt server.key
 |---|---|---|
 | Changes in NetBox, with old and new value | NetBox > Operations > Change Log, also by API | 400 days (`NETBOX_CHANGELOG_DAYS` in `compose.env`) |
 | Who read or changed which login | `audit.log` in the Docker volume `PROJECT_openbao-audit` (`docker volume inspect` shows the folder) | 1 year |
-| Changes to this platform | Gitea, repository `network/blueprint` | for ever |
+| Changes to settings, and to the platform's code | Gitea, repositories `network/settings` and `network/blueprint` | for ever |
 | Pushes to switches: who, what, when | Semaphore history; the message names the person | for ever |
 | Sign-ins and errors | `docker logs SERVICE` | the last 30 MB of each service |
 

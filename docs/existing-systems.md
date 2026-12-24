@@ -49,9 +49,8 @@ If an updater already knows your cameras, keep it: this platform can read it ([c
 the first write, compare one recorder's cameras with a list from the camera team, and link cameras NetBox already has by recorder
 and camera ID, never by name or IP address.
 
-## Moving from Gitea to GitHub Enterprise
+## GitHub Enterprise
 
-The platform needs its own Gitea: switch configurations and their history are kept there, and jobs run what it holds. Only the
-repository with settings and code (`network/blueprint`) could move, after the pilot, and that is not built. It would need: protected
-`main` with the same checks, a runner of your own for them, a read-only key for Semaphore, one place to change things at any time,
-and a tested way back. Moving code *to* GitHub for others to install is [another thing](start.md#1-put-the-code-in-your-private-github).
+Your settings [can live there](settings.md#github-instead-of-gitea). The platform keeps its own Gitea: switch configurations and their
+history are kept in it, and jobs run what it holds. Moving the code *to* GitHub for others to install is
+[another thing](start.md#1-put-the-code-in-your-private-github).

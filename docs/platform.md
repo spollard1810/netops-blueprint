@@ -6,7 +6,7 @@ changes by pull request; only secrets and first logins are entered by hand.
 
 ```mermaid
 flowchart LR
-  subgraph Git[Gitea: network/blueprint]
+  subgraph Git[Gitea: network/blueprint = code + network/settings]
     cat[automation/catalog.yml: every job]
     sec[automation/secrets.yml: which job reads which secret]
     inv[inventory/: networks, mappings, sites]
@@ -84,14 +84,14 @@ merge the branch (the approval, privileged account), then on the device page Pla
 Semaphore runs `intent`: re-checks the plan's SHA256, sends only the hier_config lines for the owned sections, reads
 the switch back, saves to startup.
 
-**Everything else** (the standard, settings, [other jobs](jobs.md)): a pull request in Gitea. The checks must be green, and
+**Everything else** (the standard, settings, [other jobs](jobs.md)): a pull request in [`network/settings`](settings.md). The checks must be green, and
 merging is the approval (`required_approvals` in `gitops/gitea/branches.yml` is 0 today: the author may merge; 1 asks for a
 second person). Jobs run only what is merged. A job that changes something first prints a plan with a SHA256; a privileged account
 starts the second part with it, and it refuses when anything moved in between, reads the switch back and saves (`write memory`).
 
 ## How a job runs
 
-1. Semaphore clones `network/blueprint` from Gitea into the runner and starts `automation/job.yml` with
+1. Semaphore clones `network/blueprint` (the code with [your settings](settings.md) on top) from Gitea into the runner and starts `automation/job.yml` with
    `operation=<job>`; `job.yml` runs the playbook named in `automation/catalog.yml` (default `automation/run.yml`).
 2. The playbook checks every launch answer against `surveys:` in the catalog (`automation/_survey.yml`).
 3. `automation/_secrets.yml` logs in to OpenBao with the project's AppRole and reads only the paths that
@@ -120,14 +120,12 @@ Which project may read which login: [secrets.md](secrets.md#what-each-project-ma
 
 ## Everyday changes
 
-**Settings live in Git.** Change a file in Gitea (`network/blueprint` > the file > pencil icon), choose *Create a new branch for this
-commit and start a pull request*, and merge it when the checks are green. Then, on the server:
+**Settings live in Git,** in the repository `network/settings`: [how to change them](settings.md). They are live a few minutes after the
+merge. People (`access.yml`), new `site-` files and `gitops/` also need this on the server:
 
 ```sh
 sh setup.sh apply      # makes the server match what is merged; only `access.yml` changed? `sh setup.sh access` is quicker
 ```
-
-Jobs, the import and the field mappings read Git themselves and need no `apply`.
 
 | I want to | Do this |
 |---|---|

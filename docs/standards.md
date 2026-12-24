@@ -63,7 +63,7 @@ write next. Such lines are neither compared nor changed.
 
 **By hand:** every template is one file, and its name says where it applies.
 
-| I want to | Edit in Gitea |
+| I want to | Edit in [`network/settings`](settings.md) |
 |---|---|
 | Change a value: NTP, syslog, DNS or TACACS+ servers, who may poll SNMP, the banner | `standards/contexts/global.yml` |
 | Have another value at one site, or for one role | a new `standards/contexts/site-SITE.yml` or `role-ROLE.yml` with only that value |

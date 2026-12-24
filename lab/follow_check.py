@@ -239,7 +239,7 @@ except AbortRequest as why:
 
 settings = Path(tempfile.mkdtemp())
 (settings / "firmware.yml").write_text(
-    f"C9300: {{version: 17.12.4, file: image.bin, sha512: {'0' * 128}}}\n"
+    f"C9300: {{version: 17.12.4, file: image.bin, sha512: {'a' * 128}}}\n"
 )
 home.device_list.SETTINGS = settings / "onboarding.yml"
 Device.objects.filter(pk=switch.pk).update(custom_field_data={"firmware": "17.09.05"})

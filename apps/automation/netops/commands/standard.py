@@ -63,12 +63,12 @@ def run(args, devices, device):
             f"Today {block['same']} switches meet this and {block['different']} do not. "
             "Merging changes no switch: it is only compared."
         )
-        number = branches.propose(
+        number, link = branches.propose(
             files,
             f"template-{device.platform}-{args.block}",
             f"Standard: {args.block} on {device.platform}",
             body,
         )
         configlet = files[f"standards/configlets/{device.platform}/{args.block}.j2"]
-        emit({"proposal": number, "template": configlet.splitlines(), "switches": block})
+        emit({"proposal": number, "link": link, "template": configlet.splitlines(), "switches": block})
     return 0

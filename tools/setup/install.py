@@ -14,6 +14,7 @@ import yaml
 
 from tools.access import PROJECTS
 
+from . import yours
 from .services import (
     ADMIN,
     BLUEPRINT,
@@ -136,7 +137,7 @@ def git_server():
     api = gitea()
     if api.call("GET", "/orgs/network", missing=True) is None:
         api.call("POST", "/orgs", {"username": "network", "visibility": "private"})
-    for name, first in (("blueprint", False), ("config-archive", True)):
+    for name, first in (("blueprint", False), ("settings", False), ("config-archive", True)):
         if api.call("GET", f"/repos/network/{name}", missing=True) is None:
             body = {"name": name, "private": True, "auto_init": first, "default_branch": "main"}
             api.call("POST", "/orgs/network/repos", body)
@@ -153,6 +154,8 @@ def git_server():
             git("add", "-A")
             git("commit", "-q", "-m", "Settings of this installation")
         git("push", "-q", GITEA_REPO, "HEAD:refs/heads/main")
+    names = git("ls-files", "-z", "--", *yours.SEED).split("\0")
+    yours.start({name: (ROOT / name).read_text(encoding="utf-8") for name in names if name})
 
 
 NETBOX_ADMIN = """
@@ -334,13 +337,13 @@ def config_views():
     if not store.get("observed/read"):
         token = stored("gitea-token-observed")
         store.put("observed/read", url="https://gitea.netops.internal", token=token)
-    if not store.get("gitea/propose"):
+    if not stored("gitea-token-proposer"):
         # May push branches, so that a form in NetBox can propose a change. main is protected (gitops/gitea).
         _gitea_user("netops-proposer", "--random-password")
-        path = f"/repos/{BLUEPRINT}/collaborators/netops-proposer"
+        path = f"/repos/{yours.REPOSITORY}/collaborators/netops-proposer"
         gitea().call("PUT", path, {"permission": "write"})
-        token = _gitea_token("netops-proposer", "write:repository").strip()
-        store.put("gitea/propose", url="https://gitea.netops.internal", token=token)
+        save(ADMIN / "gitea-token-proposer", _gitea_token("netops-proposer", "write:repository"))
+    yours.tell_jobs()
 
 
 def jobs():
@@ -429,6 +432,7 @@ def version():
         # Unpacked over the old version, not pulled.
         git("add", "-A")
         git("commit", "-q", "-m", "Update")
+        yours.released("HEAD")
     git("fetch", "-q", GITEA_REPO, "main")
     if not git("diff", "--name-only", "FETCH_HEAD", "HEAD"):
         return
@@ -482,6 +486,7 @@ def fetch():
         raise Stopped(
             "This folder has changes that are not committed. Commit or discard them (git status)."
         )
+    before = git("rev-parse", "HEAD").strip()
     git("fetch", "-q", "origin" if "origin" in remote else remote[0])
     branch = git("rev-parse", "--abbrev-ref", "HEAD@{upstream}", check=False).strip() or "origin/main"
     if not git("rev-list", "-n1", f"HEAD..{branch}"):
@@ -495,12 +500,28 @@ def fetch():
             raise Stopped(
                 f"Nothing was changed. Git could not add the new version:\n{problem}"
             ) from None
-        git("merge", "--abort")
-        raise Stopped(
-            "Nothing was changed: these files were edited here and in the new version. Merge them by hand "
-            f"(git merge {branch}), then sh setup.sh install:\n  " + "\n  ".join(both)
-        ) from None
+        if code := [name for name in both if not yours.YOURS.fullmatch(name)]:
+            git("merge", "--abort")
+            raise Stopped(
+                "Nothing was changed: these files were edited here and in the new version. Merge them by hand "
+                f"(git merge {branch}), then sh setup.sh install:\n  " + "\n  ".join(code)
+            ) from None
+        # Settings: the ones of this installation count.
+        for name in both:
+            if git("ls-tree", "--name-only", "HEAD", "--", name):
+                git("checkout", "--ours", "--", name)
+                git("add", "--", name)
+            else:
+                git("rm", "-q", "--", name)
+        git("commit", "-q", "--no-edit")
+    yours.released(branch)
     print("Fetched:", git("log", "--oneline", "-n5", f"{branch}").strip(), sep="\n")
+    changed = git("diff", "--name-only", f"{before}...{branch}").split()
+    if own := yours.overridden(name for name in changed if yours.YOURS.fullmatch(name)):
+        print(
+            "\nThe new version also changed these files, of which you have your own in the settings repository. Yours "
+            "stay. Look whether you want something of the new ones:\n  " + "\n  ".join(own)
+        )
 
 
 STAGES = (

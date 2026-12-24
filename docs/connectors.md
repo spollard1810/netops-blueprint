@@ -38,7 +38,7 @@ valid ones. If a value needs more than this, write a small function in that conn
 
 **In the browser**, without touching a file on the server:
 
-1. Gitea > `network/blueprint` > `inventory/mappings/solarwinds.yml` > pencil icon. (New file: **Add File**, with that name.)
+1. Gitea > [`network/settings`](settings.md) > `inventory/mappings/solarwinds.yml` > pencil icon. (New file: **Add File**, with that name.)
 2. Change it. Below, choose **Create a new branch for this commit and start a pull request**. The checks refuse unknown names
    and mistakes.
 3. See what it would do: Semaphore > NetOps > `onboard_check` > **Run**, with your branch name under *Git branch*. It reads

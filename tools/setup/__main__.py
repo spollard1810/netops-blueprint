@@ -1,6 +1,7 @@
 """python -m tools.setup install | fetch | merged | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
                        address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login
                        template-password NAME | starting-config DEVICE | flows
+                       github URL|off|status | sync
                                                           (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
@@ -83,6 +84,19 @@ def main(arguments):
             from .starting import main as starting
 
             starting(name)
+        case ["sync"]:
+            from .upkeep import alone
+            from .yours import main as yours
+
+            with alone() as free:
+                if free:
+                    yours(arguments)
+        case ["github", _]:
+            from .upkeep import alone
+            from .yours import main as yours
+
+            with alone(wait=True):
+                yours(arguments)
         case ["flows"]:
             from .flows import on
             from .upkeep import alone

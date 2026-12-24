@@ -1,7 +1,7 @@
 """Lab only, on the platform host: python -m lab.firmware_live IMAGE [SWITCH]
 
 IMAGE: an Arista image in another version than the lab switches have; its name must hold the version (vEOS-lab-4.23.9.swi). The
-switch gets it, restarts with it, and goes back to the one it had. About fifteen minutes; the hosts behind it are off meanwhile.
+switch gets it, restarts with it, and goes back to the one it had. The lab's inventory/firmware.yml stays as it is then. About fifteen minutes; the hosts behind it are off meanwhile.
 """
 
 import re
@@ -11,7 +11,7 @@ from hashlib import file_digest
 from pathlib import Path
 
 from lab.handover_live import digest, expect, jobs, ssh
-from tools.setup.services import ROOT, STATE
+from tools.setup.services import ROOT, STATE, Stopped, publish
 
 
 def main(image, switch="lab-sw2"):
@@ -20,13 +20,17 @@ def main(image, switch="lab-sw2"):
     version = re.search(r"\d+\.\d+\.\d+\w*", image.name)[0]
     chosen = ROOT / "inventory/firmware.yml"
     stored = STATE / "firmware" / image.name
-    if chosen.exists():
-        raise SystemExit("inventory/firmware.yml exists; this proof writes its own")
     shutil.copyfile(image, stored)
+    stored.chmod(0o644)
     with stored.open("rb") as file:
         checksum = file_digest(file, "sha512").hexdigest()
-    rule = f"vEOS: {{version: {version}, file: {image.name}, sha512: {checksum}}}\n"
-    print("Merge this as inventory/firmware.yml first if the job does not know it:\n" + rule)
+    chosen.write_text(f"vEOS: {{version: {version}, file: {image.name}, sha512: {checksum}}}\n")
+    try:
+        publish({"inventory/firmware.yml": chosen.read_text()}, "Lab: another Arista version", print)
+    except Stopped as problem:  # merged; the lab's copy is no Git checkout that could follow
+        print("    ", str(problem).splitlines()[0])
+    report = "\n".join(jobs.run("NetOps", "firmware_check"))
+    expect("the switch is listed as old", switch in report)
     old = re.search(r"flash:/?(\S+)", ssh("admin", admin, "show boot-config") or "")[1]
     try:
         for step in ("copy", "install"):

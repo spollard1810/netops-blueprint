@@ -451,7 +451,8 @@ class NewTemplate(Script):
         if found is None:
             return ""
         gitea = home.app_url(self.request.META["HTTP_HOST"], "gitea")
-        link = f"[proposal {found['proposal']}]({gitea}/network/blueprint/pulls/{found['proposal']})"
+        page = found["link"] or f"{gitea}/network/settings/pulls/{found['proposal']}"
+        link = f"[proposal {found['proposal']}]({page})"
         self.log_success(f"The {link} is ready. It takes effect when somebody merges it.")
         text = _blocks(self, {data["block"]: found["switches"]})
         return "\n".join(["Template", *found["template"], "", "Switches that differ", text])

@@ -61,7 +61,7 @@ sh setup.sh okta on        # checks again, then restarts the applications
 Okta says who somebody is. A new account can do nothing until you list it:
 
 1. The person signs in once at each application. NetBox and Semaphore show almost nothing, which is right.
-2. Add them in `automation/access.yml` by pull request in Gitea. Use the name NetBox shows at the top right:
+2. Add them in `automation/access.yml` in `network/settings`, by pull request in Gitea. Use the name NetBox shows at the top right:
 
    ```yaml
    people:

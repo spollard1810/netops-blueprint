@@ -423,40 +423,29 @@ def _who():
     return f"By {os.environ.get('SUDO_USER') or getpass.getuser()} on {os.uname().nodename}"
 
 
-def publish(files, title, say=lambda text: None, timeout=1500):
-    """Put settings files of this checkout into Git like any change: branch, pull request, checks, merge.
+def publish(*args, **kwargs):
+    """See yours.publish."""
+    from .yours import publish as put
 
-    `files`: {path: text}. False when Git already has exactly these.
-    """
-    api, repo = gitea(), f"/repos/{BLUEPRINT}"
-    changes = []
-    for path, text in sorted(files.items()):
-        now = api.call("GET", f"{repo}/contents/{path}?ref=main", missing=True)
-        content = base64.b64encode(text.encode()).decode()
-        if now is None:
-            changes.append({"operation": "create", "path": path, "content": content})
-        elif base64.b64decode(now["content"]) != text.encode():
-            changes.append({"operation": "update", "path": path, "content": content, "sha": now["sha"]})
-    if not changes:
-        return False
-    branch = "setup-" + secrets.token_hex(4)
-    api.call(
-        "POST",
-        f"{repo}/contents",
-        {"branch": "main", "new_branch": branch, "message": f"{title}\n\n{_who()}", "files": changes},
-    )
-    merge(branch, title, say, timeout)
-    return True
+    return put(*args, **kwargs)
 
 
-def check_state(commit):
+def check_state(commit, event="pull_request"):
     """What the required check says about a commit: pending, success, failure, error."""
+    context = CHECK.replace("pull_request", event)
     found = gitea().call("GET", f"/repos/{BLUEPRINT}/commits/{commit}/status", missing=True) or {}
-    return next((s["status"] for s in found.get("statuses") or [] if s["context"] == CHECK), "pending")
+    return next(
+        (s["status"] for s in found.get("statuses") or [] if s["context"] == context), "pending"
+    )
 
 
 def merge(branch, title, say=lambda text: None, timeout=1500):
     """Pull request for a branch, its checks, merge; then this checkout follows."""
+    finish(checked(branch, title, say, timeout), say, timeout)
+
+
+def checked(branch, title, say=lambda text: None, timeout=1500):
+    """The number of a pull request in network/blueprint whose checks have passed."""
     api, repo = gitea(), f"/repos/{BLUEPRINT}"
     # A run that was interrupted left its pull request open.
     opened = api.call("GET", f"{repo}/pulls?state=open&limit=50") or []
@@ -474,12 +463,17 @@ def merge(branch, title, say=lambda text: None, timeout=1500):
         raise Stopped(
             f"The checks of pull request {pull['number']} failed; open it in Gitea to see why"
         )
+    return pull["number"]
+
+
+def finish(number, say=lambda text: None, timeout=1500):
+    """Merge a checked pull request; then this checkout follows."""
     deadline, told = time.monotonic() + timeout, False
     while True:
         try:
-            api.call(
+            gitea().call(
                 "POST",
-                f"{repo}/pulls/{pull['number']}/merge",
+                f"/repos/{BLUEPRINT}/pulls/{number}/merge",
                 {"Do": "merge", "delete_branch_after_merge": True},
             )
             break
@@ -489,10 +483,10 @@ def merge(branch, title, say=lambda text: None, timeout=1500):
             # gitops/gitea/branches.yml `required_approvals`: somebody else has to look at it first.
             if time.monotonic() > deadline:
                 raise Stopped(
-                    f"Pull request {pull['number']} still needs an approval in Gitea. Run this again afterwards."
+                    f"Pull request {number} still needs an approval in Gitea. Run this again afterwards."
                 ) from None
             if not told:
-                say(f"Pull request {pull['number']} needs somebody's approval in Gitea; waiting")
+                say(f"Pull request {number} needs somebody's approval in Gitea; waiting")
                 told = True
             time.sleep(10)
     follow()
