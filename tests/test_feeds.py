@@ -1,4 +1,3 @@
-import json
 import subprocess
 import tempfile
 import unittest
@@ -7,7 +6,6 @@ from pathlib import Path
 from connectors.solarwinds import connector as swis
 from lab.appliance import fixtures
 from netops.feeds import fetch, validate
-from netops_inventory import clearpass
 
 
 class TestFeeds(unittest.TestCase):
@@ -49,7 +47,7 @@ class TestFeeds(unittest.TestCase):
                 )
                 self.assertEqual([r["id"] for r in records], [1, 2, 3])
                 self.assertNotIn("private", str(records))
-                self.assertEqual(server.calls.count("/api/endpoint"), 2)
+                self.assertEqual(server.calls.count("/api/endpoint"), 1)
                 self.assertEqual(
                     fetch("west", dict(cfg, kind="axis"), {"key": value})[0]["name"], "west.Dock"
                 )
@@ -66,29 +64,12 @@ class TestFeeds(unittest.TestCase):
                 )
 
     def test_page_order_and_duplicate_holds(self):
-        from requests import Session
-
         for ids in ([2, 1], [1, 1], [0, 2], [True, 2]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 swis.collect_nodes(
                     lambda sql, ids=ids, **kw: (
                         [{"Total": 2}] if "COUNT" in sql else [{"NodeID": i} for i in ids]
                     )
-                )
-            pages = iter(
-                json.dumps(
-                    {
-                        "count": 2,
-                        "_embedded": {
-                            "items": [{"id": i, "status": "Known", "mac_address": "020000000001"}]
-                        },
-                    }
-                )
-                for i in ids
-            )
-            with Session() as client, self.subTest(ids=ids), self.assertRaises(ValueError):
-                clearpass.fetch(
-                    "nac", client, lambda *args, pages=pages, **kw: next(pages), {"key": "test"}
                 )
 
     def test_reject_config_secrets_and_insecure_urls(self):

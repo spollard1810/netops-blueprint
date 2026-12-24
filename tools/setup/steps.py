@@ -14,6 +14,7 @@ import socket
 import ssl
 import subprocess
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from urllib.parse import urlsplit
 import requests
 import yaml
 
+from connectors.clearpass import connector as clearpass
 from connectors.ion import connector as ion
 from connectors.solarwinds import connector as solarwinds
 from netops_inventory import mapping, onboard
@@ -240,16 +242,7 @@ class SolarWinds(Step):
             Field("password", "Password", "secret", when=("kind", "password")),
             Field("key", "API key", "secret", when=("kind", "key")),
         ]
-        if seen := session.memory.get("certificate"):
-            fields.append(
-                Field(
-                    "trust",
-                    f"I compared it: trust the certificate {seen['short']}",
-                    "confirm",
-                    default=False,
-                )
-            )
-        return fields
+        return fields + certificate_field(session, "certificate")
 
     def run(self, session, answers):
         server = (answers.get("server") or "").strip().rstrip("/")
@@ -265,32 +258,14 @@ class SolarWinds(Step):
                 "Enter the API key" if "SWIS_KEY" in login else "Enter username and password", ok=False
             )
         try:
-            url = _swis_url(server)
+            url = _reach(server, (17774, 17778))  # the second one before 2023.1
         except Stopped as problem:
             return Result(str(problem), ok=False)
-        seen = session.memory.get("certificate") or {}
-        # `fingerprint`: compared beforehand, for a run without screens.
-        trusted = answers.get("fingerprint") or None
-        if answers.get("trust") and seen.get("url") == url:
-            trusted = seen["sha256"]
+        trusted = compared(session, "certificate", url, answers)
         try:
             rows, paths = _ask_solarwinds(url, login, trusted)
         except requests.exceptions.SSLError:
-            found = _certificate(url)
-            session.memory["certificate"] = found
-            return Result(
-                f"{url} shows a certificate this server cannot verify. SolarWinds creates one like this for itself. "
-                "Compare the fingerprint with the certificate on the SolarWinds server, then tick the box and check again.",
-                ok=False,
-                columns=("Certificate", ""),
-                rows=[
-                    ("Issued to", found["subject"]),
-                    ("Valid until", found["until"]),
-                    # In two halves: all of it has to be visible to be compared.
-                    ("SHA-256", found["sha256"][:48]),
-                    ("", found["sha256"][48:]),
-                ],
-            )
+            return compare(session, "certificate", url, "SolarWinds")
         except requests.exceptions.RequestException as problem:
             return Result(f"{url} did not answer properly: {type(problem).__name__}", ok=False)
         except (ValueError, RuntimeError) as problem:
@@ -310,13 +285,46 @@ class SolarWinds(Step):
         )
 
 
-def _swis_url(server):
-    """https://server:port, trying the current port and then the one used before 2023.1."""
+def certificate_field(session, key):
+    """The box to tick once a person has compared the certificate `compare` showed."""
+    if not (seen := session.memory.get(key)):
+        return []
+    label = f"I compared it: trust the certificate {seen['short']}"
+    return [Field("trust", label, "confirm", default=False)]
+
+
+def compared(session, key, url, answers):
+    """The fingerprint to trust for `url`, or None for the usual check."""
+    seen = session.memory.get(key) or {}
+    if answers.get("trust") and seen.get("url") == url:
+        return seen["sha256"]
+    return answers.get("fingerprint") or None  # compared beforehand, for a run without screens
+
+
+def compare(session, key, url, who):
+    found = session.memory[key] = _certificate(url)
+    return Result(
+        f"{url} shows a certificate this server cannot verify. {who} creates one like this for itself. "
+        f"Compare the fingerprint with the certificate on the {who} server, then tick the box and check again.",
+        ok=False,
+        columns=("Certificate", ""),
+        rows=[
+            ("Issued to", found["subject"]),
+            ("Valid until", found["until"]),
+            # In two halves: all of it has to be visible to be compared.
+            ("SHA-256", found["sha256"][:48]),
+            ("", found["sha256"][48:]),
+        ],
+    )
+
+
+def _reach(server, ports):
+    """https://server:port with the first of `ports` that answers, unless the server names its own."""
     parts = urlsplit(server if "://" in server else "https://" + server)
     if parts.scheme != "https" or not parts.hostname:
         raise Stopped("Enter a server name or an https:// address")
     problems = []
-    for port in [parts.port] if parts.port else [17774, 17778]:
+    for port in [parts.port] if parts.port else ports:
         try:
             socket.create_connection((parts.hostname, port), timeout=6).close()
             host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
@@ -832,6 +840,59 @@ def _ion_login(given):
 # --- 7 ---------------------------------------------------------------------------------------------------------------
 
 
+class ClearPass(Step):
+    id = "clearpass"
+    title = "ClearPass"
+    optional = True
+    intro = (
+        "ClearPass knows what a device is: a camera, a phone, a printer. That is shown next to the switch port it is "
+        "plugged into. It needs an API client (grant type: client credentials) whose operator profile may only read "
+        "endpoints. Skip this if you have none; you can come back later."
+    )
+
+    def fields(self, session):
+        return [
+            Field("server", "Server", help="name or address, for example clearpass.example.net"),
+            Field("client_id", "Client ID"),
+            Field("client_secret", "Client secret", "secret"),
+            *certificate_field(session, "certificate-clearpass"),
+        ]
+
+    def run(self, session, answers):
+        given = {
+            name: (answers.get(name) or "").strip() for name in ("server", "client_id", "client_secret")
+        }
+        if not all(given.values()):
+            return Result("Enter the server, the client ID and the client secret", ok=False)
+        try:
+            url = _reach(given.pop("server").rstrip("/"), (443,))
+        except Stopped as problem:
+            return Result(str(problem), ok=False)
+        trusted = compared(session, "certificate-clearpass", url, answers)
+        secret = {"url": url, **given} | ({"fingerprint": trusted} if trusted else {})
+        try:
+            with variables(**_trust()):
+                fields = clearpass.load_mapping(ROOT / "inventory" / "mappings")
+                rows, absent = clearpass.read(
+                    fields, {f"CLEARPASS_{name.upper()}": value for name, value in secret.items()}
+                )
+        except requests.exceptions.SSLError:
+            return compare(session, "certificate-clearpass", url, "ClearPass")
+        except (ValueError, RuntimeError, requests.exceptions.RequestException) as problem:
+            return Result(str(problem) or type(problem).__name__, ok=False)
+        Vault().put("clearpass/read", **secret)
+        types = Counter(record["category"] or "not known" for record in clearpass.records(rows, fields))
+        text = f"Signed in. ClearPass knows {len(rows)} devices. The login is stored in OpenBao."
+        if any(path.startswith("profile.") for path in absent):
+            text += (
+                " This version does not say what they are (6.14 does), so only their status is shown."
+            )
+        return Result(text, columns=("Type", "Devices"), rows=types.most_common(15))
+
+
+# --- 8 ---------------------------------------------------------------------------------------------------------------
+
+
 class Import(Step):
     id = "import"
     title = "Import and compare"
@@ -930,13 +991,14 @@ def _polled():
     return {row[0]: dict(zip(keys, row[1:], strict=True)) for row in sql("netdisco", query)}
 
 
-# --- 8 ---------------------------------------------------------------------------------------------------------------
+# --- 9 ---------------------------------------------------------------------------------------------------------------
 
 SCHEDULES = {
     "discover": "every 15 minutes: start reading devices that are new in NetBox",
     "onboard": "every hour: bring new SolarWinds devices into NetBox",
     "onboard_ion": "every hour: the same for SD-WAN routers",
     "backup_api": "every night: back up the SD-WAN routers",
+    "identify": "every hour: write next to each port what ClearPass says is plugged in",
 }
 
 
@@ -948,7 +1010,7 @@ class Start(Step):
         "reads MAC addresses every 10 minutes and Oxidized fetches configurations every hour without any job."
     )
     action = "Turn on"
-    needs = ("import",)
+    needs = ("import", "clearpass")
 
     def wanted(self):
         store = Vault()
@@ -957,6 +1019,8 @@ class Start(Step):
             names.append("onboard")
         if store.get("ion/read"):
             names += ["onboard_ion", "backup_api"]
+        if store.get("clearpass/read"):
+            names.append("identify")
         return names
 
     def reference(self, session):
@@ -970,7 +1034,7 @@ class Start(Step):
         return Result(f"Running: {', '.join(names)}. Everything else in Semaphore stays manual.")
 
 
-# --- 9 ---------------------------------------------------------------------------------------------------------------
+# --- 10 --------------------------------------------------------------------------------------------------------------
 
 
 class Safety(Step):
@@ -1113,6 +1177,7 @@ STEPS = (
     Devices(),
     Logins(),
     Ion(),
+    ClearPass(),
     Import(),
     Start(),
     Safety(),

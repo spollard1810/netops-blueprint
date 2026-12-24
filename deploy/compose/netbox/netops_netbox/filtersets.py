@@ -32,7 +32,7 @@ class EndpointFilterSet(NetBoxModelFilterSet):
 
     class Meta:
         model = Endpoint
-        fields = ("id", "switch", "port", "vlan", "hostname")
+        fields = ("id", "switch", "port", "vlan", "hostname", "category", "maker", "product", "access")
 
     def by_mac(self, queryset, name, value):
         mac = endpoints.normalize(value)
@@ -46,6 +46,8 @@ class EndpointFilterSet(NetBoxModelFilterSet):
             Q(formats__icontains=value)
             | Q(hostname__icontains=value)
             | Q(switch__icontains=value)
+            | Q(category__icontains=value)
+            | Q(product__icontains=value)
             | Q(asset__name__icontains=value)
             | Q(ip__startswith=value)
         )

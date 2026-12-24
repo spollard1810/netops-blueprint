@@ -55,6 +55,9 @@ jobs:
   onboard_ion_check: {access: read, scope: tenant-service-group, output: import-report, survey: [], argv: [onboard, ion]}
   onboard_ion: {access: write, scope: tenant-service-group, target: netbox-sites-devices-circuits, approval: reviewed-policy-file, survey: [], argv: [onboard, ion, --apply], schedule: "35 * * * *"}
   ion_status: {access: read, scope: one-ion-router, output: connection-bgp-vpn, survey: [asset], argv: [ion-status, "{{ asset }}"]}
+  # ClearPass says what an endpoint is (camera, phone, ...); NetBox shows it next to the port it is plugged into.
+  identify_check: {access: read, scope: visible-clearpass-endpoints, output: type-counts, survey: [], argv: [identify, clearpass]}
+  identify: {access: write, scope: known-endpoints, target: netbox-endpoint-types, approval: reviewed-policy-file, survey: [], argv: [identify, clearpass, --apply], schedule: "50 * * * *"}
   intake: {access: read, scope: visible-orion-nodes, output: candidate-review-only, survey: [], playbook: automation/bootstrap.yml}
   bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
   # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.

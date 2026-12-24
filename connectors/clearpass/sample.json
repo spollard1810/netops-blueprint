@@ -1,0 +1,11 @@
+[
+  {"id": 1, "mac_address": "00408c000001", "status": "Known", "randomized_mac": false, "attributes": {},
+   "profile": {"ipv4_address": "192.0.2.50", "host_name": "axis-00408c000001", "device_category": "Network Camera",
+               "device_os_family": "Axis", "device_name": "Axis Network Camera"}},
+  {"id": 2, "mac_address": "005056000002", "status": "Known", "randomized_mac": false, "attributes": {},
+   "profile": {"ipv4_address": "192.0.2.61", "host_name": "pc-2", "device_category": "Computer",
+               "device_os_family": "Windows", "device_name": "Windows 11"}},
+  {"id": 3, "mac_address": "00-50-56-00-00-03", "status": "Unknown", "randomized_mac": true, "attributes": {},
+   "profile": {"device_category": "Unknown", "device_os_family": "", "device_name": ""}},
+  {"id": 4, "mac_address": "not a mac", "status": "Disabled", "randomized_mac": false, "attributes": {}, "profile": {}}
+]

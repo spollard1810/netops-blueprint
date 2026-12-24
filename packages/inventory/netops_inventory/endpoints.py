@@ -10,6 +10,9 @@ import re
 from collections import Counter
 
 FIELDS = ("mac", "switch", "port", "vlan", "seen", "ip", "hostname")
+# What another system knows about a MAC address, wherever it is plugged in (NetBox fills these in, sync.identify).
+IDENTITY = ("mac", "category", "maker", "product", "hostname", "access")
+CAMERA = "Camera"  # the one category with a meaning here; a connector's mapping decides who gets it
 ACTIVE = "active"
 MISSING = "missing"
 

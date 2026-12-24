@@ -16,6 +16,10 @@ FIELD_NAMES_ALLOWED = {
 }
 
 
+# Field names no API owns: finding them elsewhere proves nothing.
+EVERYDAY_WORDS = {"status"}
+
+
 def imports(path):
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
@@ -55,7 +59,7 @@ class Boundaries(unittest.TestCase):
             names = {
                 s
                 for s in mapping.read(folder / "mapping.yml", folder.name, "none").sources()
-                if "." not in s
+                if "." not in s and s not in EVERYDAY_WORDS
             }
             for path in files:
                 if path.relative_to(ROOT).as_posix() in FIELD_NAMES_ALLOWED:

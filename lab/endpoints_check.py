@@ -16,6 +16,7 @@ from extras.models import CustomField
 from netbox_branching.utilities import get_tables_to_replicate
 from netops_netbox.models import Endpoint
 from netops_netbox.sync import apply
+from users.models import Token
 
 if Device.objects.exists():
     raise SystemExit("not an empty NetBox; refusing")
@@ -109,6 +110,67 @@ expect(
 expect("search follows the move", "sw2" in page("/search/?q=0040.8c00.0001"), True)
 
 expect("switch did not answer: not missing", run(pc, minutes=45, polled=["sw1"]), counts())
+
+
+def token(who, **values):
+    made = Token.objects.create(user=who, **values)
+    return {"authorization": made.get_auth_header_prefix() + made.token}
+
+
+JOB = token(user)
+
+
+def identify(*records, login=JOB, status=200):
+    """As the job does it: with an API token."""
+    answer = Client(headers={"host": "localhost"} | login).post(
+        "/api/plugins/netops/endpoints/identify/", records, content_type="application/json"
+    )
+    expect(f"identify answers {status}", answer.status_code, status)
+    return answer.json()
+
+
+OTHER = "00:50:56:00:00:99"
+phone = {
+    "mac": "0050.5600.0002",
+    "category": "Phone",
+    "maker": "Acme",
+    "product": "P1",
+    "access": "Known",
+}
+unknown = {"mac": OTHER, "category": "Printer"}
+expect("a type is stored for a known MAC only", identify(phone, unknown), {"found": 1, "changed": 1})
+expect("no endpoint is made up", Endpoint.objects.filter(mac=OTHER).exists(), False)
+expect("the same again writes nothing", identify(phone), {"found": 1, "changed": 0})
+expect(
+    "an empty value keeps the last one",
+    identify({"mac": PC, "category": ""}),
+    {"found": 1, "changed": 0},
+)
+found = Endpoint.objects.get(mac=PC)
+expect("type and maker", (found.category, found.maker, found.kind), ("Phone", "Acme", "other"))
+expect(
+    "Netdisco's name stays",
+    (identify(phone | {"hostname": "x"})["changed"], found.hostname),
+    (0, "pc-2"),
+)
+page("/plugins/netops/endpoints/?category=Phone")
+expect("the type is on the page", "Phone" in page(f"/plugins/netops/endpoints/{found.pk}/"), True)
+expect("a recognized camera counts as one", identify(phone | {"category": "Camera"})["changed"], 1)
+expect(
+    "and stays one in the next sync",
+    run(seen(CAM, "sw2", "Gi1"), seen(PC, "sw1", "Gi2"), minutes=50),
+    counts(moved=1),
+)
+expect("in the camera list", Endpoint.objects.get(mac=PC).kind, "camera")
+run(seen(CAM, "sw2", "Gi1"), pc, minutes=52)
+identify({"mac": PC, "category": "Phone"})
+expect("and no longer, when the type changes", Endpoint.objects.get(mac=PC).kind, "other")
+identify({"category": "Phone"}, status=400)
+reader = get_user_model().objects.create_user("reader")
+identify(phone, login=token(reader), status=403)
+identify(phone, login=token(user, write_enabled=False), status=403)
+Endpoint.objects.filter(mac=PC).update(moved=None)  # so that only the camera has moved from here on
+
 expect("unplugged", run(pc, minutes=60), counts(missing=1))
 row.refresh_from_db()
 expect("missing keeps its last port", (row.status, row.switch, row.port), ("missing", "sw2", "Gi1"))

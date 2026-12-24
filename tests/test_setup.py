@@ -121,6 +121,32 @@ class Setup(unittest.TestCase):
         # A new session asks SolarWinds again with the stored login.
         self.assertTrue(STEP["mapping"].reference(steps.Session())[1])
 
+    def test_clearpass_is_tried_before_it_is_stored(self):
+        from lab.clearpass import simulator as nac
+
+        with nac() as (server, env):
+            answers = {
+                "server": env["CLEARPASS_URL"],
+                "client_id": server.client,
+                "client_secret": server.secret,
+            }
+            first = self.take("clearpass", **answers)
+            self.assertIn("Compare the fingerprint", first.message)
+            self.assertEqual((self.store, server.tokens), ({}, set()))
+            wrong = self.take("clearpass", **answers | {"client_secret": "canary"}, trust=True)
+            self.assertIn("refused the client ID", wrong.message)
+            self.assertEqual(self.store, {})
+            right = self.take("clearpass", **answers, trust=True)
+            self.assertTrue(right.ok, right.message)
+            self.assertIn(("Camera", 1), right.rows)
+            server.profiles = False
+            self.assertIn("6.14", self.take("clearpass", **answers, trust=True).message)
+        kept = self.store["clearpass/read"]
+        self.assertEqual(set(kept), {"url", "client_id", "client_secret", "fingerprint"})
+        self.assertNotIn(kept["client_secret"], (self.root / "onboarding.json").read_text())
+        with patch.object(steps, "Vault", lambda: self.store):
+            self.assertIn("identify", STEP["start"].wanted())
+
     def test_an_administrator_password_is_typed_twice_and_not_kept(self):
         made = {}
         self.store.add_administrator = made.__setitem__

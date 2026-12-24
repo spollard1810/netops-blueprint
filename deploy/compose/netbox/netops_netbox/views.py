@@ -20,13 +20,14 @@ from .tables import EndpointTable
 class EndpointFilterForm(NetBoxModelFilterSetForm):
     model = Endpoint
     fieldsets = (
-        FieldSet("q", "mac", "status", "kind"),
+        FieldSet("q", "mac", "status", "kind", "category"),
         FieldSet("device_id", "vlan", name="Location"),
         FieldSet("new_after", "moved_after", name="Changes"),
     )
     mac = forms.CharField(required=False, label="MAC address")
     status = forms.MultipleChoiceField(choices=EndpointStatusChoices, required=False)
     kind = forms.MultipleChoiceField(choices=EndpointKindChoices, required=False)
+    category = forms.CharField(required=False, label="Type")
     device_id = DynamicModelMultipleChoiceField(
         queryset=Device.objects.all(), required=False, label="Switch"
     )
@@ -53,6 +54,10 @@ class IdentityPanel(panels.ObjectAttributesPanel):
     mac = attrs.TextAttr("mac", label="MAC address", style="font-monospace", copy_button=True)
     kind = attrs.ChoiceAttr("kind")
     asset = attrs.RelatedObjectAttr("asset", linkify=True, label="Camera")
+    category = attrs.TextAttr("category", label="Type")
+    maker = attrs.TextAttr("maker")
+    product = attrs.TextAttr("product")
+    access = attrs.TextAttr("access", label="NAC status")
     ip = attrs.TextAttr("ip", label="IP address")
     hostname = attrs.TextAttr("hostname")
     first_seen = attrs.DateTimeAttr("first_seen", label="First seen")

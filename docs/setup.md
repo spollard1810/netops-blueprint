@@ -15,6 +15,7 @@ repository; you enter it on the server.
 | A SolarWinds account | read-only, limited to the devices you want here: everything it sees is offered for import |
 | Two read-only switch logins | SNMP ([commands for Cisco and Arista](platform.md#snmp)) and SSH; the SSH user must be allowed `show running-config` |
 | For Palo Alto SD-WAN | a service account: client ID, client secret, TSG ID. The server needs `auth.apps.paloaltonetworks.com` and `api.sase.paloaltonetworks.com` |
+| For ClearPass | an API client that may only read endpoints ([how](../connectors/clearpass/README.md#login)), reachable on TCP 443 |
 
 No login here can change a device. Pushing configuration is set up separately, later ([intent-push.md](intent-push.md)).
 
@@ -39,10 +40,11 @@ nothing is reset. Details are in `state/setup.log`.
 | 4. First devices | pick a few you know well | |
 | 5. Switch logins | SNMP and SSH | tries both on those devices before saving |
 | 6. Palo Alto SD-WAN | service account, or skip | signs in and lists the routers |
-| 7. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
-| 8. Start | turn on the recurring jobs | |
-| 9. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
-| 10. Your account | an OpenBao administrator account for its web page | signs in with it |
+| 7. ClearPass | API client, or skip | signs in and counts the devices of each type |
+| 8. Import and compare | wait about ten minutes | what SolarWinds says next to what each device says |
+| 9. Start | turn on the recurring jobs | |
+| 10. Backups and alerts | a folder on a company file share, and an email address or Teams channel | sends a test alert and makes the first backup |
+| 11. Your account | an OpenBao administrator account for its web page | signs in with it |
 
 Leave with `Ctrl+Q` at any time and continue with `sh setup.sh onboard`. Logins are never kept in the progress file.
 To import more devices later, run the same command and change step 4.
@@ -51,7 +53,7 @@ To import more devices later, run the same command and change step 4.
 
 | Login | Place |
 |---|---|
-| SolarWinds, SD-WAN, SSH, NetBox, Netdisco | OpenBao, encrypted; each job may read only its own |
+| SolarWinds, SD-WAN, ClearPass, SSH, NetBox, Netdisco | OpenBao, encrypted; each job may read only its own |
 | SNMP, and a copy of the read-only SSH login | files only the installing user can read: `state/foundation/compose.env`, `state/oxidized/secrets/`. Netdisco and Oxidized read them at start |
 
 The nightly backup holds all of these. The server's user can reach every login, so treat an account on this server like an
