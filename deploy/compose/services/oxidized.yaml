@@ -41,6 +41,8 @@ services:
       - {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
       # SSH host keys recorded on first contact (oxidized/targets.sh).
       - oxidized-keys:/var/lib/oxidized-keys
+      # What the archive has already, as checksums (netops.oxidized.archive).
+      - oxidized-state:/var/lib/oxidized/archive-state
       - {type: bind, source: ../../catalog, target: /run/catalog, read_only: true, bind: {create_host_path: false}}
       # Which lines the configuration standard owns per platform (standard/<device>.cfg in the observed state).
       - {type: bind, source: ../../standards, target: /run/standards, read_only: true, bind: {create_host_path: false}}
@@ -73,7 +75,7 @@ services:
       interval: 30s
       start_period: 10s
       retries: 3
-volumes: {inventory: {}, oxidized-keys: {}}
+volumes: {inventory: {}, oxidized-keys: {}, oxidized-state: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
   oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}

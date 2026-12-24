@@ -7,7 +7,7 @@ umask 077
 secrets=/run/secrets run=/run/oxidized home=/run/oxidized/home
 # Oxidized writes one directory per group (site) next to `configs`, so it must own the whole tmpfs.
 # archive-state: what each switch's last archive commit held (netops.oxidized.store), so an unchanged hourly fetch
-# commits nothing. tmpfs: after a restart every switch is archived once more.
+# commits nothing. A volume: otherwise every restart would store every configuration once more.
 install -d -o oxidized -g oxidized -m 0700 "$home" "$home/.ssh" "$home/crashes" /var/lib/oxidized /var/lib/oxidized/configs \
   /var/lib/oxidized/archive-state
 for name in git_key known_hosts; do

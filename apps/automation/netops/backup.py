@@ -97,14 +97,15 @@ def commit(remote, files, message, *, drop=(), author, key_variable="GIT_KEY_FIL
             return made
 
 
-def save(device: Device, config: bytes, *, facts=None) -> str:
-    """Encrypted here, before anything is written to disk; returns the archive commit."""
+def save(device: Device, config: bytes, *, facts=None, unchanged=False) -> str:
+    """Encrypted here, before anything is written to disk; returns the archive commit. `unchanged`: the archive has this
+    configuration already, so only its receipt is written: every encryption is a new file of full size to Git."""
     if not config:
         raise ValueError("cannot back up empty configuration")
     remote = archive_remote()
     keys = recipients()
     sidecar = f"{device.name}.receipt.age"
-    files = {f"{device.name}.age": pyrage.encrypt(config, keys)}
+    files = {} if unchanged else {f"{device.name}.age": pyrage.encrypt(config, keys)}
     if facts:
         metadata = {
             "name": device.name,

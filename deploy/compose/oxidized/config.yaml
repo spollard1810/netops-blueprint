@@ -4,8 +4,8 @@
 # A change shows in NetBox within a minute or two: the push job asks for an immediate fetch (oxidized-trigger), and so does the
 # syslog receiver when a switch reports a change made by hand. Besides, every switch is read once an hour: for switches that
 # send no syslog here, and because such a message can get lost. The encrypted
-# archive gets a commit only when the config or the switch's identity changed, and at least once a day (the
-# receipt that proves the switch's identity, netops.oxidized.store).
+# archive gets a configuration only when it or the switch's identity changed, and once a day a small receipt that proves
+# the switch's identity (netops.oxidized.archive).
 interval: 3600
 threads: 20  # at most; Oxidized opens only as many as the interval needs
 timeout: 30

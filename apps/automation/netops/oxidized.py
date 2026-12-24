@@ -5,9 +5,9 @@ Targets come exclusively from the device list NetBox writes. `store` fails close
 hardware identity cannot be parsed from Oxidized's model comment header, or neither the model nor the hostname is
 the one NetBox has, nothing is committed. With OBSERVED_REMOTE set it then publishes
 the managed lines in plain text (netops.observed) for NetBox's config views, branch preview and config diff.
-Oxidized fetches every switch hourly; with NETOPS_ARCHIVE_STATE set (the container's tmpfs) an unchanged fetch
-makes no archive commit, except once a day so the receipt that proves the switch's identity stays current
-(config_diff.latest_facts accepts one up to 48 hours old).
+Oxidized fetches every switch hourly; with NETOPS_ARCHIVE_STATE set (a volume of the container) an unchanged fetch
+makes no archive commit, except once a day a new receipt, without the configuration, so the proof of the switch's
+identity stays current (config_diff.latest_facts accepts one up to 48 hours old).
 """
 
 import json
@@ -169,7 +169,7 @@ def publish(device: Device, body: str, facts: Facts, revision: str, state: str |
 
 def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:
     """One encrypted archive commit per change of the config, the switch's identity or its inventory entry (both
-    are in the receipt), and at least one a day. `state` remembers the last commit per switch; without it every
+    are in the receipt), and a new receipt once a day. `state` remembers the last commit per switch; without it every
     fetch is archived."""
     receipt = [
         device.name,
@@ -182,12 +182,13 @@ def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:
     ]
     digest = sha256(json.dumps([body, *receipt]).encode()).hexdigest()
     marker = Path(state, f"{device.name}.json") if state else None
-    now = datetime.now(UTC)
+    now, unchanged = datetime.now(UTC), False
     if marker and marker.is_file():
         last = json.loads(marker.read_text(encoding="utf-8"))
-        if last["digest"] == digest and now - datetime.fromisoformat(last["archived"]) < REARCHIVE:
+        unchanged = last["digest"] == digest
+        if unchanged and now - datetime.fromisoformat(last["archived"]) < REARCHIVE:
             return last["revision"]
-    revision = backup.save(device, body.encode(), facts=facts)
+    revision = backup.save(device, body.encode(), facts=facts, unchanged=unchanged)
     if marker:
         marker.write_text(
             json.dumps({"digest": digest, "revision": revision, "archived": now.isoformat()}),

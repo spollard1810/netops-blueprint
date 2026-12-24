@@ -40,7 +40,8 @@ else; a changed one adds about a second. An archive commit fetches only the list
 
 | What | How much | Limit it |
 |---|---|---|
-| Configuration archive in Gitea | one encrypted copy per switch and day, more on days with changes; 1,300 switches x 0.5 MB x 365 = about 230 GB a year | keep it on a large disk; start a new repository every year |
+| Configuration archive in Gitea | one encrypted copy per change of a switch, at its full size, and a receipt of about 0.6 KB per switch and day: under 1 GB a year for 1,300 receipts, plus the size of a configuration for every change | |
+| Readable configurations in Gitea | one version per change; Git stores similar versions as differences | |
 | Netdisco's history | every port and address it saw | its own `expire_*` settings |
 | NetBox change log | every moved device | `NETBOX_CHANGELOG_DAYS` |
 | Semaphore's history | every run | |

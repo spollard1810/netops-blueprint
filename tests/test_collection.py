@@ -177,7 +177,7 @@ class IdentityTests(unittest.TestCase):
                 self.assertNotIn(b"LAB100", config.split(b"hostname")[0])
 
     @patch("netops.backup.save", side_effect=["rev1", "rev2", "rev3", "rev4"])
-    def test_hourly_fetches_archive_only_changes_and_once_a_day(self, save):
+    def test_hourly_fetches_archive_only_changes_and_a_receipt_once_a_day(self, save):
         device, text = DEV["leaf-01"], OUTPUT["leaf-01"]
         with (
             tempfile.TemporaryDirectory() as state,
@@ -201,7 +201,9 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(
                 oxidized.store(moved, written(device.name, changed, self), LIBRARY), "rev4"
             )
-        self.assertEqual(save.call_count, 4)
+        self.assertEqual(
+            [call.kwargs["unchanged"] for call in save.call_args_list], [False, False, False, True]
+        )
 
     @patch("netops.oxidized.sanitize", side_effect=lambda device, body: body)
     @patch("netops.observed.save")
