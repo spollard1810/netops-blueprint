@@ -27,7 +27,7 @@ git archive HEAD | tar -xf - -C "$target"
 
 cd "$target"
 # Settings of this installation. setup.sh and the onboarding create them again (examples/).
-rm -rf automation/access.yml inventory/onboarding.yml inventory/mappings changes
+rm -rf automation/access.yml inventory/onboarding.yml inventory/mappings inventory/firmware.yml inventory/syslog changes
 rm -f standards/contexts/site-*.yml
 
 git add -A
