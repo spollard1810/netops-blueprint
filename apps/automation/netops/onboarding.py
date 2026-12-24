@@ -11,6 +11,7 @@ from netops_inventory.model import PLATFORMS
 from netops_inventory.onboard import UNPLACED, slug
 
 from .catalog import models
+from .sections import MANAGED
 
 MGMT = "mgmt-logical"  # the management interface of a model without a dedicated one, as in netbox.reconcile
 
@@ -209,10 +210,12 @@ class Import:
     def place(self, found, device, site, location):
         if (_id(found["site"]), _id(found.get("location"))) == (site, location):
             return
+        # A push gives a switch its site's VLANs, so a move is a change of its configuration: a person does it.
+        pushed = MANAGED in {tag["slug"] for tag in found.get("tags") or []}
         # A source without a site for it says nothing about where it is.
         if device["site"] == slug(UNPLACED):
             return
-        if not self.move and found["site"]["slug"] != slug(UNPLACED):
+        if (pushed or not self.move) and found["site"]["slug"] != slug(UNPLACED):
             self.report["differences"].append(
                 {
                     "device": found["name"],

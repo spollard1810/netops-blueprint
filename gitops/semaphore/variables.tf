@@ -26,9 +26,9 @@ variable "bao_addr" {
 }
 
 variable "bao_role_ids" {
-  description = "AppRole role_id per project (not secret): `sh automation/openbao.sh approle read|write`."
-  type        = object({ read = string, write = string })
-  default     = { read = "set-after-openbao-init", write = "set-after-openbao-init" }
+  description = "AppRole role_id per project (not secret): `sh automation/openbao.sh approle read|auto|write`."
+  type        = object({ read = string, auto = string, write = string })
+  default     = { read = "set-after-openbao-init", auto = "set-after-openbao-init", write = "set-after-openbao-init" }
 }
 
 variable "schedules" {

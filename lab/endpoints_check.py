@@ -65,7 +65,7 @@ def expect(label, actual, wanted):
 
 
 def counts(**values):
-    return {"new": 0, "moved": 0, "changed": 0, "missing": 0, "forgotten": 0} | values
+    return {"new": 0, "moved": 0, "changed": 0, "missing": 0, "stale": 0, "forgotten": 0} | values
 
 
 cam, pc = seen(CAM, "sw1", "Gi1", ip="192.0.2.50"), seen(PC, "sw2", "Gi2", hostname="pc-2")
@@ -110,7 +110,13 @@ expect(
 )
 expect("search follows the move", "sw2" in page("/search/?q=0040.8c00.0001"), True)
 
-expect("switch did not answer: not missing", run(pc, minutes=45, polled=["sw1"]), counts())
+expect(
+    "a switch that does not answer: nobody says missing or active",
+    run(pc, minutes=45, polled=["sw1"]),
+    counts(changed=1, stale=1),
+)
+expect("on the page", "Switch not answering" in page("/plugins/netops/endpoints/?status=stale"), True)
+expect("the same again writes nothing", run(pc, minutes=46, polled=["sw1"]), counts())
 
 
 def says(mac, category="", **more):
@@ -138,7 +144,7 @@ expect(
 expect("the type is on the page", "Phone" in page(f"/plugins/netops/endpoints/{found.pk}/"), True)
 expect("a recognized camera counts as one", identify([says(PC, "Camera")])["changed"], 1)
 both = (seen(CAM, "sw2", "Gi1"), seen(PC, "sw1", "Gi2"))
-expect("and stays one when Netdisco sees it move", run(*both, minutes=50), counts(moved=1))
+expect("and stays one when Netdisco sees it move", run(*both, minutes=50), counts(moved=1, changed=1))
 found.refresh_from_db()
 expect("in the camera list", (found.kind, found.port), ("camera", "Gi2"))
 run(seen(CAM, "sw2", "Gi1"), pc, minutes=52)
@@ -235,6 +241,7 @@ access.save()
 rows = json.loads(Path(connector.__file__).with_name("sample.json").read_text())
 topology = {
     "uplinks": {("192.0.2.1", "GigabitEthernet1/0/4")},
+    "doubtful": set(),
     "own": set(),
     "switches": {
         "192.0.2.1": {"name": "x", "fresh": True},

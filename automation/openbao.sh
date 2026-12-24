@@ -5,9 +5,9 @@
 #   admin NAME                create a person's administrator account for the web page, or give it a new password
 #   status                    seal state
 #   policies                  enable KV v2 + AppRole and (re)write the policies and roles
-#                             generated from automation/secrets.yml: netops-read, netops-write, collector, editor, admin
-#   approle read|write        print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable
-#                             group of project NetOps / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
+#                             generated from automation/secrets.yml: netops-read, -auto, -write, -collector, -editor, -admin
+#   approle read|auto|write   print the role_id and a NEW secret_id (paste into Semaphore's `openbao` variable group of
+#                             project NetOps / NetOps automatic / NetOps write as BAO_ROLE_ID / BAO_SECRET_ID)
 #   approle collector         save a NEW login for `netopsctl sync` to state/identity/sync/login.json
 #   known-hosts FILE          replace known_hosts in devices/read and devices/write (after adding or rebuilding switches)
 #   netdisco-queue            create the Netdisco account the `refresh` job logs in with, or give it a new password, and
@@ -42,17 +42,17 @@ case ${1:-} in
     mount=$(py mount)
     authed secrets list -format=json | grep -q "\"$mount/\"" || authed secrets enable -path="$mount" kv-v2
     authed auth list -format=json | grep -q '"approle/"' || authed auth enable approle
-    for role in read write collector editor admin; do
+    for role in read auto write collector editor admin; do
       py policy "$role" | authed policy write "netops-$role" -
     done
     # Short-lived job tokens; secret_ids expire after a year; the upkeep job replaces them every month.
-    for role in read write collector; do
+    for role in read auto write collector; do
       authed write "auth/approle/role/netops-$role" token_policies="netops-$role" \
         token_ttl=10m token_max_ttl=30m secret_id_ttl=8760h >/dev/null
     done
     echo "Policies and roles written from automation/secrets.yml (mount $mount)." ;;
   approle)
-    case ${2:-} in read|write|collector) ;; *) echo 'approle read|write|collector' >&2; exit 2 ;; esac
+    case ${2:-} in read|auto|write|collector) ;; *) echo 'approle read|auto|write|collector' >&2; exit 2 ;; esac
     administrator
     role_id=$(authed read -field=role_id "auth/approle/role/netops-$2/role-id")
     secret_id=$(authed write -f -field=secret_id "auth/approle/role/netops-$2/secret-id")
@@ -84,7 +84,7 @@ JSON
     echo 'Okta sign-in enabled (role okta, no policy yet). Map a group: sh automation/openbao.sh okta-group GROUP POLICY' ;;
   okta-group)
     [ "$#" = 3 ] || { echo 'okta-group GROUP POLICY' >&2; exit 2; }
-    case $3 in netops-read|netops-write|netops-collector) echo 'Job policies belong to AppRoles, not people.' >&2; exit 2 ;; esac
+    case $3 in netops-read|netops-auto|netops-write|netops-collector) echo 'Job policies belong to AppRoles, not people.' >&2; exit 2 ;; esac
     administrator
     accessor=$(authed auth list -format=json | python3 -c 'import json, sys; print(json.load(sys.stdin)["oidc/"]["accessor"])')
     group=$(authed write -field=id "identity/group/name/okta-$2" type=external policies="$3")

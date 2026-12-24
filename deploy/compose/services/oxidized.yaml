@@ -11,7 +11,7 @@
 #     known-hosts                    host keys of the Git server, and of switches whose key you verified yourself
 services:
   oxidized:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: built}
     profiles: [oxidized]
     build:
       context: ../..
@@ -70,6 +70,7 @@ services:
       retries: 3
 volumes: {inventory: {}, oxidized-keys: {}}
 secrets:
+  company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
   oxidized_device_user: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-user'}
   oxidized_device_password: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/device-password'}
   oxidized_git_key: {file: '${OXIDIZED_SECRETS:-./oxidized/secrets}/git-key'}

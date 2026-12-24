@@ -410,18 +410,27 @@ def publish(files, title, say=lambda text: None, timeout=1500):
     return True
 
 
+def check_state(commit):
+    """What the required check says about a commit: pending, success, failure, error."""
+    found = gitea().call("GET", f"/repos/{BLUEPRINT}/commits/{commit}/status", missing=True) or {}
+    return next((s["status"] for s in found.get("statuses") or [] if s["context"] == CHECK), "pending")
+
+
 def merge(branch, title, say=lambda text: None, timeout=1500):
     """Pull request for a branch, its checks, merge; then this checkout follows."""
     api, repo = gitea(), f"/repos/{BLUEPRINT}"
-    pull = api.call("POST", f"{repo}/pulls", {"head": branch, "base": "main", "title": title})
-    say(f"Pull request {pull['number']} opened, waiting for its checks")
+    # A run that was interrupted left its pull request open.
+    opened = api.call("GET", f"{repo}/pulls?state=open&limit=50") or []
+    pull = next((p for p in opened if p["head"]["ref"] == branch), None) or api.call(
+        "POST", f"{repo}/pulls", {"head": branch, "base": "main", "title": title}
+    )
+    say(f"Pull request {pull['number']} is open, waiting for its checks")
     deadline, state = time.monotonic() + timeout, "pending"
     while state == "pending":
         if time.monotonic() > deadline:
             raise Stopped(f"The checks of pull request {pull['number']} did not finish; see Gitea")
         time.sleep(5)
-        found = api.call("GET", f"{repo}/commits/{pull['head']['sha']}/status")["statuses"] or []
-        state = next((s["status"] for s in found if s["context"] == CHECK), "pending")
+        state = check_state(pull["head"]["sha"])
     if state != "success":
         raise Stopped(
             f"The checks of pull request {pull['number']} failed; open it in Gitea to see why"

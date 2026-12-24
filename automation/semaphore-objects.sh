@@ -33,6 +33,8 @@ printf 'PG_CONN_STR=postgres://tofu:%s@postgres:5432/tofu?sslmode=disable\nSEMAP
 tofu() {
   docker run --rm --network "${project}_default" --env-file "$secrets" \
     -e SEMAPHOREUI_HOSTNAME=semaphore -e SEMAPHOREUI_PORT=3000 -e SEMAPHOREUI_PROTOCOL=http \
+    -e "HTTPS_PROXY=$(value NETOPS_PROXY)" -e "NO_PROXY=$(value NETOPS_NO_PROXY)" \
+    -e SSL_CERT_FILE=/ca.crt -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro \
     -e TF_DATA_DIR=/work/.terraform -e TF_IN_AUTOMATION=1 \
     -v "$PWD:/repo:ro" -v "$PWD/$work:/work" -w /repo/gitops/semaphore \
     --user "$(id -u):$(id -g)" "$TOFU_IMAGE" "$@"

@@ -134,6 +134,120 @@ class Sections(unittest.TestCase):
         self.assertEqual(sections.vlan_list([], "eos"), "none")
 
 
+class Lockout(unittest.TestCase):
+    """A push never cuts the switch off, and never removes a VLAN someone it does not know still uses."""
+
+    IOS = yaml.safe_load((ROOT / "standards/platforms/ios.yml").read_text(encoding="utf-8"))["standard"]
+    SWITCH = """hostname access-1
+vtp mode transparent
+vlan 10
+ name users
+vlan 30
+ name voice
+vlan 99
+ name management
+interface Port-channel1
+ switchport trunk allowed vlan 10,99
+ switchport mode trunk
+interface GigabitEthernet1/0/1
+ description desk
+ switchport access vlan 10
+ switchport mode access
+ switchport voice vlan 30
+interface GigabitEthernet1/0/2
+ switchport access vlan 10
+ switchport mode access
+interface GigabitEthernet1/0/23
+ switchport trunk allowed vlan 10,99
+ switchport mode trunk
+ channel-group 1 mode active
+interface GigabitEthernet1/0/24
+ description core
+ switchport trunk allowed vlan 10,30,99
+ switchport mode trunk
+interface Vlan99
+ ip address 192.0.2.10 255.255.255.0
+end
+"""
+
+    def plan(self, *swaps, uplinks=(), address="192.0.2.10"):
+        intended = self.SWITCH
+        for old, new in swaps:
+            self.assertEqual(intended.count(old), 1, old)
+            intended = intended.replace(old, new)
+        return sections.plan("ios", self.IOS, self.SWITCH, intended, address=address, uplinks=uplinks)[
+            "changes"
+        ]
+
+    def test_ordinary_changes_pass(self):
+        self.plan(
+            ("description core", "description core-1"),
+            ("allowed vlan 10,30,99", "allowed vlan 10,20,99"),
+        )
+        self.plan(("interface GigabitEthernet1/0/2\n", "interface GigabitEthernet1/0/2\n shutdown\n"))
+
+    def test_the_way_to_the_switch_is_kept(self):
+        up = "interface GigabitEthernet1/0/24\n description core\n"
+        for swap in (
+            (up, up + " shutdown\n"),
+            ("allowed vlan 10,30,99", "allowed vlan 10,30"),
+            (" switchport trunk allowed vlan 10,30,99\n switchport mode trunk\n", ""),
+            (up, up + " switchport trunk native vlan 10\n"),
+        ):
+            for uplinks in ((), ("GigabitEthernet1/0/24",)):
+                with (
+                    self.subTest(swap=swap, uplinks=uplinks),
+                    self.assertRaisesRegex(ValueError, "way to this switch"),
+                ):
+                    self.plan(swap, uplinks=uplinks)
+
+    def test_a_documented_uplink_frees_the_other_trunks(self):
+        self.plan(("allowed vlan 10,30,99", "allowed vlan 10,30"), uplinks=("GigabitEthernet1/0/2",))
+
+    def test_a_vlan_in_use_outside_the_pushed_lines_stays(self):
+        gone = ("vlan 30\n name voice\n", "")
+        with self.assertRaisesRegex(ValueError, "VLAN 30 is still used by GigabitEthernet1/0/1"):
+            self.plan(gone)
+        with self.assertRaisesRegex(ValueError, "VLAN 99 is still used by Port-channel1.*by Vlan99"):
+            self.plan(("vlan 99\n name management\n", ""))
+
+    def test_port_channel_members_are_left_to_the_port_channel(self):
+        member = "allowed vlan 10,99\n switchport mode trunk\n channel-group"
+        with self.assertRaisesRegex(ValueError, "1/0/23 belongs to a port-channel"):
+            self.plan((member, member.replace("10,99", "10,30,99")))
+        self.plan(
+            ("interface GigabitEthernet1/0/23\n", "interface GigabitEthernet1/0/23\n description lag\n")
+        )
+
+    def test_a_switch_cloudvision_manages_is_refused(self):
+        agent = "daemon TerminAttr\n   exec /usr/bin/TerminAttr -cvaddr=192.0.2.9:9910 -taillogs\n   no shutdown\n"
+        with self.assertRaisesRegex(ValueError, "CloudVision manages"):
+            sections.plan("eos", STANDARD, agent + RUNNING, RUNNING)
+        with self.assertRaisesRegex(Refused, "CloudVision manages"):
+            change.observed(LEAF, {"info": EOS_INFO, "config": agent + RUNNING})
+        collector = agent.replace("-cvaddr=192.0.2.9:9910", "-grpcaddr=0.0.0.0:6042")
+        sections.plan("eos", STANDARD, collector + RUNNING, RUNNING)
+
+    def test_long_vlan_lists_are_sent_as_differences(self):
+        odd = ",".join(str(v) for v in range(101, 401, 2))
+        old = f"interface GigabitEthernet1/0/9\n switchport trunk allowed vlan {odd}\n switchport mode trunk\n"
+        new = old.replace("vlan 101,103,", "vlan 101,104,")
+        running, intended = (self.SWITCH.replace("end\n", x + "end\n") for x in (old, new))
+        plan = sections.plan("ios", self.IOS, running, intended)
+        self.assertEqual(
+            plan["changes"][0]["lines"],
+            ["switchport trunk allowed vlan add 104", "switchport trunk allowed vlan remove 103"],
+        )
+        bare = self.SWITCH.replace("end\n", "interface GigabitEthernet1/0/9\nend\n")
+        plan = sections.plan("ios", self.IOS, bare, running)
+        lines = [x for x in plan["changes"][0]["lines"] if "allowed" in x]
+        self.assertTrue(lines[0].startswith("switchport trunk allowed vlan 101,"))
+        self.assertTrue(all(x.startswith("switchport trunk allowed vlan add ") for x in lines[1:]))
+        self.assertLess(max(map(len, lines)), 240)
+        self.assertEqual(",".join(x.split()[-1] for x in lines), odd)
+        self.assertIn("no switchport trunk allowed vlan", plan["rollback"][0]["lines"])
+
+
 @patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "standards")})
 class PushGate(unittest.TestCase):
     INTENDED = RUNNING.replace("users access port", "users port")
@@ -226,6 +340,25 @@ class PushGate(unittest.TestCase):
             self.assertRaisesRegex(Refused, "sync the device"),
         ):
             intent.rendered(LEAF, SimpleNamespace(serial="LAB1004"))
+
+    def test_a_switch_without_a_merged_baseline_is_never_planned(self):
+        """Its empty NetBox ports would read as: remove every description and VLAN."""
+
+        class FakeNetBox:
+            tags = []
+
+            def one(self, path, **query):
+                return {"id": 7, "serial": "LAB1004", "tags": self.tags}
+
+            def api(self, method, path, **query):
+                return {"content": "hostname leaf-01"}
+
+        facts = SimpleNamespace(serial="LAB1004")
+        with patch("netops.netbox.NetBox", FakeNetBox):
+            with self.assertRaisesRegex(Refused, "no merged baseline"):
+                intent.rendered(LEAF, facts)
+            FakeNetBox.tags = [{"id": 1, "slug": "netbox-managed"}]
+            self.assertEqual(intent.rendered(LEAF, facts), "hostname leaf-01")
 
 
 class Rows(list):

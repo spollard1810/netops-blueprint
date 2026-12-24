@@ -10,6 +10,9 @@ import shutil
 import subprocess
 
 import pyrage
+import yaml
+
+from tools.access import PROJECTS
 
 from .services import (
     ADMIN,
@@ -22,6 +25,7 @@ from .services import (
     Jobs,
     Stopped,
     Vault,
+    check_state,
     compose,
     git,
     gitea,
@@ -36,10 +40,11 @@ from .services import (
     settings,
     stored,
 )
-from .upkeep import alone, renew
+from .upkeep import alone, backup, renew
 
 OXIDIZED = STATE / "oxidized" / "secrets"
 TFVARS = STATE / "gitops" / "setup.tfvars.json"
+INSTALLED = STATE / "installed"
 # What the two NetBox service logins may touch. Writing never includes deleting, people, tokens, or the templates and
 # contexts configurations are rendered from.
 WRITES = {"dcim", "ipam", "circuits", "tenancy", "vpn", "wireless", "extras"}
@@ -56,20 +61,34 @@ NOT_WRITTEN = {
 }
 
 
+def _proxy():
+    """The web proxy setup.sh found in its environment, for what must reach the internet (services/base.yaml).
+    Every service is named as direct: a login that goes to one of them must never pass the proxy."""
+    ours = {
+        name
+        for path in (ROOT / "deploy/compose/services").glob("*.yaml")
+        for name in yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
+    }
+    direct = dict.fromkeys(part for part in os.environ.get("NO_PROXY", "").split(",") if part)
+    proxy = os.environ.get("HTTPS_PROXY", "")
+    return {"NETOPS_PROXY": proxy, "NETOPS_NO_PROXY": ",".join([*direct, *sorted(ours - set(direct))])}
+
+
 def services():
     """Containers. On a first run also every random password (state/foundation/compose.env)."""
     if not settings.path.exists():
-        _start("init")
+        _start("init", _proxy())
         return
+    settings.set(**_proxy())
     address = os.environ.get("EDGE_LAN_ADDRESS")
     if address and not settings.get("EDGE_LAN_ADDRESS"):
         settings.set(EDGE_LAN_ADDRESS=address)
     _start("up")
 
 
-def _start(verb):
+def _start(verb, env=None):
     try:
-        script("foundation.sh", verb, timeout=5400)
+        script("foundation.sh", verb, timeout=5400, env=env)
     except Stopped as problem:
         # Compose only says which service is unhealthy; the reason is in that service's log.
         rows = compose(
@@ -257,7 +276,7 @@ def vault():
     store.initialize()
     script("openbao.sh", "policies")
     roles = {}
-    for role in ("read", "write"):
+    for role in PROJECTS:
         base = f"auth/approle/role/netops-{role}/"
         roles[role] = store.bao("read", "-field=role_id", base + "role-id").strip()
     save(TFVARS, _tfvars(bao_role_ids=roles))
@@ -311,11 +330,12 @@ def jobs():
         script("push-setup.sh")
     reviewed("semaphore-objects.sh")
     ready = ADMIN / "semaphore-logins"
-    if not ready.exists():
-        for project in ("NetOps", "NetOps write"):
+    have = ready.read_text().splitlines() if ready.exists() else []
+    if missing := [project for project in PROJECTS.values() if project not in have]:
+        for project in missing:
             Jobs().set_git_login(project, stored("gitea-token-read"))
         renew()
-        save(ready, "stored in Semaphore\n")
+        save(ready, "\n".join(PROJECTS.values()) + "\n")
 
 
 def netbox_objects():
@@ -373,9 +393,66 @@ def version():
         return
     if git("rev-list", "-n1", "HEAD..FETCH_HEAD"):
         git("merge", "-q", "--no-edit", "FETCH_HEAD")
+    if check_state(git("rev-parse", "HEAD").strip()) not in ("pending", "success"):
+        # A result belongs to a commit: only a new one is checked again.
+        git("commit", "-q", "--allow-empty", "-m", "Check this version again")
     branch = "version-" + git("rev-parse", "--short", "HEAD").strip()
     git("push", "-q", "--force", GITEA_REPO, f"HEAD:refs/heads/{branch}")
     merge(branch, "Version of this installation", lambda text: print("   ", text, flush=True))
+
+
+def _code():
+    """Which version of the platform's own files this checkout has; settings do not count."""
+    return git(
+        "rev-parse", *(f"HEAD:{name}" for name in ("deploy", "tools", "apps", "packages", "gitops"))
+    )
+
+
+def safeguard():
+    """Before a newer version touches anything: a backup to go back to (sh setup.sh rollback)."""
+    if not (FOUNDATION / "initialized").exists() or not (ROOT / ".git").exists():
+        return
+    if INSTALLED.exists() and INSTALLED.read_text() == _code() and not git("status", "--porcelain"):
+        return
+    if os.environ.get("NETOPS_NO_BACKUP") == "1":
+        return
+    print("Backing everything up first", flush=True)
+    try:
+        backup()
+    except Stopped as problem:
+        raise Stopped(
+            f"{problem}\n\nThe new version was not installed because the backup before it failed. To install without a "
+            "way back: NETOPS_NO_BACKUP=1 sh setup.sh install"
+        ) from None
+
+
+def fetch():
+    """The newest version from where this checkout came from, on top of this installation's own settings."""
+    remote = git("remote").split()
+    if not remote:
+        raise Stopped(
+            "This folder was not cloned, so there is nowhere to fetch from. Unpack the new version over it, then: "
+            "sh setup.sh install"
+        )
+    if git("status", "--porcelain"):
+        raise Stopped(
+            "This folder has changes that are not committed. Commit or discard them (git status)."
+        )
+    git("fetch", "-q", "origin" if "origin" in remote else remote[0])
+    branch = git("rev-parse", "--abbrev-ref", "HEAD@{upstream}", check=False).strip() or "origin/main"
+    if not git("rev-list", "-n1", f"HEAD..{branch}"):
+        print("This is the newest version already.")
+        return
+    try:
+        git("merge", "-q", "--no-edit", branch)
+    except Stopped:
+        both = git("diff", "--name-only", "--diff-filter=U").split()
+        git("merge", "--abort")
+        raise Stopped(
+            "Nothing was changed: these files were edited here and in the new version. Merge them by hand "
+            f"(git merge {branch}), then sh setup.sh install:\n  " + "\n  ".join(both)
+        ) from None
+    print("Fetched:", git("log", "--oneline", "-n5", f"{branch}").strip(), sep="\n")
 
 
 STAGES = (
@@ -399,6 +476,7 @@ def install():
     if not access.exists():
         shutil.copyfile(ROOT / "examples" / "access.yml", access)
     with alone(wait=True):
+        safeguard()
         for number, (title, stage) in enumerate(STAGES, 1):
             print(f"[{number}/{len(STAGES)}] {title}", flush=True)
             try:
@@ -407,6 +485,7 @@ def install():
                 raise Stopped(
                     f"took longer than {slow.timeout // 60:.0f} minutes; run sh setup.sh again"
                 ) from None
+    save(INSTALLED, _code())
     address = settings.get("EDGE_LAN_ADDRESS") or "127.0.0.1"
     print(f"\nInstalled. NetBox: https://{address}:8001  (user admin)")
     print("Every address and login: sh automation/foundation.sh logins")

@@ -4,16 +4,24 @@
 #   sh setup.sh install          install or repair only
 #   sh setup.sh check            only say whether this server is suitable; changes nothing
 #   sh setup.sh onboard          only the onboarding screens
+#   sh setup.sh upgrade          fetch the newest version, back everything up, install it
+#   sh setup.sh rollback         back to the last backup, on this server: for an upgrade that went wrong
 #   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
 #   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
 # Run it as a normal user who may use sudo. Safe to run again at any time: what is done is skipped, nothing is reset.
 # EDGE_LAN_ADDRESS=10.1.2.3 sh setup.sh   the address people open the web pages on, if the detected one is wrong
+# HTTPS_PROXY=http://proxy.example.com:3128 NO_PROXY=.example.com sh setup.sh   behind a web proxy; needed once, it is kept
 set -eu
 cd "$(dirname "$0")"
-# Logins for the services on this server must never go through a company proxy.
-export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
+kept() { sed -n "s/^$1=//p" state/foundation/compose.env 2> /dev/null; }
+proxy=${HTTPS_PROXY:-${https_proxy:-$(kept NETOPS_PROXY)}}
+# Everything inside the company stays direct: private addresses, this platform, and what NO_PROXY names.
+NO_PROXY=127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.netops.internal,${NO_PROXY:-${no_proxy:-$(kept NETOPS_NO_PROXY)}}
+NO_PROXY=${NO_PROXY%,}
+export NO_PROXY no_proxy="$NO_PROXY"
+[ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
-case $action in all|install|check|onboard|upkeep) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,10p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep|upgrade|rollback) ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,13p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
 if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
@@ -33,16 +41,30 @@ suitable() {
   [ "$disk" -ge 40 ] || fail "needs 40 GB of free disk here, there are $disk GB."
   used=$(ss -Hlnt | awk '{print $4}' | grep -oE ':(2222|300[01]|5000|8081|8443|800[1-6])$' | sort -u | tr -d ':' | xargs)
   [ -z "$used" ] || fail "these ports are already in use: $used. Use a server for this platform alone."
-  for site in https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://docker.gitea.com/v2/ https://pypi.org/simple/pip/ https://github.com; do
-    curl -s -o /dev/null -m 15 "$site" || fail "cannot reach $site. The installation downloads from there; ask for this address to be opened."
+  for site in https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://docker.gitea.com/v2/ https://pypi.org/simple/pip/ \
+    https://files.pythonhosted.org https://github.com https://galaxy.ansible.com https://registry.opentofu.org http://deb.debian.org; do
+    code=0
+    curl -s -o /dev/null -m 15 "$site" || code=$?
+    [ "$code" != 60 ] || fail "$site shows a certificate this server does not trust. Add your company's certificate authority first: docs/setup.md, Company certificates."
+    [ "$code" = 0 ] || fail "cannot reach $site. The installation downloads from there: have it opened, or name your proxy (HTTPS_PROXY=http://... sh setup.sh)."
   done
 }
 
 packages() {
   if ! command -v docker > /dev/null || ! docker compose version > /dev/null 2>&1; then
     say 'Installing Docker from Ubuntu'
-    as_root env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sh -c \
+    as_root env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a ${proxy:+"http_proxy=$proxy" "https_proxy=$proxy"} sh -c \
       'apt-get -qq update && apt-get -qq -y --no-install-recommends install docker.io docker-buildx docker-compose-v2 git curl openssl openssh-client python3 > /dev/null'
+  fi
+  unit=/etc/systemd/system/docker.service.d/netops-proxy.conf
+  if [ -n "$proxy" ]; then
+    want=$(printf '[Service]\nEnvironment="HTTPS_PROXY=%s" "HTTP_PROXY=%s" "NO_PROXY=%s"' "$proxy" "$proxy" "$NO_PROXY")
+    if [ "$(cat "$unit" 2> /dev/null)" != "$want" ]; then
+      as_root mkdir -p "${unit%/*}"
+      printf '%s\n' "$want" | as_root tee "$unit" > /dev/null
+      as_root systemctl daemon-reload
+      as_root systemctl restart docker
+    fi
   fi
   as_root systemctl enable --quiet --now docker
   if ! docker info > /dev/null 2>&1; then
@@ -105,6 +127,11 @@ UNIT
 if [ "$action" = upkeep ]; then
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup upkeep
 fi
+if [ "$action" = upgrade ]; then
+  [ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
+  PYTHONPATH=$PWD state/venv/bin/python -m tools.setup fetch
+  exec sh setup.sh install # the script of the new version
+fi
 if [ "$action" != onboard ]; then
   suitable
   [ "$action" != check ] || { echo 'This server is suitable.'; exit 0; }
@@ -117,6 +144,7 @@ if [ "$action" != onboard ]; then
   export EDGE_LAN_ADDRESS
   # This replaces the script it was started from, so nothing here may follow it.
   [ "$action" != restore ] || PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup restore "$folder"
+  [ "$action" != rollback ] || PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup rollback
   PYTHONPATH=$PWD state/venv/bin/python -m tools.setup install
 fi
 [ "$action" != install ] || exit 0

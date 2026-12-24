@@ -7,7 +7,7 @@
 # Prerequisite: state/foundation/caddy-root.crt (foundation.sh exports it from Caddy).
 services:
   runner:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: built-outbound}
     profiles: [jobs]
     build:
       context: ../..
@@ -29,8 +29,6 @@ services:
       - inventory:/srv/inventory:ro
       - {type: bind, source: '${NETOPS_OBSERVATIONS_DIR:-../../state/published}', target: /srv/observations, read_only: true}
       - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
-      # What HTTPS calls of the jobs trust: public, company and platform authorities (written by foundation.sh up).
-      - {type: bind, source: '${CA_BUNDLE:-../../state/foundation/ca-bundle.crt}', target: /etc/netops/ca-bundle.crt, read_only: true, bind: {create_host_path: false}}
     healthcheck:
       # Healthy once registered (token saved) and the runner process is alive; [t] keeps pgrep from matching itself.
       test: [CMD-SHELL, 'test -s /var/lib/semaphore/runner_token.txt && pgrep -f "semaphore runner star[t]" >/dev/null']
@@ -38,6 +36,8 @@ services:
       start_period: 30s
       retries: 4
 volumes: {runner: {}, inventory: {}}
+secrets:
+  company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
 networks:
   mgmt:
     name: ${MGMT_NETWORK:-netops-mgmt}

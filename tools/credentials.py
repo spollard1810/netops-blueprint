@@ -1,7 +1,9 @@
 """Reader for automation/secrets.yml (the single list of job credentials) and the OpenBao policies built from it.
 
-`python -m tools.credentials mount | policy read|write|collector|editor|admin | paths` is called by automation/openbao.sh.
-Policies: read = every path except */write (project NetOps), write = every path (project NetOps write),
+`python -m tools.credentials mount | policy read|auto|write|collector|editor|admin | paths` is called by
+automation/openbao.sh.
+Policies: read = every path except */write (project NetOps), auto = only what the jobs that run by themselves need, never
+a switch login (project NetOps automatic), write = every path (project NetOps write),
 collector = feed-source credentials for `netopsctl sync`, editor = may store values but never read them back,
 admin = everything, for the people who run the platform (instead of the first root token, which is deleted).
 """
@@ -13,6 +15,7 @@ from pathlib import Path
 import yaml
 
 FILE = Path(__file__).resolve().parents[1] / "automation" / "secrets.yml"
+CATALOG = FILE.with_name("catalog.yml")
 PATH = re.compile(r"[a-z0-9-]+/(?:[a-z0-9-]+|\{recorder\})")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*(?:\{RECORDER\}[A-Z0-9_]*)?")
 FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@(?:file|optional))?")
@@ -50,6 +53,20 @@ def job_paths(doc, job, plan=False):
     return result
 
 
+def automatic(doc, catalog=CATALOG):
+    """Paths of the jobs whose approval is a reviewed file: anyone who may merge can change what they do."""
+    jobs = yaml.safe_load(Path(catalog).read_text(encoding="utf-8"))["jobs"]
+    paths = set()
+    for name, job in jobs.items():
+        if job.get("approval") == "reviewed-policy-file":
+            paths.update(doc["jobs"][name])
+            if "playbook" in job:  # reconcile plans when its file says so
+                paths.update(job_paths(doc, name, plan=True))
+    if found := sorted(path for path in paths if path.startswith("devices/")):
+        raise ValueError(f"jobs that run by themselves may not log in to switches: {found}")
+    return sorted(paths)
+
+
 def _glob(path):
     return path.replace("{recorder}", "*")
 
@@ -65,6 +82,8 @@ def policy(doc, role):
             for p in doc["paths"]
             if role == "write" or not p.endswith("/write")
         ]
+    elif role == "auto":
+        lines = [rule.format(mount, _glob(p), '"read"') for p in automatic(doc)]
     elif role == "collector":
         lines = [rule.format(mount, doc["collector"] + "/*", '"read"')]
     elif role == "editor":
@@ -77,7 +96,7 @@ def policy(doc, role):
             'path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }'
         ]
     else:
-        raise ValueError("role is read, write, collector, editor or admin")
+        raise ValueError("role is read, auto, write, collector, editor or admin")
     return "\n".join(lines) + "\n"
 
 
@@ -92,5 +111,5 @@ if __name__ == "__main__":
         print(policy(cfg, sys.argv[2]), end="")
     else:
         raise SystemExit(
-            "usage: python -m tools.credentials mount | paths | policy read|write|collector|editor|admin"
+            "usage: python -m tools.credentials mount | paths | policy read|auto|write|collector|editor|admin"
         )

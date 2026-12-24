@@ -3,7 +3,7 @@
 NetBox Branching on its own lets anyone with edit rights change main directly; forcing changes into a branch is
 the commercial NetBox Changes plugin (`protect_main`). This closes that one gap for the data NetBox pushes:
 
-  dcim.Interface   description, enabled, 802.1Q mode, untagged VLAN, tagged VLANs
+  dcim.Interface   name, management only, description, enabled, 802.1Q mode, untagged VLAN, tagged VLANs
   ipam.VLAN        any create, change or delete
 
 Only devices the platform pushes to are covered: a cloud-managed router (Prisma SD-WAN) is changed in its cloud, and
@@ -19,7 +19,8 @@ from utilities.exceptions import AbortRequest
 
 from netops_inventory.model import PLATFORMS
 
-INTERFACE_FIELDS = ("description", "enabled", "mode", "untagged_vlan_id")
+# A push finds a port by its name, and leaves "Management only" ports out: renaming two ports swaps their intent.
+INTERFACE_FIELDS = ("description", "enabled", "mode", "untagged_vlan_id", "name", "mgmt_only")
 MESSAGE = (
     "{what} is NetBox intent that a push sends to the switch: change it in a branch "
     "(Branches > create or activate one), then merge the branch."
@@ -69,7 +70,9 @@ def _interface_saved(sender, instance, raw=False, **kwargs):
     before = sender.objects.filter(pk=instance.pk).values(*INTERFACE_FIELDS).first()
     if before and any(before[field] != getattr(instance, field) for field in INTERFACE_FIELDS):
         raise AbortRequest(
-            MESSAGE.format(what=f"The description, state or VLANs of {instance.device} {instance}")
+            MESSAGE.format(
+                what=f"The name, description, state or VLANs of {instance.device} {instance}"
+            )
         )
 
 

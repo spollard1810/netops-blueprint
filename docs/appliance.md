@@ -33,7 +33,7 @@ Then, in order:
 ```sh
 sudo sh /srv/netops/automation/openbao.sh init
 sudo netopsctl policies
-sudo netopsctl approle read && sudo netopsctl approle write && sudo netopsctl approle collector
+sudo netopsctl approle read && sudo netopsctl approle auto && sudo netopsctl approle write && sudo netopsctl approle collector
 sudo netopsctl jobs plan && sudo netopsctl jobs apply <sha256>
 sudo netopsctl verify
 ```
@@ -70,7 +70,7 @@ collection keeps the previous file. Inspect NetBox → Data Sources → Network 
 
 ## SolarWinds reconciliation
 
-The `reconcile` job in Semaphore project NetOps write reads `inventory/reconcile.yml` (copy
+The `reconcile` job in Semaphore project NetOps automatic reads `inventory/reconcile.yml` (copy
 `examples/appliance/reconcile.yml`): one Orion authority, separate read and write credentials
 (`solarwinds/read`, `solarwinds/write`), a bounded allowlist and `mode: plan` first. Its schedule ships disabled
 (`schedules` in `gitops/semaphore/variables.tf`).

@@ -21,10 +21,12 @@ the templates from it. Add a job there (argv, survey, optional schedule) and its
 
 - **NetOps**: every read job, and `<job> plan` for each writer. Plans run with read-only credentials and have no
   approval question. Everyone who operates the network is a member (task runner).
-- **NetOps write**: `<job>` apply templates (approval question required) and `reconcile`. Only privileged accounts
+- **NetOps automatic**: jobs approved by a reviewed file (imports, API backups, `reconcile`). They run by schedule from
+  `main`, so whoever may merge decides what they do; their OpenBao login therefore never reaches a switch login.
+- **NetOps write**: `<job>` apply templates (approval question required), nothing scheduled. Only privileged accounts
   are task runners here. The apply recomputes the plan and refuses unless the approval equals that plan's SHA256.
 - Each project has one variable group `openbao` (`BAO_ADDR`, `BAO_CACERT`, `BAO_ROLE_ID`; `BAO_SECRET_ID` is typed in
-  the UI). The read project's AppRole can read only `*/read` paths; the write project's can read both.
+  the UI). What each project's AppRole can read: header of `automation/secrets.yml`.
 
 Semaphore Community has no workflows: a writer is two launches (plan in NetOps, apply in NetOps write with the plan's
 SHA256), both of a change already merged to `main`. `register` then `solarwinds_add` are likewise two launches; pass
@@ -42,7 +44,7 @@ sh automation/semaphore-objects.sh apply <sha256>     # applies exactly the revi
 Site settings (Gitea URL, OpenBao address, AppRole role IDs, `schedules`) go in
 `state/gitops/semaphore.tfvars` on the host; defaults are in `semaphore/variables.tf`. After the first apply, type
 the Gitea read token into each project's `gitea read token` key and `BAO_SECRET_ID` into each `openbao` variable
-group (`sh automation/openbao.sh approle read|write` prints them). OpenTofu never resets those two values.
+group (`sh automation/openbao.sh approle read|auto|write` prints them). OpenTofu never resets those two values.
 
 NetBox:
 

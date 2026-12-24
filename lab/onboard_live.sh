@@ -132,7 +132,7 @@ printf '{"url": "https://solarwinds.netops.internal:17774", "username": "import"
 
 job NetOps onboard_check
 ! has netbox "select 1 from dcim_device where name='$name'" || { echo 'FAIL the check wrote to NetBox' >&2; exit 1; }
-job 'NetOps write' onboard
+job 'NetOps automatic' onboard
 expect 'NetBox has it, placed at its site' has netbox \
   "select 1 from dcim_device d join dcim_site s on s.id=d.site_id join dcim_location l on l.id=d.location_id where d.name='$name' and s.slug='lab' and l.name='Rack room'"
 expect 'it is on the device list' listed

@@ -18,8 +18,8 @@ FILE = ROOT / "automation" / "access.yml"
 if not FILE.exists():  # not installed yet: setup.sh starts from this one
     FILE = ROOT / "examples" / "access.yml"
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,127}")
-READ, WRITE = "NetOps", "NetOps write"
-PROJECTS = {"read": READ, "write": WRITE}
+READ, AUTO, WRITE = "NetOps", "NetOps automatic", "NetOps write"
+PROJECTS = {"read": READ, "auto": AUTO, "write": WRITE}
 
 
 def load(path=FILE):
@@ -52,7 +52,7 @@ def load(path=FILE):
     for account in viewers:
         claim(account, "viewers")
     for account, projects in services.items():
-        if not isinstance(projects, list) or not projects or set(projects) - set(PROJECTS):
+        if not isinstance(projects, list) or not projects or set(projects) - {"read", "write"}:
             raise ValueError(f"service {account}: projects must be a non-empty list of read, write")
         claim(account, "services")
     return doc
@@ -65,7 +65,7 @@ def members(doc):
     write = {
         roles["privileged"]: "task_runner" for roles in doc["people"].values() if "privileged" in roles
     }
-    out = {READ: read, WRITE: write}
+    out = {READ: read, AUTO: dict(write), WRITE: write}
     for account, projects in doc["services"].items():
         for project in projects:
             out[PROJECTS[project]][account] = "task_runner"

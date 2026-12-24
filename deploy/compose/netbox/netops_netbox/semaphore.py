@@ -15,7 +15,8 @@ from pathlib import Path
 
 from django.conf import settings
 
-RUNNING = ("waiting", "starting", "running", "waiting_confirmation")
+QUEUED = ("waiting", "starting", "waiting_confirmation")
+RUNNING = (*QUEUED, "running")
 DIGEST = re.compile(r'"sha256": "([0-9a-f]{64})"')
 
 
@@ -45,7 +46,8 @@ def _call(method, path, body=None):
 
 
 def run(project, template, answers, message, timeout=900):
-    """Run one task template with survey answers; return {status, output lines, url}."""
+    """Run one task template with survey answers; return {status, output lines, url}. A task that did not start in time
+    is cancelled; one that is already at work is left alone and its status is `running`."""
     pid = next((p["id"] for p in _call("GET", "/projects") if p["name"] == project), None)
     if pid is None:
         raise RuntimeError(f"Semaphore project {project!r} is not visible to the netbox account")
@@ -64,10 +66,14 @@ def run(project, template, answers, message, timeout=900):
     while status in RUNNING and time.monotonic() < deadline:
         time.sleep(3)
         status = _call("GET", f"/project/{pid}/tasks/{task['id']}")["status"]
+    if status in QUEUED:
+        # Nobody waits for it any more, so it must not start later.
+        _call("POST", f"/project/{pid}/tasks/{task['id']}/stop", {"force": True})
+        status = f"cancelled: not started within {timeout} s, other jobs were running"
     output = [line["output"] for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output")]
     public = _config()["semaphore_url"].rstrip("/")
     return {
-        "status": status if status not in RUNNING else f"still {status} after {timeout}s",
+        "status": status,
         "output": output,
         "url": f"{public}/project/{pid}/history",
         "task": task["id"],

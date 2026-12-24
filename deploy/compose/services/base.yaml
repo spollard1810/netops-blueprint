@@ -1,4 +1,11 @@
 # Shared defaults, pulled in with `extends`. Never started on its own: this file is not included.
+#   runtime         every service
+#   built           an image built here
+#   outbound        talks to the internet: company proxy (NETOPS_PROXY in compose.env, written by setup.sh) and
+#                   company certificates. No other service gets the proxy: what is inside must never go through it.
+#   built-outbound  both
+# A file that uses `built` also needs the top-level secret `company-ca`. Builds see it in place of the image's own list
+# of authorities (Dockerfiles: --mount=type=secret,id=company-ca); nothing of it stays in the image.
 services:
   runtime:
     restart: unless-stopped
@@ -6,3 +13,30 @@ services:
     pids_limit: 256
     mem_limit: 512m
     cpus: 0.50
+  built:
+    extends: {service: runtime}
+    build: &build
+      secrets: [company-ca]
+      args: &proxy
+        HTTPS_PROXY: ${NETOPS_PROXY:-}
+        https_proxy: ${NETOPS_PROXY:-}
+        HTTP_PROXY: ${NETOPS_PROXY:-}
+        http_proxy: ${NETOPS_PROXY:-}
+        NO_PROXY: ${NETOPS_NO_PROXY:-}
+        no_proxy: ${NETOPS_NO_PROXY:-}
+  outbound:
+    extends: {service: runtime}
+    environment: &outbound
+      <<: *proxy
+      # Go, OpenSSL and uv read it; git and curl need GIT_SSL_CAINFO and CURL_CA_BUNDLE.
+      SSL_CERT_FILE: /etc/netops/ca-bundle.crt
+      GIT_SSL_CAINFO: /etc/netops/ca-bundle.crt
+      CURL_CA_BUNDLE: /etc/netops/ca-bundle.crt
+    volumes: &bundle
+      # Public, company and platform authorities (written by foundation.sh up).
+      - {type: bind, source: '${CA_BUNDLE:-../../state/foundation/ca-bundle.crt}', target: /etc/netops/ca-bundle.crt, read_only: true, bind: {create_host_path: false}}
+  built-outbound:
+    extends: {service: runtime}
+    build: *build
+    environment: *outbound
+    volumes: *bundle

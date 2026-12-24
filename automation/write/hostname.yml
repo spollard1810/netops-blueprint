@@ -19,25 +19,33 @@
     secrets_plan: "{{ approval | default('') == '' }}"
     write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
   tasks:
-    - name: Validate the launch answers against the catalog
-      ansible.builtin.include_tasks: ../_survey.yml
-      vars:
-        survey_job: "{{ secrets_job }}"
-    - name: Fetch the device login and tool credentials from OpenBao
-      ansible.builtin.include_tasks: ../_secrets.yml
-    - name: Name the reviewed target and add it with its login
-      ansible.builtin.include_tasks: _target.yml
-    - name: Capture the device state
-      ansible.builtin.include_tasks: _observe.yml
-    - name: Let netops review the captured state
-      ansible.builtin.include_tasks: _gate.yml
-    - name: Publish the plan and the digest the apply must supply
-      ansible.builtin.debug:
-        msg:
-          sha256: "{{ write_result.sha256 }}"
-          converged: "{{ write_result.converged }}"
-          backup: "{{ write_result.backup }}"
-          plan: "{{ write_result.plan }}"
+    - name: Plan with the credentials, and remove their files if anything fails
+      block:
+        - name: Validate the launch answers against the catalog
+          ansible.builtin.include_tasks: ../_survey.yml
+          vars:
+            survey_job: "{{ secrets_job }}"
+        - name: Fetch the device login and tool credentials from OpenBao
+          ansible.builtin.include_tasks: ../_secrets.yml
+        - name: Name the reviewed target and add it with its login
+          ansible.builtin.include_tasks: _target.yml
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops review the captured state
+          ansible.builtin.include_tasks: _gate.yml
+        - name: Publish the plan and the digest the apply must supply
+          ansible.builtin.debug:
+            msg:
+              sha256: "{{ write_result.sha256 }}"
+              converged: "{{ write_result.converged }}"
+              backup: "{{ write_result.backup }}"
+              plan: "{{ write_result.plan }}"
+      rescue:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: ../_secrets_clean.yml
+        - name: Report what failed
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
 
 - name: Write the hostname on the single reviewed switch
   hosts: write_target
@@ -49,68 +57,78 @@
     write: "{{ write_plan.write }}"
     apply: "{{ write_approve | length > 0 }}"
   tasks:
-    - name: Refuse when running already differs from startup
-      ansible.builtin.include_tasks: _persist.yml
-
-    - name: Nothing to do
-      ansible.builtin.meta: end_host
-      when: write_plan.converged
-
-    - name: Refuse to write if the configuration moved since it was archived
-      when: apply
+    - name: Change the switch, and remove the credential files if anything fails
       block:
-        - name: Capture the device state
-          ansible.builtin.include_tasks: _observe.yml
-        - name: Refuse to write if the configuration moved since it was archived
-          ansible.builtin.assert:
-            that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
-            fail_msg: configuration drift during backup; replan
-
-    - name: Apply (or diff) with the platform module
-      check_mode: "{{ not apply }}"
-      diff: true
-      block:
-        - name: Set the hostname on IOS (ios_hostname)
-          when: write.platform == 'ios'
-          cisco.ios.ios_hostname:
-            config: {hostname: "{{ write.hostname }}"}
-            state: merged
-        - name: Set the hostname on NX-OS (nxos_hostname)
-          when: write.platform == 'nxos'
-          cisco.nxos.nxos_hostname:
-            config: {hostname: "{{ write.hostname }}"}
-            state: merged
-        - name: Set the hostname on EOS (eos_hostname)
-          when: write.platform == 'eos'
-          arista.eos.eos_hostname:
-            config: {hostname: "{{ write.hostname }}"}
-            state: merged
-        # No hostname resource module exists for the Aruba collections; send the reviewed line.
-        - name: Set the hostname on AOS-CX (aoscx_config)
-          when: write.platform == 'aoscx'
-          arubanetworks.aoscx.aoscx_config:
-            lines: "{{ write.lines }}"
-        - name: Set the hostname on AOS-Switch (arubaoss_config)
-          when: write.platform == 'aos'
-          arubanetworks.aos_switch.arubaoss_config:
-            lines: "{{ write.lines }}"
-
-    - name: Read back and require the reviewed hostname
-      when: apply
-      block:
-        - name: Capture the device state
-          ansible.builtin.include_tasks: _observe.yml
-        - name: Let netops review the captured state
-          ansible.builtin.include_tasks: _gate.yml
-          vars:
-            gate_flags: [--verify]
-        - name: Save the verified change to startup
+        - name: Refuse when running already differs from startup
           ansible.builtin.include_tasks: _persist.yml
+
+        - name: Nothing to do
+          ansible.builtin.meta: end_host
+          when: write_plan.converged
+
+        - name: Refuse to write if the configuration moved since it was archived
+          when: apply
+          block:
+            - name: Capture the device state
+              ansible.builtin.include_tasks: _observe.yml
+            - name: Refuse to write if the configuration moved since it was archived
+              ansible.builtin.assert:
+                that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
+                fail_msg: configuration drift during backup; replan
+
+        - name: Apply (or diff) with the platform module
+          check_mode: "{{ not apply }}"
+          diff: true
+          block:
+            - name: Set the hostname on IOS (ios_hostname)
+              when: write.platform == 'ios'
+              cisco.ios.ios_hostname:
+                config: {hostname: "{{ write.hostname }}"}
+                state: merged
+            - name: Set the hostname on NX-OS (nxos_hostname)
+              when: write.platform == 'nxos'
+              cisco.nxos.nxos_hostname:
+                config: {hostname: "{{ write.hostname }}"}
+                state: merged
+            - name: Set the hostname on EOS (eos_hostname)
+              when: write.platform == 'eos'
+              arista.eos.eos_hostname:
+                config: {hostname: "{{ write.hostname }}"}
+                state: merged
+            # No hostname resource module exists for the Aruba collections; send the reviewed line.
+            - name: Set the hostname on AOS-CX (aoscx_config)
+              when: write.platform == 'aoscx'
+              arubanetworks.aoscx.aoscx_config:
+                lines: "{{ write.lines }}"
+            - name: Set the hostname on AOS-Switch (arubaoss_config)
+              when: write.platform == 'aos'
+              arubanetworks.aos_switch.arubaoss_config:
+                lines: "{{ write.lines }}"
+
+        - name: Read back and require the reviewed hostname
+          when: apply
+          block:
+            - name: Capture the device state
+              ansible.builtin.include_tasks: _observe.yml
+            - name: Let netops review the captured state
+              ansible.builtin.include_tasks: _gate.yml
+              vars:
+                gate_flags: [--verify]
+            - name: Save the verified change to startup
+              ansible.builtin.include_tasks: _persist.yml
+              vars:
+                persist_save: true
+            - name: Show the verified result
+              ansible.builtin.debug:
+                msg: "{{ write_result | combine({'saved': true}) }}"
+      rescue:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: ../_secrets_clean.yml
           vars:
-            persist_save: true
-        - name: Show the verified result
-          ansible.builtin.debug:
-            msg: "{{ write_result | combine({'saved': true}) }}"
+            secrets_dir: "{{ hostvars['localhost'].secrets_dir | default({}) }}"
+        - name: Report what failed
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
 
 - name: Remove credential files
   hosts: localhost

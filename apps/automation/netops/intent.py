@@ -44,6 +44,11 @@ def rendered(device, facts):
             f"NetBox has serial {found.get('serial') or '(none)'} for {device.name}, the switch reports "
             f"{facts.serial}: sync the device first"
         )
+    if sections.MANAGED not in {tag["slug"] for tag in found.get("tags") or []}:
+        raise Refused(
+            f"{device.name} has no merged baseline (tag {sections.MANAGED}), so a push would remove what NetBox does "
+            "not know: run automation/intent-baseline.sh for it and merge that branch first"
+        )
     result = api.api("POST", f"dcim/devices/{found['id']}/render-config", json={})
     if not isinstance(result, dict) or not isinstance(result.get("content"), str):
         raise ValueError("NetBox did not render a configuration")
@@ -54,7 +59,9 @@ def _refuse_unsafe(changes):
     for item in changes:
         for line in item["parents"] + item["lines"]:
             if not SAFE_LINE.fullmatch(line.strip()):
-                raise Refused(f"refusing to send {line.strip()!r}: only printable ASCII without '?'")
+                raise Refused(
+                    f"refusing to send {line.strip()[:80]!r}: at most 240 characters, only printable ASCII without '?'"
+                )
 
 
 def push(device, raw, approval=None, *, verify=False, render=None):
@@ -65,7 +72,11 @@ def push(device, raw, approval=None, *, verify=False, render=None):
     facts, config = change.observed(device, raw)
     intended = (render or rendered)(device, facts)
     try:
-        result = sections.plan(device.platform, standard(device.platform), config.decode(), intended)
+        result = sections.plan(
+            *(device.platform, standard(device.platform), config.decode(), intended),
+            address=device.address,
+            uplinks=device.transit_ports,
+        )
     except ValueError as error:
         raise Refused(str(error)) from None
     _refuse_unsafe(result["changes"])

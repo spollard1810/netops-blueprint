@@ -45,6 +45,7 @@ x-nb: &nb
 services:
   netbox:
     <<: *nb
+    extends: {file: services/base.yaml, service: built}
     build:
       context: ../..
       dockerfile: deploy/compose/netbox/Dockerfile
@@ -103,4 +104,5 @@ services:
       retries: 6
 volumes: {media: {}, inventory: {}, syslog: {}}
 secrets:
+  company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
   netbox_semaphore_token: {file: '${NETBOX_SECRETS_DIR:-../../state/netbox-secrets}/semaphore-token'}

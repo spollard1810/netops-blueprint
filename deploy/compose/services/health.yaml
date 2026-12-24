@@ -1,6 +1,6 @@
 services:
   health:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: outbound}
     profiles: [health]
     image: twinproduction/gatus:v5.31.0@sha256:3a432fcc2826b8eb2b38caceb83e7777fda139b8058b1d022c73a82be7342682
     mem_limit: 128m

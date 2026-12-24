@@ -3,7 +3,8 @@
 #
 # Each person has a daily account and, if they run changes, a separate privileged account:
 #   operator     Task Runner in project "NetOps": read jobs and every writer's `<job> plan`
-#   privileged   Task Runner in project "NetOps write": the apply templates. Elevating = signing in with this account
+#   privileged   Task Runner in projects "NetOps write" (the apply templates) and "NetOps automatic" (imports and
+#                reconciliation, which also run by themselves). Elevating = signing in with this account
 #                (with Okta: a second Okta identity, e.g. jdoe-adm, under a stricter sign-in policy)
 # viewers        Guest (read-only) in project "NetOps"
 #

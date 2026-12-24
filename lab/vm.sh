@@ -6,6 +6,9 @@
 #   sh lab/vm.sh reboot 24.04
 #   sh lab/vm.sh down 24.04        stop and delete it
 # The server reaches whatever this host reaches, so also the lab switches. VM_DIR: where disks go (default ~/netops-vms).
+# VM_PROXY=3128 sh lab/vm.sh up ...   a server without internet: only this host's port 3128, as http://10.0.2.100:3128.
+#   A proxy that also inspects TLS, like many companies have:
+#   docker run -d --name lab-proxy -p 127.0.0.1:3128:8080 mitmproxy/mitmproxy mitmdump --set stream_large_bodies=1m
 set -eu
 cd "$(dirname "$0")/.."
 verb=${1:?up|ssh|put|reboot|down} version=${2:?24.04 or 26.04}
@@ -19,10 +22,12 @@ on() {
     -o ConnectTimeout=5 -o ServerAliveInterval=30 netadmin@127.0.0.1 "$@"
 }
 boot() {
+  only=
+  [ ! -s "$dir/proxy" ] || only=",restrict=on,guestfwd=tcp:10.0.2.100:3128-cmd:nc 127.0.0.1 $(cat "$dir/proxy")"
   qemu-system-x86_64 -name "netops-$version" -enable-kvm -cpu host -smp 6 -m 20480 -display none -daemonize \
     -pidfile "$dir/pid" -serial "file:$dir/console.log" \
     -drive "file=$dir/disk.qcow2,if=virtio,discard=unmap" -drive "file=$dir/seed.iso,if=virtio,media=cdrom" \
-    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$((port + 1))-:8001"
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$((port + 1))-:8001$only"
 }
 answers() {
   tries=0
@@ -62,6 +67,7 @@ users:
     ssh_authorized_keys: ["$(cat "$key.pub")"]
 EOF
     genisoimage -quiet -output "$dir/seed.iso" -volid cidata -joliet -rock "$dir/user-data" "$dir/meta-data"
+    printf '%s' "${VM_PROXY:-}" > "$dir/proxy"
     boot
     answers
     on 'cloud-init status --wait > /dev/null; . /etc/os-release; echo "$PRETTY_NAME, $(nproc) CPUs, $(free -g | awk "/Mem/{print \$2}") GB"' ;;

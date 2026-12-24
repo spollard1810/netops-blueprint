@@ -5,7 +5,7 @@
 # (services/gitea.yaml), and keeps its identity in the `ci` volume. Settings: ci/config.yaml.
 services:
   ci:
-    extends: {file: services/base.yaml, service: runtime}
+    extends: {file: services/base.yaml, service: built-outbound}
     profiles: [ci]
     build:
       context: ../..
@@ -32,3 +32,5 @@ services:
       start_period: 60s
       retries: 4
 volumes: {ci: {}}
+secrets:
+  company-ca: {file: /etc/ssl/certs/ca-certificates.crt}

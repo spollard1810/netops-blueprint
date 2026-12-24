@@ -20,7 +20,8 @@ COPY connectors /opt/netbox/netbox/connectors
 # The device list (netops_netbox/device_list.py): a new volume takes over this directory's owner and mode.
 RUN install -d -m 2775 -g root /srv/inventory
 COPY deploy/compose/netbox/scripts/netops.py /opt/netbox/netbox/scripts/netops.py
-RUN uv pip install --no-cache --python /opt/netbox/venv/bin/python --require-hashes --no-deps \
+RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv pip install --no-cache --python /opt/netbox/venv/bin/python --require-hashes --no-deps \
       -r /tmp/plugin-requirements.txt \
  && uv pip check --python /opt/netbox/venv/bin/python \
  && rm /usr/local/bin/uv /tmp/plugin-requirements.txt \

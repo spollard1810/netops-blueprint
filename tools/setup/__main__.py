@@ -1,4 +1,4 @@
-"""python -m tools.setup install | onboard [--answers FILE] | upkeep | restore FOLDER   (started by setup.sh)
+"""python -m tools.setup install | fetch | onboard [--answers FILE] | upkeep | restore FOLDER | rollback   (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
 --answers runs the onboarding without screens from a JSON file ("-" for stdin): {"step": {"field": "value"}}.
@@ -19,6 +19,10 @@ def main(arguments):
             from .install import install
 
             install()
+        case ["fetch"]:
+            from .install import fetch
+
+            fetch()
         case ["onboard"]:
             from .screens import Onboarding
 
@@ -34,12 +38,16 @@ def main(arguments):
             with alone() as free:
                 if free:
                     upkeep()
-        case ["restore", folder]:
-            from .upkeep import alone, restore
+        case ["restore", _] | ["rollback"]:
+            from .upkeep import alone, restore, vacate
 
-            password = os.environ.get("BACKUP_PASSWORD") or getpass.getpass("Backup password: ")
             with alone(wait=True):
-                restore(folder, password)
+                if arguments[0] == "rollback":
+                    where, password = vacate()
+                else:
+                    where = arguments[1]
+                    password = os.environ.get("BACKUP_PASSWORD") or getpass.getpass("Backup password: ")
+                restore(where, password)
             # The restored version installs itself; everything it finds done, it leaves.
             return subprocess.call(["sh", "setup.sh", "install"], cwd=ROOT)
         case ["store"]:

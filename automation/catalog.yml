@@ -28,6 +28,8 @@ surveys:
 #   access/scope/target/output   what the job may touch (read: no device credential; write/archive: reviewed change)
 #   approval: plan-sha256        a writer: Semaphore gets `<job> plan` in project NetOps (read-only credentials, no
 #                                approval question) and `<job>` in project NetOps write (approval question required)
+#   approval: reviewed-policy-file   runs without a question in project NetOps automatic: what was merged is approved.
+#                                Its OpenBao login never reaches a switch login (tools/credentials.py `automatic`)
 #   survey                       names from `surveys:`, in launch-form order
 #   argv                         netops arguments, run as `netops --inventory <inventory> <argv>` plus
 #                                `--approve <sha256>` when given. Jinja sees the survey variables and `observations_dir`

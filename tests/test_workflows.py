@@ -90,8 +90,11 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(
                 collectors.switch_facts(d.platform, *SWITCH[d.platform]), Facts(**RAW[d.name])
             )
+        # A stack prints model and serial once per member; the active switch is first and names the device.
+        stack = SWITCH["ios"][0] + "\nSwitch 02\nModel Number : C9300-48P\nSystem Serial Number : B"
+        self.assertEqual(collectors.switch_facts("ios", stack), Facts(**RAW[DEV[0].name]))
         with self.assertRaises(ValueError):
-            collectors.switch_facts("ios", SWITCH["ios"][0] + "\nSystem Serial Number : B")
+            collectors.switch_facts("ios", "Cisco IOS XE Software, Version 17.12.4\nModel Number : X")
         # vEOS 4.23 (lab switch): the model line has no "Arista" prefix.
         veos = " vEOS\nHardware version:    \nSerial number:       LABSW1000001\n\nSoftware image version: 4.23.2.1F\n"
         self.assertEqual(

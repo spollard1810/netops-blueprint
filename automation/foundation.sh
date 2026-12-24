@@ -41,11 +41,13 @@ if [ "$1" = init ]; then
   mkdir -p "$state"
   (cd "$state" && sh ../../deploy/compose/generate-env.sh)
   # EDGE_LAN_ADDRESS (from the environment): the address of this host people open the web pages on; empty = local only.
+  # NETOPS_PROXY, NETOPS_NO_PROXY: the company's web proxy for what must reach the internet, and what never goes there.
   printf '%s\n' "COMPOSE_PROJECT_NAME=netops-poc-$(openssl rand -hex 8)" \
     'COMPOSE_PROFILES=git,netbox,netdisco,jobs,secrets,edge,health,ci' \
     'GITEA_URL=https://gitea.netops.internal:8443/' \
     'BACKUP_REMOTE=ssh://git@gitea:22/network/config-archive.git' \
-    'OXIDIZED_SECRETS=../../state/oxidized/secrets' "EDGE_LAN_ADDRESS=${EDGE_LAN_ADDRESS:-}" >> "$state/.env"
+    'OXIDIZED_SECRETS=../../state/oxidized/secrets' "EDGE_LAN_ADDRESS=${EDGE_LAN_ADDRESS:-}" \
+    "NETOPS_PROXY=${NETOPS_PROXY:-}" "NETOPS_NO_PROXY=${NETOPS_NO_PROXY:-}" >> "$state/.env"
   mv "$state/.env" "$file"
   echo "Escrow $file privately: it is the only copy of the service passwords."
 fi

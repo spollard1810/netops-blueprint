@@ -11,7 +11,8 @@ send means NetBox now matches the switch) and merge it; that merge is the approv
 
 VLANs are site data. A VLAN becomes a site VLAN only when every listed switch of that site has it, with the same
 name; any other VLAN is reported as out of standard (a push would remove it). A port that uses such a VLAN is
-refused: decide on the VLAN first. Ports the switch has and NetBox lacks are created (type "other"); NetBox ports
+refused: decide on the VLAN first. So is a port in a `dynamic` mode. A switch CloudVision manages is refused.
+The branch also gives each device the tag that allows Plan and Push (sections.MANAGED). Ports the switch has and NetBox lacks are created (type "other"); NetBox ports
 the switch lacks are reported.
 """
 
@@ -73,7 +74,10 @@ def observed(device):
 
 
 def parse(owned):
-    """{vlans: {vid: name}, ports: {name: {description, enabled, mode, untagged, tagged}}} from owned blocks."""
+    """{vlans: {vid: name}, ports: {name: {description, enabled, mode, untagged, tagged}}, dynamic: [port], implicit:
+    [port]} from owned blocks. dynamic: the switch negotiates the mode, which NetBox cannot express. implicit: an
+    access VLAN without a mode line, so a push would add `switchport mode access` (IOS)."""
+    dynamic, implicit = [], []
     vlans, ports = {}, {}
     for block in sections.heads(owned.get("vlans", [])):
         vid = int(block[0].split()[1])
@@ -106,8 +110,13 @@ def parse(owned):
             # IOS prints `switchport mode access` alone for an access port in VLAN 1 (NetBox: no untagged VLAN).
             value["mode"] = "access"
             value["untagged"] = int(settings["access vlan"]) if "access vlan" in settings else None
-        ports[block[0].split()[1]] = value
-    return {"vlans": vlans, "ports": ports}
+        name = block[0].split()[1]
+        if any(line.startswith("switchport mode dynamic") for line in lines):
+            dynamic.append(name)
+        elif "access vlan" in settings and "mode" not in settings:
+            implicit.append(name)
+        ports[name] = value
+    return {"vlans": vlans, "ports": ports, "dynamic": dynamic, "implicit": implicit}
 
 
 def main(argv):
@@ -124,8 +133,22 @@ def main(argv):
         if not nb_device:
             raise SystemExit(f"{name} is not in NetBox")
         standard = intent.standard(devices[name].platform)
-        owned = sections.owned(observed(name), standard, standard["push"])
+        config = observed(name)
+        if sections.cloudvision(devices[name].platform, config):
+            raise SystemExit(
+                f"CloudVision manages {name} (daemon TerminAttr): it cannot be pushed from here"
+            )
+        owned = sections.owned(config, standard, standard["push"])
         found[name] = {"netbox": nb_device[0], **parse(owned)}
+        if ports := found[name]["dynamic"]:
+            raise SystemExit(
+                f"{name}: these ports negotiate their mode; set `switchport mode access` or `trunk` on the switch "
+                f"first: {', '.join(ports)}"
+            )
+        if devices[name].platform == "ios" and (ports := found[name]["implicit"]):
+            problems.append(
+                f"{name}: no mode line on the switch, the first push adds `switchport mode access`: {', '.join(ports)}"
+            )
 
     by_site = {}
     for name, item in found.items():
@@ -150,6 +173,10 @@ def main(argv):
                         "first (add it to every switch of the site, or move the port)"
                     )
 
+    # The tag itself means nothing; giving it to a device happens in the branch, so the merge decides.
+    tag = nb.all("extras/tags", slug=sections.MANAGED) or [
+        nb("POST", "extras/tags/", {"name": sections.MANAGED, "slug": sections.MANAGED})
+    ]
     branch = nb(
         "POST",
         "plugins/branching/branches/",
@@ -186,6 +213,10 @@ def main(argv):
             vlan_ids[(site, vid)] = have[vid]["id"]
     for name, item in found.items():
         site, did = item["netbox"]["site"]["id"], item["netbox"]["id"]
+        tags = {row["id"] for row in item["netbox"].get("tags") or []}
+        if tag[0]["id"] not in tags:
+            nb("PATCH", f"dcim/devices/{did}/", {"tags": sorted(tags | {tag[0]["id"]})})
+            writes += 1
         have = {i["name"]: i for i in nb.all("dcim/interfaces", device_id=did)}
         for port, value in item["ports"].items():
             body = {

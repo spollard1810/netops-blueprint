@@ -22,6 +22,7 @@ from netops_netbox import jobs, preview, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
 SWITCHES = {"platform": ["eos", "ios"]}
+LONGEST = 1200  # seconds; longer than semaphore.run waits (NetBox ends a script after 300 by default)
 
 
 def _active_branch():
@@ -96,6 +97,7 @@ class PlanPush(Script):
     class Meta:
         name = "Plan push"
         description = "Read the switch and show the exact lines a push would send (read-only)"
+        job_timeout = LONGEST
         commit_default = False
         scheduling_enabled = False
 
@@ -139,6 +141,7 @@ class RefreshEndpoints(Script):
         description = (
             "Read one switch now and show what is plugged in where (nothing changes on the switch)"
         )
+        job_timeout = LONGEST
         commit_default = True
         scheduling_enabled = False
 
@@ -172,6 +175,7 @@ class Push(Script):
         description = (
             "Send the planned lines to the switch, verify, save to startup (privileged accounts)"
         )
+        job_timeout = LONGEST
         commit_default = True
         scheduling_enabled = False
 
@@ -200,6 +204,11 @@ class Push(Script):
             {"asset": device.name, "approval": data["approval"]},
             f"NetBox {user}: push {device.name} {data['approval'][:12]}",
         )
+        if result["status"] == "running":
+            self.log_warning(
+                f"The push of {device} is still at work. Follow task {result['task']}: {result['url']}"
+            )
+            return "\n".join(result["output"][-40:])
         if result["status"] != "success":
             self.log_failure(
                 f"Push failed ({result['status']}); task {result['task']}: {result['url']}"

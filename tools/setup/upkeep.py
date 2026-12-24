@@ -16,6 +16,8 @@ from pathlib import Path
 
 import requests
 
+from tools.access import PROJECTS
+
 from . import services
 from .services import (
     ROOT,
@@ -144,6 +146,39 @@ def backup():
     restic("check", "--quiet")
 
 
+def vacate():
+    """Remove this installation, so that its last backup can be restored here. Returns the folder and password of it."""
+    where, password, project = (
+        folder(),
+        settings.get("BACKUP_PASSWORD"),
+        settings.get("COMPOSE_PROJECT_NAME"),
+    )
+    found = json.loads(restic("snapshots", "--json", "latest"))
+    if not found:
+        raise Stopped(f"There is no backup in {where}")
+    print(
+        f"This installation is replaced by the backup of {found[0]['time'][:16].replace('T', ' ')} UTC."
+    )
+    print(
+        "Everything that happened after it is lost: changes in NetBox and Git, and the history of what was seen."
+    )
+    if input("Type yes to go on: ").strip().lower() != "yes":
+        raise Stopped("Nothing was changed")
+    compose("down", "--remove-orphans")
+    volumes = run(
+        "docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}"
+    )
+    if volumes.split():
+        run("docker", "volume", "rm", *volumes.split())
+    for old in STATE.iterdir():
+        if old.name not in (*NOT_KEPT, "upkeep.lock", "setup.log"):
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    git = ("git", "-c", "user.name=NetOps setup", "-c", "user.email=setup@netops.internal")
+    if run(*git, "status", "--porcelain"):
+        run(*git, "stash", "push", "--include-untracked", "-m", "before the rollback")
+    return where, password
+
+
 def restore(where, password):
     """This empty server becomes the backed-up one, with the version it ran. The old server must stay off."""
     if settings.path.exists():
@@ -242,7 +277,7 @@ def _restore_store():
 def renew():
     """New OpenBao logins for the jobs. The old ones stay valid, for jobs already running, until they expire."""
     store, semaphore = Vault(), Jobs()
-    for role, project in (("read", "NetOps"), ("write", "NetOps write")):
+    for role, project in PROJECTS.items():
         base = f"auth/approle/role/netops-{role}"
         role_id = store.bao("read", "-field=role_id", f"{base}/role-id").strip()
         secret = store.bao("write", "-field=secret_id", f"{base}/secret-id", f"ttl={VALID}").strip()
@@ -371,7 +406,7 @@ def jobs():
 
 
 def report(name, problem):
-    reply = requests.post(
+    reply = requests.post(  # setup.sh keeps 127.0.0.1 out of any proxy
         f"http://127.0.0.1:8083/api/v1/endpoints/upkeep_{name}/external",
         params={"success": str(not problem).lower(), "error": problem[:300]},
         headers={"Authorization": "Bearer " + settings.get("HEALTH_TOKEN")},

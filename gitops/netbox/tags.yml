@@ -6,3 +6,6 @@ netbox_tags:
   - {name: netdisco-approved, slug: netdisco-approved}
   - {name: mac-notify-approved, slug: mac-notify-approved}
   - {name: solarwinds-approved, slug: solarwinds-approved}
+  # Set by a merged baseline (automation/intent-baseline.sh): NetBox knows the ports and VLANs of this switch, so Plan
+  # and Push work on it. Remove it to stop pushes to a switch.
+  - {name: netbox-managed, slug: netbox-managed}

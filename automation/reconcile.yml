@@ -2,7 +2,7 @@
 # Catalog job `reconcile`: bind approved SolarWinds nodes and NetBox devices to each other. The reviewed policy file in
 # Git (inventory/reconcile.yml: source, `mode: plan|apply`, import/enroll rows) is the approval; there is no survey.
 # `plan` runs with read-only credentials (solarwinds/read, netbox/read); only `apply` receives the write variants
-# (see automation/secrets.yml). Run by a Semaphore schedule in project "NetOps write" (see gitops/semaphore).
+# (see automation/secrets.yml). Run by a Semaphore schedule in project "NetOps automatic" (see gitops/semaphore).
 - name: Reconcile approved SolarWinds and NetBox identities
   hosts: localhost
   connection: local

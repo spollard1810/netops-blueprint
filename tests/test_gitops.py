@@ -206,6 +206,18 @@ class JobSecrets(unittest.TestCase):
         self.assertIn("devices/read", policy)
         self.assertIn("/write", credentials.policy(SECRETS, "write"))
 
+    def test_jobs_that_run_by_themselves_never_reach_a_switch_login(self):
+        """Whoever may merge decides what they do, and nobody has to start them."""
+        policy = credentials.policy(SECRETS, "auto")
+        self.assertNotIn("devices/", policy)
+        for path in ("solarwinds/read", "netbox/write", "netbox/read", "archive/write"):
+            self.assertIn(f'/{path}"', policy)
+        self.assertNotIn("archive/read", policy, "it decrypts every configuration")
+        self.assertFalse([job for job in WRITERS if "schedule" in CATALOG[job]])
+        wrong = {**SECRETS, "jobs": {**SECRETS["jobs"], "onboard": ["devices/write"]}}
+        with self.assertRaisesRegex(ValueError, "may not log in to switches"):
+            credentials.policy(wrong, "auto")
+
 
 class AccessAsCode(unittest.TestCase):
     """automation/access.yml: one role per account; privileged accounts are the only members of NetOps write."""
@@ -260,6 +272,7 @@ class AccessAsCode(unittest.TestCase):
                     "dave": "guest",
                     "netbox": "task_runner",
                 },
+                "NetOps automatic": {"alice-adm": "task_runner", "bob-adm": "task_runner"},
                 "NetOps write": {
                     "alice-adm": "task_runner",
                     "bob-adm": "task_runner",

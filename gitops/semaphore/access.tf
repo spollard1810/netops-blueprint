@@ -21,6 +21,9 @@ locals {
     { for person, roles in local.access.people : "write/${lower(roles.privileged)}" => {
       project = "write", username = roles.privileged, role = "task_runner"
     } if can(roles.privileged) },
+    { for person, roles in local.access.people : "auto/${lower(roles.privileged)}" => {
+      project = "auto", username = roles.privileged, role = "task_runner"
+    } if can(roles.privileged) },
     { for account in local.access.viewers : "read/${lower(account)}" => {
       project = "read", username = account, role = "guest"
     } },

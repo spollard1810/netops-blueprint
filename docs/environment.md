@@ -29,13 +29,15 @@ Run `bao` inside the container (`docker compose ... exec openbao bao ...`) with 
 `sh automation/openbao.sh policies` generates the policies from `automation/secrets.yml`:
 
 - `netops-read` (Semaphore project NetOps): every path except `*/write`.
-- `netops-write` (project NetOps write, privileged accounts only): every path.
+- `netops-auto` (project NetOps automatic: imports, API backups, `reconcile`): only the paths of those jobs, never
+  `devices/*`. A merged change to a scheduled job runs without anyone starting it, so it must not reach a switch login.
+- `netops-write` (project NetOps write, privileged accounts only): every path. Nothing in it runs by itself.
 - `netops-collector` (`netopsctl sync` on the host): `netops/sources/*` only.
 - `netops-editor` (people storing values): write-only.
 
 A writer's plan runs in NetOps with `devices/read`; only its apply in NetOps write gets `devices/write`. Adding a
 credential is a PR to `secrets.yml`, then `policies`, then `bao kv put`. Rotate an AppRole secret with
-`sh automation/openbao.sh approle read|write` and paste the new `BAO_SECRET_ID` into the project's `openbao`
+`sh automation/openbao.sh approle read|auto|write` and paste the new `BAO_SECRET_ID` into the project's `openbao`
 variable group.
 
 ## Feed sources

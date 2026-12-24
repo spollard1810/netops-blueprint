@@ -101,8 +101,9 @@ the switch back, saves to startup.
    temp directory that is deleted at the end.
 4. `netops` runs the job; writers hand the reviewed lines to the vendor module (`arista.eos`, `cisco.ios`, ...).
 
-The NetOps project's AppRole can read every path except `*/write`; only NetOps write can read device write logins and
-NetBox write tokens. Semaphore rejects launch variables that a template's survey does not declare.
+The NetOps project's AppRole can read every path except `*/write`. NetOps automatic (scheduled imports, API backups,
+reconciliation) can write to NetBox but reads no switch login. Only NetOps write can read `devices/write`, and nothing in
+it runs by itself: a merge alone never changes a switch. Semaphore rejects launch variables that a template's survey does not declare.
 
 ## Repository layout
 
@@ -181,7 +182,7 @@ sh automation/openbao.sh init           # once: create the secrets store
 sh automation/openbao.sh admin NAME     # a person's administrator account for OpenBao, or a new password for it
 sh setup.sh upkeep                      # what the timer runs: heal, report, and at night backup, renewal, cleanup
 sh automation/openbao.sh policies       # after editing automation/secrets.yml
-sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (approle write for NetOps write)
+sh automation/openbao.sh approle read   # role_id + secret_id for project NetOps (approle auto and write for the other two)
 sh automation/semaphore-objects.sh plan && sh automation/semaphore-objects.sh apply <sha256>
 sh automation/review-setup.sh           # once (safe to repeat): observed-state repo, keys, CI secret, NetBox data sources
 sh automation/gitea-objects.sh plan && sh automation/gitea-objects.sh apply <sha256>   # branch protection

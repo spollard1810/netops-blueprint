@@ -14,7 +14,8 @@ from pathlib import Path
 
 from netops_inventory.model import PLATFORMS, SWITCH_ROLES
 
-from . import collectors
+from . import Refused, collectors
+from .sections import cloudvision
 
 # ansible_network_os per platform (netops_inventory.model.PLATFORMS); collections pinned in automation/collections.yml.
 NETWORK_OS = {name: p.network_os for name, p in PLATFORMS.items() if p.network_os}
@@ -90,6 +91,8 @@ def observed(device, raw, *, config=True):
         or re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", text)
     ):
         raise ValueError("running configuration missing, paged or rejected")
+    if cloudvision(device.platform, text):
+        raise Refused("CloudVision manages this switch (daemon TerminAttr): change it there")
     return facts, text.encode()
 
 

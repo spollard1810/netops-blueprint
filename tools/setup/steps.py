@@ -968,10 +968,10 @@ class Import(Step):
         services.publish(files, "Onboarding: networks, field mapping and first devices", session.say)
         jobs = Jobs()
         session.say("Creating sites and devices in NetBox")
-        jobs.run("NetOps write", "onboard")
+        jobs.run("NetOps automatic", "onboard")
         if "ion" in session.done and Vault().get("ion/read"):
             session.say("Creating the SD-WAN routers in NetBox")
-            jobs.run("NetOps write", "onboard_ion")
+            jobs.run("NetOps automatic", "onboard_ion")
         names = {device["name"]: device["address"] for device in devices if device["address"]}
         session.say("Waiting for NetBox to publish its device list (every 3 minutes)")
         self.until(lambda: set(names) <= _listed(), 420)

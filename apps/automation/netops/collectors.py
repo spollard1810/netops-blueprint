@@ -25,6 +25,13 @@ def field(pattern, text):
     return found.pop()
 
 
+def first(pattern, text):
+    found = re.search(pattern, text, re.I | re.M)
+    if not found:
+        raise ValueError("unrecognized or ambiguous device response")
+    return found[1]
+
+
 def switch_facts(platform: str, info: str, hardware: str = "") -> Facts:
     if platform == "eos":
         return Facts(
@@ -35,8 +42,9 @@ def switch_facts(platform: str, info: str, hardware: str = "") -> Facts:
         )
     if platform == "ios":
         return Facts(
-            field(r"^\s*Model Number\s*:\s*(\S+)", info),
-            field(r"^\s*System Serial Number\s*:\s*(\S+)", info),
+            # A stack prints these once per member, the active switch first.
+            first(r"^\s*Model Number\s*:\s*(\S+)", info),
+            first(r"^\s*System Serial Number\s*:\s*(\S+)", info),
             field(
                 r"^Cisco IOS XE Software, Version +([^,\s]+)"
                 if "Cisco IOS XE Software, Version" in info

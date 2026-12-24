@@ -149,6 +149,60 @@ def text(sections):
     return "".join(line + "\n" for lines in sections.values() for line in lines)
 
 
+def cloudvision(platform, config):
+    """True when an EOS switch streams to CloudVision: its configuration belongs there, a push would fight it."""
+    return platform == "eos" and any(
+        block[0] == "daemon TerminAttr"
+        and re.search(r"-cv\w+[ =]|-ingestgrpcurl[ =]", "\n".join(block))
+        for block in blocks(config)
+    )
+
+
+# A NetBox device with this tag has a merged baseline: its ports and VLANs in NetBox are what the switch has.
+MANAGED = "netbox-managed"
+
+ALLOWED = "switchport trunk allowed vlan "
+LONGEST = 200  # characters of a VLAN list on one line; IOS cuts a line off at about 250
+
+
+def _short_lists(changes, running):
+    """A long allowed list as `add` and `remove` lines: it fits the CLI, and the trunk never loses a VLAN it keeps."""
+    have = {
+        block[0]: next((s for s in map(str.strip, block) if s.startswith(ALLOWED)), None)
+        for block in blocks(running)
+    }
+    out = []
+    for change in changes:
+        old = have.get(change["parents"][0]) if change["parents"] else None
+        lines = []
+        for line in change["lines"]:
+            if len(line) <= LONGEST or ALLOWED not in line:
+                lines.append(line)
+            elif line.startswith("no "):
+                lines.append("no " + ALLOWED.strip())
+            else:
+                want = set(vlan_ids(line.removeprefix(ALLOWED)))
+                now = set(vlan_ids(old.removeprefix(ALLOWED))) if old else set()
+                verbs = [("add", want - now), ("remove", now - want)]
+                for verb, vids in verbs:
+                    for number, part in enumerate(_chunks(vids)):
+                        first = not now and not number  # there is no list to add to yet
+                        lines.append(f"{ALLOWED}{'' if first else verb + ' '}{part}")
+        out.append(change | {"lines": lines})
+    return out
+
+
+def _chunks(vids):
+    """VLAN lists of at most LONGEST characters that together name `vids`."""
+    out = []
+    for part in vlan_list(vids).split(",") if vids else []:
+        if out and len(out[-1]) + len(part) < LONGEST - len(ALLOWED):
+            out[-1] += "," + part
+        else:
+            out.append(part)
+    return out
+
+
 def _host(platform):
     from hier_config import Host
     from hier_config.options import options_for
@@ -206,6 +260,92 @@ def refuse_unmatched(platform, standard, running, intended):
         raise ValueError("; ".join(problems))
 
 
+def refuse_lockout(standard, running, changes, address, uplinks):
+    """Refuse changes that could cut the switch off or strand a VLAN's users. `running` is the full configuration,
+    `address` the one the switch is managed on, `uplinks` its ports with a documented cable to another network device
+    (none documented: every port that could be the way in)."""
+    ports = {
+        block[0].removeprefix("interface "): [line.strip() for line in block[1:]]
+        for block in blocks(running)
+        if block[0].startswith("interface ")
+    }
+    holder = None
+    if address:
+        own = re.compile(rf"ip(?:v6)? address {re.escape(address)}(?:[ /]|$)")
+        holder = next((name for name, lines in ports.items() if any(map(own.match, lines))), None)
+    svi = re.fullmatch(r"Vlan(\d+)", holder or "")
+    vlan = int(svi[1]) if svi else None
+
+    def allowed(lines):
+        line = next((s for s in lines if s.startswith(ALLOWED)), None)
+        return None if line is None else set(vlan_ids(line.removeprefix(ALLOWED)))
+
+    def carries(lines):
+        if "switchport mode trunk" in lines:
+            return allowed(lines) is None or vlan in allowed(lines)
+        return vlan is not None and f"switchport access vlan {vlan}" in lines
+
+    if holder and re.fullmatch(r"Management\d+(?:/\d+)?|GigabitEthernet0/0|FastEthernet0", holder):
+        ways = set()  # its own management port: no change here can cut it off
+    elif uplinks:
+        ways = set(uplinks)
+    elif vlan:
+        ways = {name for name, lines in ports.items() if carries(lines)}
+    else:
+        ways = {name for name, lines in ports.items() if "no switchport" in lines}
+    if holder and not svi:
+        ways.add(holder)
+    problems = []
+    for change in changes:
+        name = change["parents"][0].removeprefix("interface ") if change["parents"] else None
+        before = ports.get(name, [])
+        lines = change["lines"]
+        if any("switchport " in line for line in lines) and any(
+            s.startswith("channel-group ") for s in before
+        ):
+            problems.append(
+                f"{name} belongs to a port-channel: its VLANs must be those of the port-channel, which NetBox does not push"
+            )
+        if name not in ways:
+            continue
+        for line in lines:
+            drops = (
+                line.startswith(ALLOWED)
+                and vlan
+                and carries(before)
+                and vlan not in vlan_ids(line.removeprefix(ALLOWED))
+            )
+            if drops or re.match(
+                r"shutdown$|(?:no )?switchport (?:mode|access vlan|trunk native vlan)", line
+            ):
+                problems.append(f"{name} may be the way to this switch, change it by hand: {line}")
+    gone = {
+        int(m[1])
+        for c in changes
+        if not c["parents"]
+        for s in c["lines"]
+        if (m := re.fullmatch(r"no vlan (\d+)", s))
+    }
+    owns, children = (standard["blocks"].get("interfaces", {}).get(key) for key in ("owns", "children"))
+    for name, lines in ports.items() if gone else ():
+        if m := re.fullmatch(r"Vlan(\d+)", name):
+            used = {int(m[1])}
+        else:
+            mine = owns and re.match(owns, f"interface {name}")
+            used = set()
+            for line in lines:
+                if mine and children and re.match(children, " " + line):
+                    continue
+                if m := re.search(r"\bvlan ([\d,-]+)$|\bdot1q (?:vlan )?(\d+)", line, re.I):
+                    used |= set(vlan_ids(m[1] or m[2]))
+        for vid in sorted(gone & used):
+            problems.append(
+                f"VLAN {vid} is still used by {name}, which NetBox does not push: remove it there first"
+            )
+    if problems:
+        raise ValueError("; ".join(problems))
+
+
 def heads(lines):
     """Group owned lines into [first line, children...] blocks."""
     out = []
@@ -217,9 +357,11 @@ def heads(lines):
     return out
 
 
-def plan(platform, standard, running_config, intended_config):
+def plan(platform, standard, running_config, intended_config, address=None, uplinks=()):
     """Everything a push needs, from two full configurations (the switch's running config and what NetBox
     renders): the owned text on both sides, the changes, and the rollback (the changes back)."""
+    if cloudvision(platform, running_config):
+        raise ValueError("CloudVision manages this switch (daemon TerminAttr): change it there")
     names = standard.get("push", [])
     if not names:
         raise ValueError(f"the {platform} standard pushes no blocks")
@@ -236,10 +378,12 @@ def plan(platform, standard, running_config, intended_config):
     intended = owned(intended_config, standard, names)
     refuse_unmatched(platform, standard, running, intended)
     changes = remediation(platform, text(running), text(intended))
+    refuse_lockout(standard, running_config, changes, address, uplinks)
+    back = remediation(platform, text(intended), text(running))
     return {
         "blocks": names,
         "running": text(running),
         "intended": text(intended),
-        "changes": changes,
-        "rollback": remediation(platform, text(intended), text(running)),
+        "changes": _short_lists(changes, text(running)),
+        "rollback": _short_lists(back, text(intended)),
     }

@@ -28,14 +28,16 @@ COPY connectors /tmp/src/connectors
 COPY apps/automation /tmp/src/apps/automation
 ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/venv \
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
-RUN cd /tmp/src \
- && uv sync --locked --no-dev --no-editable --package netops-blueprint --extra diode --extra runner \
+RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
+    cd /tmp/src \
+ && SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv sync --locked --no-dev --no-editable --package netops-blueprint --extra diode --extra runner \
  && rm -rf /tmp/src /usr/local/bin/uv \
  && chmod -R a+rX /opt/netops
 ENV PATH=/opt/netops/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 \
     ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ANSIBLE_HOST_KEY_CHECKING=True
 COPY automation/collections.yml /tmp/collections.yml
-RUN ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections \
+RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ansible-galaxy collection install --force -r /tmp/collections.yml -p /usr/share/ansible/collections \
  && rm /tmp/collections.yml \
  && chmod -R a+rX /usr/share/ansible/collections
 USER 1001

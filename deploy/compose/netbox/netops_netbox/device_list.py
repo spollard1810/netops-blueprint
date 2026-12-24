@@ -16,15 +16,21 @@ FILE = Path(os.getenv("NETOPS_DEVICES", "/srv/inventory/devices.yml"))
 SETTINGS = Path(os.getenv("NETOPS_ONBOARDING", "/srv/settings/onboarding.yml"))
 
 
-def rows():
-    # Ports whose cable is documented in NetBox and ends on another network device: a MAC seen there is passing through.
+def uplinks(devices=None):
+    """{device id: ports whose cable is documented in NetBox and ends on another network device}: a MAC seen there is
+    passing through, and a push must not cut it."""
     links = {}
-    for device, port, peers in (
-        (i.device_id, i.name, i.connected_endpoints)
-        for i in Interface.objects.filter(cable__isnull=False, device__platform__isnull=False)
-    ):
-        if any(isinstance(peer, Interface) and peer.device.platform_id for peer in peers):
-            links.setdefault(device, set()).add(port)
+    cabled = Interface.objects.filter(cable__isnull=False, device__platform__isnull=False)
+    for interface in cabled if devices is None else cabled.filter(device__in=devices):
+        if any(
+            isinstance(p, Interface) and p.device.platform_id for p in interface.connected_endpoints
+        ):
+            links.setdefault(interface.device_id, set()).add(interface.name)
+    return links
+
+
+def rows():
+    links = uplinks()
     devices = Device.objects.filter(platform__isnull=False).select_related(
         "platform", "site", "role", "device_type", "primary_ip4", "primary_ip6"
     )

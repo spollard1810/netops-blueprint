@@ -9,7 +9,7 @@ switch; this preview can lag it by up to one Oxidized fetch.
 from dcim.models import Device, Interface
 from ipam.models import VLAN
 
-from . import sections
+from . import device_list, sections
 
 
 def rendered(device):
@@ -41,7 +41,12 @@ def preview(device, source):
         if not standard or not standard.get("push"):
             raise ValueError(f"{device}: its standard pushes nothing")
         running, seen = observed(device, source)
-        plan = sections.plan(device.platform.slug, standard, running, intended)
+        address = device.primary_ip4 or device.primary_ip6
+        plan = sections.plan(
+            *(device.platform.slug, standard, running, intended),
+            address=str(address.address.ip) if address else None,
+            uplinks=device_list.uplinks([device.pk]).get(device.pk, ()),
+        )
     except ValueError as error:
         return {"device": device, "error": str(error)}
     return {

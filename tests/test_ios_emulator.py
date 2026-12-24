@@ -79,6 +79,18 @@ class Push(unittest.TestCase):
         self.assertIsNone(send(self.shell, plan["rollback"]))
         self.assertEqual(contract.configuration(self.running()), before)
 
+    def test_a_long_vlan_list_reaches_the_switch_and_comes_back(self):
+        before = contract.configuration(self.running())
+        vids = list(range(1001, 1400, 3))
+        self.now["ports"]["GigabitEthernet1/0/4"] |= {"enabled": True, "mode": "tagged", "tagged": vids}
+        self.now["ports"]["GigabitEthernet1/0/23"]["tagged"] = vids
+        plan = self.plan()
+        self.assertLess(max(len(line) for c in plan["changes"] for line in c["lines"]), 240)
+        self.assertIsNone(send(self.shell, plan["changes"]))
+        self.assertEqual(self.plan()["changes"], [], self.running())
+        self.assertIsNone(send(self.shell, plan["rollback"]))
+        self.assertEqual(contract.configuration(self.running()), before)
+
     def test_a_rejected_line_leaves_half_a_change_and_the_rollback_removes_it(self):
         before = contract.configuration(self.running())
         self.now["vlans"] |= {40: "cameras", 41: "two words"}

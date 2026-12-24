@@ -12,8 +12,9 @@ COPY apps/automation /tmp/src/apps/automation
 # Same dependency source as the EE: uv.lock only. No extras: the hook needs no SSH or Diode client.
 ENV UV_PYTHON_INSTALL_DIR=/opt/netops/python UV_PROJECT_ENVIRONMENT=/opt/netops/venv \
     UV_NO_CACHE=1 UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
-RUN cd /tmp/src \
-    && uv sync --locked --no-dev --no-editable --package netops-blueprint \
+RUN --mount=type=secret,id=company-ca,target=/etc/ssl/certs/ca-certificates.crt \
+    cd /tmp/src \
+    && SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt uv sync --locked --no-dev --no-editable --package netops-blueprint \
     && rm -rf /tmp/src /usr/local/bin/uv \
     && chmod -R a+rX /opt/netops \
     && printf '%s\n' '#!/bin/sh' 'export PYTHONDONTWRITEBYTECODE=1' 'exec /opt/netops/venv/bin/netops "$@"' > /usr/local/bin/netops \
