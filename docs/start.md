@@ -245,6 +245,8 @@ An operator sees everything and can prepare changes. Only the privileged account
 
 ## 9. Later
 
+**Everything you decide yourself, with its default, is on one page:** [decide.md](decide.md).
+
 **Enter your configuration standard.** Until you do, **Standard compliance** calls every switch different, because the shipped
 servers are examples. In Gitea change `standards/contexts/global.yml` (NTP, DNS, syslog, TACACS+, SNMP, banner) by pull request and merge it.
 Add your own templates with NetOps > **New template**. It only compares; no switch is changed. More: [standards.md](standards.md).
@@ -254,8 +256,8 @@ one goes back to local accounts: [okta.md](okta.md).
 
 **Change switches from NetBox.** Do this last, with one switch that may fail, in a maintenance window:
 
-1. Turn on a second reviewer first: `required_approvals: 1` in `gitops/gitea/branches.yml`, by pull request, then
-   `sh setup.sh apply`.
+1. Agree who approves. Nobody can approve their own change; if you work alone, set `change_approval: same_person`
+   ([decide.md](decide.md)). Settings and templates have their own rule: `required_approvals: 1` in `gitops/gitea/branches.yml`.
 2. Baseline: `sh automation/intent-baseline.sh baseline-SITE SWITCH` writes what the switch has today into a NetBox branch.
    Review and merge it. **Branch preview** must say there is nothing to send.
 3. `sh setup.sh push-login` stores a separate account that may change switches.
