@@ -793,7 +793,8 @@ def _(shell, negated):
 def _archive(words, parameter=""):
     @rule("archive", f"{words} {parameter}".strip(), no=True)
     def setting(shell, negated, value=""):
-        shell._port(negated, f"{words} {value}".strip(), replaces=words)
+        rest = [line for line in shell.block[1:] if not line.startswith(" " + words)]
+        shell.block[1:] = rest if negated else [*rest, f" {words} {value}".rstrip()]
 
 
 for _words, _parameter in (("path", "<line>"), ("maximum", "<number>"), ("write-memory", "")):

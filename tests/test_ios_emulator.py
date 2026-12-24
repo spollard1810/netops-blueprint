@@ -129,6 +129,10 @@ class Push(unittest.TestCase):
         self.assertIn("not enabled", self.shell.run("configure terminal revert timer 5"))
         with self.assertRaisesRegex(ValueError, "no configuration archive"):
             self.plan()
+        archive = {"parents": ["archive"], "lines": ["path flash:a", "maximum 9", "maximum 5"]}
+        self.assertIsNone(send(self.shell, [archive]))
+        self.assertIn("\narchive\n path flash:a\n maximum 5\n", self.running())
+        self.assertEqual(self.plan()["changes"], [])
 
     def test_a_vtp_server_is_refused_because_its_configuration_hides_the_vlans(self):
         self.shell.run("configure terminal")
