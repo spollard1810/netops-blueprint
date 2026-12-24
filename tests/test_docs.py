@@ -18,8 +18,16 @@ FILES = [
     if not name.startswith("catalog/") and (ROOT / name).is_file()
 ]
 DOCS = {name: (ROOT / name).read_text(encoding="utf-8") for name in FILES if name.endswith(".md")}
-# Made at work or by a run, not shipped.
-OWN = ("lab/generated/", "inventory/", "changes/", "topology/", "state/")
+# Made at work or by a run. automation/export.sh leaves them out, so the tests must pass without them.
+OWN = (
+    "inventory/",
+    "changes/",
+    "topology/",
+    "state/",
+    "lab/generated/",
+    "automation/access.yml",
+    "standards/contexts/site-",
+)
 
 
 def anchors(text):
