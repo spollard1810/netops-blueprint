@@ -82,6 +82,7 @@ changes nothing.
 | SolarWinds | `sh setup.sh onboard`, step 2 | make a second account, enter it, delete the first |
 | Switches: SNMP and read-only SSH | `sh setup.sh onboard`, step 6; restarts the poller and the backups | add the new user on the switches first, remove the old one afterwards |
 | Switches: pushes | `sh setup.sh push-login` | the same |
+| In a configuration template, for example TACACS+ | `sh setup.sh template-password NAME` | then [send it](intent-push.md#passwords) |
 | Palo Alto SD-WAN | `sh setup.sh onboard`, step 7 | a service account can have a new secret; the old one ends at once, so enter it directly |
 | CloudVision | `sh setup.sh onboard`, step 5 | a service account can have two tokens |
 | Meraki | OpenBao page, `netops/meraki/read`; then run `onboard_meraki_check` | a dashboard account can have two keys |

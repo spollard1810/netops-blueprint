@@ -125,7 +125,7 @@ def follows():
             "GET", f"core/object-changes/?changed_object_id={port()['id']}&user_name=switch-sync"
         )
         expect("the change log names it", log["count"] >= 1)
-        text = "\n".join(jobs.run("NetOps", "intent plan", asset=SWITCH))
+        text = "\n".join(jobs.run("NetOps", "intent plan", switches=SWITCH))
         expect("a push would not undo it", '"converged": true' in text)
     finally:
         typed(f"interface {PORT}", f"description {before}" if before else "no description")

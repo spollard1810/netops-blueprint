@@ -1,8 +1,8 @@
 # Configure switches from NetBox
 
 NetBox holds what each switch should look like; you change it there, approve it by merging a NetBox branch, and
-press **Push** on the device page. The platform works out the exact lines, sends only those, checks the result and
-saves it. This is the same model as Arista CloudVision Studios: you edit data (ports, VLANs), not configuration text.
+press **Plan push** and then **Push**, for one switch or many. The platform works out the exact lines, sends only those,
+checks the result and saves it. This is the same model as Arista CloudVision Studios: you edit data (ports, VLANs), not configuration text.
 
 ```mermaid
 flowchart LR
@@ -34,8 +34,8 @@ Each platform standard lists the blocks NetBox pushes (`push:` in `standards/pla
 | no mode | no switchport lines: routed ports and unused ports |
 
 Everything else on the switch is left alone: other lines inside a port (`no switchport`, `ip address`, speed,
-spanning-tree), SVIs, loopbacks, management, routing. The standard's other blocks (hostname, SNMP, NTP, logging, ...)
-are compared in **Standard compliance** but never pushed; they change by pull request under `standards/`.
+spanning-tree), SVIs, loopbacks, management, routing. The standard's other blocks (SNMP, NTP, logging, ...) are compared in
+**Standard compliance**. They go to a switch only when somebody [chooses them](#push-the-standard).
 
 How the lines are written lives in the configlets: `standards/configlets/<platform>/vlans.j2` and `interfaces.j2`.
 Which running-config lines a block owns: `owns` (block header) and `children` (lines inside it) in the platform file.
@@ -72,13 +72,14 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
    approve their own change: a person's daily and privileged account count as one. A pilot with one person sets
    `change_approval: same_person` in `inventory/onboarding.yml`. Reverting a merged branch undoes it in NetBox and needs no
    second person (push again to undo it on the switch).
-5. **Plan.** Deactivate the branch (main). Device page > **Plan push**. Semaphore runs `intent plan` with the
-   read-only login: it reads the switch, renders it from NetBox main and prints the lines and a SHA256. Nothing is
-   sent. The output links to Push with the SHA256 filled in.
-6. **Push.** Signed in with your privileged account: **Push** (tick *Commit changes*). Semaphore runs `intent`:
-   - re-plans and refuses unless the SHA256 matches (the switch, NetBox's data and the lines are all unchanged);
+5. **Plan.** Deactivate the branch (main). **Plan push** on the page of the merged branch takes every switch it changed; on
+   the page of a switch, only that one. Semaphore runs `intent plan` with the read-only login: it reads the switches, renders
+   them from NetBox main and prints the lines per switch and one SHA256. Nothing is sent. The output links to Push.
+6. **Push.** Signed in with your privileged account, follow that link and press Run. Semaphore runs `intent`:
+   - re-plans and refuses unless the SHA256 matches (the switches, NetBox's data and the lines are all unchanged);
    - refuses a switch with unsaved changes, archives the old config (encrypted), sends only the planned lines;
-   - reads the switch back and refuses unless nothing is left to change;
+   - logs in again, reads the switch back and refuses unless nothing is left to change. The new login shows that the change
+     keeps nobody out;
    - saves running to startup (`write memory`) and requires startup to match.
 7. **Done.** The switch is changed and saved; the job output shows the verified result. The job then asks Oxidized
    to fetch that switch now, so Running config, Config history, Standard compliance and Branch preview show the
@@ -90,6 +91,11 @@ Nothing is ever put back on a switch by itself. A push happens only when somebod
    "fetch switch X now" to Oxidized's web API; that API listens on the Oxidized container's loopback, and every
    other path (switch lists, configs) gets 404. If the request fails, the job says so and the views follow at
    Oxidized's next hourly fetch.
+
+**Many switches** are changed one after another, never at the same time. *Start with* in the form names the first: choose a
+harmless one. After it, the job waits a minute and looks at it again before the others follow. It stops at the first switch
+that does not work and names those it did not touch. If one switch cannot be planned (no answer, unsaved changes, a rule below),
+nothing is sent to any: correct it or leave it out. A switch takes about a minute.
 
 **If a push fails, the switch undoes it.** Before anything changes, the job starts a five-minute countdown on the switch
 (Arista: `commit timer`, Cisco: `configure terminal revert timer`). It confirms only after it has read the switch back and found
@@ -125,6 +131,35 @@ A push refuses, with the reason in its output, when:
   lists are no problem: a long one is sent as what is added and what is removed;
 - NetBox's serial for the device differs from the switch's (sync the device first);
 - anything moved between Plan and Push (plan again).
+
+## Push the standard
+
+NTP, DNS, syslog, SNMP and TACACS+ servers are values in `standards/contexts/` ([how to change them](standards.md#add-or-change-a-template)).
+After the merge, **Standard compliance** shows which switches differ. To send them: NetOps > Start > **Push to switches**, choose
+the switches and, under *What to push*, the blocks. The rest is the same as above: plan, look, push.
+
+Which blocks can be chosen is `offer` in `standards/platforms/<platform>.yml`. Name and banner are not among them: other
+systems know a switch by its name, and a banner has several lines, which the way a push sends them does not allow.
+
+A block is made *equal* to the standard: an NTP server that is only on the switch goes away. Look at the first plan with that
+in mind.
+
+## Passwords
+
+A template never holds a password, only its name:
+
+```jinja
+ key {{ 'tacacs' | secret }}
+```
+
+Store it once with `sh setup.sh template-password tacacs`. It is in OpenBao, and only a push that sends such a line gets it, in
+that moment. Plans, logs and NetBox show `<secret tacacs>` or `<secret hidden>`.
+
+A switch shows its passwords scrambled, so nobody can see from outside whether it has the right one. The comparison looks at the
+rest of the line. **After changing a password** store the new one, then choose the block and tick *Send passwords again*.
+
+The TACACS+ templates use the name `tacacs`. Another one for some servers: `{name: TAC2, address: 192.0.2.41, key: tacacs-dmz}` in
+`standards/contexts/`. Change the key on the TACACS+ server and the first switch, look whether you can sign in, then the others.
 
 ## Who may do what
 

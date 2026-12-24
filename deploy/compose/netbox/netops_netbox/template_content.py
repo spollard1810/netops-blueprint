@@ -1,5 +1,5 @@
-"""Buttons on the device page: Refresh endpoints on every device with a management address, and Branch preview, Plan
-push, Push on a switch with a pushed standard and a merged baseline. On the page of a switch's port: Show port and Port
+"""Buttons on the device page: Refresh endpoints on every device with a management address, and Branch preview and Plan
+push on a switch with a pushed standard and a merged baseline. Plan push also on the page of a merged branch. On the page of a switch's port: Show port and Port
 action. Each opens its script (deploy/compose/netbox/scripts/netops.py) with the device or port filled in, and is shown only
 to users who may run it (gitops/netbox/access.yml)."""
 
@@ -12,7 +12,6 @@ REFRESH = (("RefreshEndpoints", "Refresh endpoints", "secondary"),)
 BUTTONS = (
     ("BranchPreview", "Branch preview", "info"),
     ("PlanPush", "Plan push", "primary"),
-    ("Push", "Push", "danger"),
 )
 
 
@@ -47,6 +46,14 @@ class DeviceButtons(PluginTemplateExtension):
         return _links(user, buttons, f"device={device.pk}") if buttons else ""
 
 
+class BranchButtons(PluginTemplateExtension):
+    models = ["netbox_branching.branch"]
+
+    def buttons(self):
+        branch, user = self.context["object"], self.context["request"].user
+        return _links(user, BUTTONS[1:], f"branch={branch.pk}") if branch.status == "merged" else ""
+
+
 class PortButtons(PluginTemplateExtension):
     models = ["dcim.interface"]
 
@@ -58,4 +65,4 @@ class PortButtons(PluginTemplateExtension):
         return _links(user, PORT, f"device={port.device_id}&port={port.pk}")
 
 
-template_extensions = [DeviceButtons, PortButtons]
+template_extensions = [DeviceButtons, BranchButtons, PortButtons]

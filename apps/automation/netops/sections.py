@@ -9,7 +9,12 @@ One implementation for three readers, so they always agree:
 A platform standard (standards/platforms/<platform>.yml) names its blocks; per block:
   owns      regex for the first line of every running-config block it owns
   children  optional regex: only child lines matching it are owned (the rest of the block is left alone)
-`push` lists the blocks NetBox pushes. Every other block is compared but never sent.
+`push` lists the blocks NetBox pushes: its ports and VLANs. `offer` lists the blocks somebody may push by choosing them
+in the form: NTP, SNMP and so on. Every other block is compared but never sent.
+
+A template writes a password as `{{ 'tacacs' | secret }}`. That becomes `<secret tacacs>` here, and the job puts the value
+from OpenBao in its place in the moment it sends the line (automation/write/_send.yml). A switch shows its passwords only
+scrambled, so two lines that differ only there count as the same.
 
 Needs only the standard library and hier_config 2.3.1 (the version netbox-config-diff installs in NetBox).
 """
@@ -31,11 +36,69 @@ ONE_VALUE = (
 )
 IDEMPOTENT = [
     {"lineage": [{"startswith": "interface"}, {"startswith": prefix}]} for prefix in ONE_VALUE
-] + [{"lineage": [{"startswith": "vlan "}, {"startswith": "name "}]}]
+] + [
+    {"lineage": [{"startswith": "vlan "}, {"startswith": "name "}]},
+    # `no snmp-server contact OLD` would remove the new contact as well.
+    {"lineage": [{"startswith": "snmp-server contact "}]},
+    {"lineage": [{"startswith": "snmp-server location "}]},
+    {"lineage": [{"startswith": "snmp-server chassis-id "}]},
+]
 # Remove a description without repeating its old text.
 NEGATE_WITH = [
     {"lineage": [{"startswith": "interface"}, {"startswith": "description "}], "use": "no description"}
 ]
+
+
+SECRET = re.compile(r"<secret ([a-z][a-z0-9_-]*)>")
+HIDDEN = "<secret hidden>"  # what the copies without passwords have in their place
+
+
+def secret(name):
+    """The place of a password in a template; `secret` in the standard's configlets."""
+    if not SECRET.fullmatch(f"<secret {name}>") or name == "hidden":
+        raise ValueError(f"name a password with small letters, digits, - and _, not {name!r}")
+    return f"<secret {name}>"
+
+
+def hide_secrets(line):
+    """The line without the password's name, as in the copies without passwords; used by standards/root.j2."""
+    return SECRET.sub(HIDDEN, line)
+
+
+def secret_names(changes):
+    """The passwords these changes need."""
+    return sorted({name for c in changes for line in c["lines"] for name in SECRET.findall(line)})
+
+
+def _same_secrets(running, intended, again=False):
+    """`running` with each line that differs from an intended one only in the password replaced by that one. `again`: without
+    those lines, so that they are sent once more."""
+    out = {}
+    for name, lines in running.items():
+        wanted = heads(intended.get(name, []))
+        out[name] = []
+        for block in heads(lines):
+            # A line of the same block, or a first line of any.
+            inside = next((w[1:] for w in wanted if w[0].split() == block[0].split()), [])
+            for number, line in enumerate(block):
+                same = next(
+                    (
+                        want
+                        for want in (inside if number else [w[0] for w in wanted])
+                        if SECRET.search(want) and _secret_pattern(want).fullmatch(line.strip())
+                    ),
+                    None,
+                )
+                if same is None:
+                    out[name].append(line)
+                elif not again:
+                    out[name].append(same)
+    return out
+
+
+def _secret_pattern(line):
+    around = [re.escape(part) for part in SECRET.split(line.strip())[::2]]
+    return re.compile(r"(?:\d )?(?:<secret hidden>|\S+)".join(around))
 
 
 def _split(text):
@@ -121,6 +184,8 @@ def owned(text, standard, names=None):
     for name, lines in found.items():
         for pattern in standard.get("ignore", []):
             lines = [re.sub(pattern, "", line).rstrip() for line in lines]
+        # `key 7 <secret hidden>`: how the switch scrambles it is no part of the standard.
+        lines = [re.sub(rf" \d {HIDDEN}", f" {HIDDEN}", line) for line in lines]
         found[name] = [line for line in lines if line.strip()]
     return {name: found[name] for name in standard["order"] if name in found}
 
@@ -173,6 +238,15 @@ def site_vlans(device):
         return hasattr(vlan, "tags") and any(tag.slug == FOUND for tag in vlan.tags.all())
 
     return [vlan for vlan in vlans if vlan.vid != 1 and (vlan.vid in here or not found(vlan))]
+
+
+# What the standard's configlets may use besides Jinja's own filters.
+FILTERS = {
+    "vlan_list": vlan_list,
+    "site_vlans": site_vlans,
+    "secret": secret,
+    "hide_secrets": hide_secrets,
+}
 
 
 def text(sections):
@@ -261,13 +335,37 @@ def remediation(platform, running, intended):
     first, nested, last = [], [], []
     for child in host.remediation_config().children:
         if child.children:
-            nested.append({"parents": [child.text], "lines": [c.text for c in child.children]})
+            nested.append(
+                {"parents": [child.text], "lines": [_negated(c.text) for c in child.children]}
+            )
         else:
-            (last if child.text.startswith("no ") else first).append(child.text)
+            (last if child.text.startswith("no ") else first).append(_negated(child.text))
+    # `ntp server X` becomes `ntp server X prefer`: removing the old line afterwards would take the new one with it.
+    replaced = {_object(line) for line in first}
+    first[:0] = [line for line in last if _object(line.removeprefix("no ")) in replaced]
+    last = [line for line in last if line not in first]
     out = [{"parents": [], "lines": first}] if first else []
     out += nested
     out += [{"parents": [], "lines": last}] if last else []
     return out
+
+
+def _object(line):
+    """What a line is about: up to and with its first address, `ntp server 192.0.2.1`, or all of it."""
+    found = re.match(r".*?\b\d+\.\d+\.\d+\.\d+", line)
+    return found[0] if found else line
+
+
+def _negated(line):
+    """`no 10 permit host X` as `no 10`, and `no ... key 7 HASH` without the key: the switch wants no more, and a plan is no
+    place for one."""
+    line = re.sub(r"^no (\d+) (?:permit|deny|remark)\b.*", r"no \1", line)
+    return re.sub(r"^no (.* )?key (?:\d |<secret ).*", lambda m: f"no {m[1] or 'key'}".rstrip(), line)
+
+
+def _masked(line):
+    """The line without a password the switch showed, for people to read."""
+    return re.sub(r"\b(key|password|secret|community)( \d)? (?!<secret)\S+", rf"\1 {HIDDEN}", line)
 
 
 def render(changes):
@@ -384,7 +482,7 @@ def refuse_unmatched(platform, standard, running, intended):
     switch block missing from NetBox is a data gap to fix in NetBox, not a line to negate on the switch."""
     problems = []
     for name in standard.get("push", []):
-        if name == "vlans":
+        if name == "vlans" or name not in intended:
             continue
         have = {lines[0] for lines in heads(running.get(name, []))}
         want = {lines[0] for lines in heads(intended.get(name, []))}
@@ -540,15 +638,29 @@ def parse(owned):
 
 
 def plan(
-    platform, standard, running_config, intended_config, address=None, uplinks=(), exception=False
+    platform,
+    standard,
+    running_config,
+    intended_config,
+    address=None,
+    uplinks=(),
+    exception=False,
+    names=(),
+    resend=False,
 ):
     """Everything a push needs, from two full configurations (the switch's running config and what NetBox
-    renders): the owned text on both sides, the changes, and the rollback (the changes back)."""
+    renders): the owned text on both sides, the changes, and the rollback (the changes back). `names`: the blocks to
+    push, by default the standard's `push`. `resend`: also the lines with a password that are there already."""
     if cloudvision(platform, running_config) and not exception:
         raise ValueError(CLOUDVISION)
-    names = standard.get("push", [])
+    names = list(names or standard.get("push", []))
     if not names:
         raise ValueError(f"the {platform} standard pushes no blocks")
+    allowed = [*standard.get("push", []), *standard.get("offer", [])]
+    if refused := sorted(set(names) - set(allowed)):
+        raise ValueError(
+            f"the {platform} standard does not offer {', '.join(refused)} for pushing, only {', '.join(allowed)}"
+        )
     if (
         platform == "ios"
         and "vlans" in names
@@ -566,12 +678,14 @@ def plan(
             "the switch could not undo a change that cuts it off, because it has no configuration archive: add `archive`, "
             "` path flash:netops-archive`, ` maximum 5` first"
         )
-    running = owned(running_config, standard, names)
     intended = owned(intended_config, standard, names)
+    running = _same_secrets(owned(running_config, standard, names), intended, resend)
     refuse_unmatched(platform, standard, running, intended)
     changes = remediation(platform, text(running), text(intended))
     refuse_lockout(standard, running_config, changes, address, uplinks)
     back = remediation(platform, text(intended), text(running))
+    for change in back:
+        change["lines"] = [_masked(line) for line in change["lines"]]
     return {
         "blocks": names,
         "running": text(running),

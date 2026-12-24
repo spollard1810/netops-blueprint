@@ -1,4 +1,4 @@
-# NetBox (source of truth for DCIM/IPAM). Web and its RQ worker share one definition (anchors only work inside
+# NetBox (source of truth for DCIM/IPAM). Web and its RQ workers share one definition (anchors only work inside
 # this file). Reached through Caddy at https://netbox.netops.internal or http://127.0.0.1:8081 on the host.
 # Okta sign-in: netbox/okta.py, off until NETBOX_OKTA_CLIENT_ID is set in compose.env (docs/okta.md).
 # Image: the pinned upstream NetBox plus its plugins (netbox/Dockerfile, netbox/plugins.py).
@@ -64,13 +64,13 @@ services:
       interval: 15s
       start_period: 180s
       retries: 8
-  worker:
+  worker: &worker
     <<: *nb
     # The image `netbox` builds. Building it twice at once fails with Docker's containerd image store.
     pull_policy: never
     depends_on: {netbox: {condition: service_healthy}}
-    # There is one worker. A lock left by the one before (after a power cut or a reboot) would keep this one from starting
-    # recurring jobs for up to 10 minutes, so it is removed first.
+    # What NetBox does by itself: imports, endpoints, compliance, webhooks. A lock left by the worker before (after a power
+    # cut or a reboot) would keep this one from starting recurring jobs for up to 10 minutes, so it is removed first.
     command:
       - sh
       - -c
@@ -110,6 +110,11 @@ services:
       test: [CMD, pgrep, -P, '1', -f, 'manage.py rqworker']
       interval: 10s
       retries: 6
+  # What people start: a form that waits minutes for a push keeps nothing else waiting (plugins.py QUEUE_MAPPINGS).
+  scripts:
+    <<: *worker
+    depends_on: {worker: {condition: service_healthy}}
+    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker, scripts]
 volumes: {media: {}, inventory: {}, syslog: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}

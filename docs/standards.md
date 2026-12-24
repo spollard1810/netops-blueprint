@@ -98,8 +98,10 @@ ntp server {{ server }}
 **A new platform** (Nexus can be compared too): copy `platforms/ios.yml` to `platforms/nxos.yml` with an empty `order`, `push` and `blocks`,
 `apply`, then add templates with the form.
 
-Passwords and keys are never part of the standard. They are removed before a configuration gets here; `ignore` in the platform file
-removes what is left of such a line before it is compared.
+**Send it to the switches:** nothing does that by itself. [Push the standard](intent-push.md#push-the-standard) when you want to.
+
+Passwords and keys are never part of the standard, only [their names](intent-push.md#passwords). They are removed before a
+configuration gets here, and the comparison looks at the rest of the line.
 
 ## Where the lines come from
 

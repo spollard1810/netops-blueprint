@@ -38,6 +38,10 @@ PLUGINS_CONFIG = {
     },
 }
 
+# Scripts wait for jobs, some for many minutes. They have a worker of their own (services/netbox.yaml `scripts`), so that
+# imports, endpoints and compliance go on meanwhile.
+QUEUE_MAPPINGS = {"script": "scripts"}
+
 # The database settings netbox-docker built in configuration.py (loaded before this file), wrapped so each branch
 # gets its own schema.
 DATABASES = DynamicSchemaDict(sys.modules["netbox.configuration.configuration"].DATABASES)

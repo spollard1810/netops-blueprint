@@ -4,7 +4,7 @@
                 plugin fills (`protect_main`), nothing more
   approval.py   who may merge a branch: by default nobody approves their own change
   sections.py   copied at build from apps/automation/netops/sections.py: owned lines and the exact changes, shared
-                with the push job; `vlan_list` and `site_vlans` are the Jinja filters the standard's configlets use
+                with the push job; its FILTERS are the Jinja filters the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
   compare.py    where NetBox and what Netdisco read disagree, and the cables the devices report
   follow.py     takes over what somebody changed on a switch by hand (ports, VLANs), never over an unpushed change here
@@ -15,7 +15,7 @@
   jobs.py       keeps endpoints current from Netdisco every few minutes and adds the type ClearPass sent; sync.py
                 stores only what changed
   semaphore.py  starts the push job in Semaphore for the Plan and Push scripts
-  template_content.py  Branch preview / Plan push / Push buttons on a switch's device page
+  template_content.py  the buttons on the pages of switches, ports and merged branches
   migrations/   the tables, and registers the scripts in deploy/compose/netbox/scripts/netops.py
 
 Settings (deploy/compose/netbox/plugins.py): semaphore_internal, semaphore_url, semaphore_token_file,
@@ -27,7 +27,7 @@ from netbox.plugins import PluginConfig
 from . import sections
 
 # Jinja filters for config templates (PluginConfig.jinja_filters names this attribute).
-JINJA_FILTERS = {"vlan_list": sections.vlan_list, "site_vlans": sections.site_vlans}
+JINJA_FILTERS = sections.FILTERS
 
 
 class NetOpsConfig(PluginConfig):

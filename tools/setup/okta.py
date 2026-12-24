@@ -254,6 +254,7 @@ def _apply(issuer, apps, endpoints):
         "gitea",
         "netbox",
         "worker",
+        "scripts",
         "semaphore",
         *(["node-red"] if "flows" in installed() else []),
     ]

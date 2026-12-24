@@ -128,7 +128,7 @@ dc() { docker compose -p "$LAB_PROJECT" -f deploy/compose/compose.yaml -f lab/is
 frr() { docker compose -p netops-frr -f lab/generated/compose.json "$@"; }
 python3 lab/routers.py generate
 frr up -d --wait
-dc up -d --wait --wait-timeout 600 postgres cache netbox worker nd-backend nd-web gitea health
+dc up -d --wait --wait-timeout 600 postgres cache netbox worker scripts nd-backend nd-web gitea health
 sh lab/accept.sh
 frr down; dc down --volumes            # only in this clone: it deletes the lab's data
 ```

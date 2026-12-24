@@ -3,6 +3,7 @@
 standard:
   order: [hostname, dns, vlans, interfaces, aaa, logging, snmp, snmp_acl, ntp, banner]
   push: [vlans, interfaces]
+  offer: [ntp, dns, logging, snmp, snmp_acl, aaa]
   blocks:
     hostname: {owns: '^hostname '}
     dns: {owns: '^ip name-server '}
@@ -18,5 +19,3 @@ standard:
     snmp_acl: {owns: '^ip access-list standard SNMP-ACL$'}
     ntp: {owns: '^ntp server '}
     banner: {owns: '^banner (?:login|motd) '}
-  ignore:
-    - '^ +key \d* ?<secret hidden>$'

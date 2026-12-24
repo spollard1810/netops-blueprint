@@ -1,7 +1,8 @@
 ---
-# Send the planned lines, read the switch back, require it to match NetBox and only then confirm the change; until then
-# the switch undoes it by itself (_send.yml). On any failure undo it at once, require running to equal startup again and
-# fail. Runs on the target; saving is the caller's step.
+# Send the planned lines, log in again and read the switch back, require it to match NetBox and only then confirm the
+# change; until then the switch undoes it by itself (_send.yml). The new login matters: the open session would not notice a
+# change that keeps everybody else out. On any failure undo it at once, require running to equal startup again and fail.
+# Runs on the target; saving is the caller's step.
 - name: Send the reviewed lines and require the switch to match NetBox
   block:
     - name: Send the reviewed lines
@@ -9,6 +10,8 @@
     - name: Bring back what was only switched off for a moment
       when: write.restore is defined
       ansible.builtin.include_tasks: _restore.yml
+    - name: Log in again
+      ansible.builtin.meta: reset_connection
     - name: Capture the device state
       ansible.builtin.include_tasks: _observe.yml
     - name: Let netops compare the switch with NetBox again
@@ -40,7 +43,8 @@
         push_failure: >-
           {{ ([ansible_failed_result.msg | default('')]
               + (ansible_failed_result.results | default([]) | selectattr('failed', 'defined')
-                 | selectattr('failed') | map(attribute='msg') | list)) | select | join('; ') }}
+                 | selectattr('failed') | map(attribute='msg') | list)) | select | join('; ')
+             | regex_replace('(?i)\b(key|password|secret|community)( \d)? [^\s<]\S*', '\1 <secret hidden>') }}
     # The failed session may still sit in a configuration mode.
     - name: Open a new session
       ansible.builtin.meta: reset_connection

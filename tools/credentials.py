@@ -18,7 +18,7 @@ FILE = Path(__file__).resolve().parents[1] / "automation" / "secrets.yml"
 CATALOG = FILE.with_name("catalog.yml")
 PATH = re.compile(r"[a-z0-9-]+/(?:[a-z0-9-]+|\{recorder\})")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*(?:\{RECORDER\}[A-Z0-9_]*)?")
-FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@(?:file|optional))?")
+FIELD = re.compile(r"[a-z][a-z0-9_]*(?:@(?:file|optional))?|\*")
 
 
 def load(path=FILE):

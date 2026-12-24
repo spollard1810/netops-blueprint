@@ -7,7 +7,7 @@ person has looked at. Run it again after more switches got a baseline, or with a
 import getpass
 import re
 
-from netops.sections import MANAGED
+from netops.sections import MANAGED, secret
 
 from .services import Stopped, Vault, inside, netbox
 from .steps import one_first, ssh_answers
@@ -45,6 +45,27 @@ def recorded(addresses):
         _, fingerprint, name, kind = row.split()[:4]
         prints.setdefault(name, []).append(f"{kind.strip('()')} {fingerprint}")
     return lines, prints
+
+
+def template_password(name):
+    """`sh setup.sh template-password NAME`: a password the standard's templates name (docs/intent-push.md, Passwords)."""
+    try:
+        secret(name)
+    except ValueError as problem:
+        raise Stopped(str(problem)) from None
+    value = getpass.getpass(f"Password {name}: ")
+    if not re.fullmatch(r"[\x21-\x3e\x40-\x7e]{1,128}", value):
+        raise Stopped(
+            "A switch takes 1 to 128 letters, digits and signs, without spaces, ? and accents"
+        )
+    if value != getpass.getpass("The same again: "):
+        raise Stopped("The two passwords differ. Nothing was stored")
+    store = Vault()
+    store.put("templates/write", **(store.get("templates/write") | {name: value}))
+    print(
+        f"Stored. The next push of a template with {{{{ '{name}' | secret }}}} sends it. To replace the old one on switches "
+        "that have it already, tick 'Send passwords again' in Plan push."
+    )
 
 
 REFUSED = "refused the login"
@@ -113,6 +134,6 @@ def main():
     store.put("devices/write", username=user, password=secret, known_hosts=known)
     if read := store.get("devices/read"):
         store.put("devices/read", **(read | {"known_hosts": known}))
-    print("\nStored. Plan push and Push on a switch's page in NetBox work now, one switch at a time.")
+    print("\nStored. Plan push and Push on a switch's page in NetBox work now.")
     if wrong:
         print("The switches marked WRONG refuse pushes until they accept it.")

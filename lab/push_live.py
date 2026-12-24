@@ -1,9 +1,10 @@
 """Lab only: configuration pushes to the five lab switches, from the platform host: python -m lab.push_live
 
 Everything goes the way an engineer's change goes: a NetBox branch, its merge, Plan, Push. It changes one port description
-and adds one VLAN on every switch, puts a port of lab-ios1 into it, then shows that a rejected line is rolled back and
-that dangerous changes are refused, and that a switch which was cut off comes back by itself. At the end every switch has
-the configuration it started with. About ten minutes.
+and adds one VLAN on all switches with one push, puts a port of lab-ios1 into it, then shows that a rejected line is rolled
+back and stops the switches after it, that dangerous changes are refused, that parts of the standard reach a switch with
+their password, and that a switch which was cut off comes back by itself. At the end every switch has the configuration it
+started with, and lab-sw1 and lab-ios1 a TACACS+ key. About 25 minutes.
 """
 
 import re
@@ -11,7 +12,7 @@ import secrets
 import subprocess
 import time
 
-from tools.setup.services import ROOT, STATE, Jobs, Stopped, inside, netbox
+from tools.setup.services import ROOT, STATE, Jobs, Stopped, Vault, inside, netbox
 
 SWITCHES = {
     "lab-core1": "Ethernet3",
@@ -61,10 +62,10 @@ def port(switch, name):
     return one(f"dcim/interfaces/?device={switch}&name={name}")
 
 
-def plan(switch):
+def plan(switches, **more):
     """(the digest, whether there is nothing to send, the whole output)"""
-    text = "\n".join(jobs.run("NetOps", "intent plan", asset=switch))
-    return re.search(r'"sha256": "([0-9a-f]{64})"', text)[1], '"converged": true' in text, text
+    text = "\n".join(jobs.run("NetOps", "intent plan", switches=switches, **more))
+    return re.search(r'"sha256": "([0-9a-f]{64})"', text)[1], '"converged": false' not in text, text
 
 
 def refused(what, job, reason, **answers):
@@ -77,11 +78,54 @@ def refused(what, job, reason, **answers):
         raise SystemExit(f"FAIL {what}: it was not refused")
 
 
-def push(switch):
-    digest, nothing, _ = plan(switch)
+def push(switches, **more):
+    """Plan and push; the output of both."""
+    digest, nothing, text = plan(switches, **more)
     if not nothing:
-        jobs.run("NetOps write", "intent", asset=switch, approval=digest)
-    expect(f"{switch} matches NetBox and is saved", plan(switch)[1])
+        text += "\n".join(
+            jobs.run("NetOps write", "intent", 2400, switches=switches, approval=digest, **more)
+        )
+    expect(f"{switches}: as NetBox says, and saved", plan(switches, **more)[1])
+    return text
+
+
+def parts_of_the_standard():
+    """An NTP server more and the TACACS+ server with its key go to one switch of each kind; the NTP server away again. The key
+    stays: from then on the lab switches meet the standard."""
+    store, key = Vault(), "Lab-" + secrets.token_hex(8)
+    row = {name: one(f"dcim/devices/?name={name}") for name in ("lab-sw1", IOS)}
+    both = ",".join(row)
+    before = store.get("templates/write")
+    store.put("templates/write", other="x")
+    try:
+        chosen = {"switches": "lab-sw1", "blocks": "aaa", "passwords": "again"}
+        digest = plan(**chosen)[0]
+        why = "no password stored for tacacs"
+        refused("a password nobody stored stops it", "intent", why, approval=digest, **chosen)
+    finally:
+        store.put("templates/write", **(before | {"tacacs": key}))
+    try:
+        for device in row.values():
+            local = (device["local_context_data"] or {}) | {
+                "ntp": {"servers": ["192.0.2.10", "192.0.2.11", "192.0.2.12"]}
+            }
+            nb.call("PATCH", f"dcim/devices/{device['id']}/", {"local_context_data": local})
+        text = push(both, blocks="ntp,aaa")
+        expect("the first is watched before the second", "Give trouble a minute" in text)
+        expect("the new server is among the lines", "ntp server 192.0.2.12" in text)
+    finally:
+        for device in row.values():
+            local = {"local_context_data": device["local_context_data"]}
+            nb.call("PATCH", f"dcim/devices/{device['id']}/", local)
+    push(both, blocks="ntp")
+    digest, nothing, text = plan(both, blocks="aaa", passwords="again")
+    expect("a password can be sent again", (nothing, "<secret tacacs>" in text), (False, True))
+    text += "\n".join(
+        jobs.run(
+            *("NetOps write", "intent"), switches=both, blocks="aaa", passwords="again", approval=digest
+        )
+    )
+    expect("nobody ever sees it", key in text, False)
 
 
 def cut_off():
@@ -112,14 +156,14 @@ def main():
     )
     if IOS not in managed:
         refused(
-            "a switch without a baseline is refused", "intent plan", "no merged baseline", asset=IOS
+            "a switch without a baseline is refused", "intent plan", "no merged baseline", switches=IOS
         )
     if set(SWITCHES) - managed:
         name = f"baseline-{RUN}"
         subprocess.run(["sh", "automation/intent-baseline.sh", name, *SWITCHES], cwd=ROOT, check=True)
         merge(one(f"plugins/branching/branches/?name={name}"))
-    for switch in SWITCHES:
-        expect(f"{switch}: the baseline sends nothing", plan(switch)[1])
+    everything = ",".join(SWITCHES)
+    expect("the baselines send nothing", plan(everything)[1])
 
     before = {switch: port(switch, name) for switch, name in SWITCHES.items()}
     sites = {one(f"dcim/devices/?name={switch}")["site"]["id"] for switch in SWITCHES}
@@ -153,8 +197,10 @@ def main():
 
     change("push", edit)
     try:
-        for switch in SWITCHES:
-            push(switch)
+        push(everything)
+        for switch, row in before.items():
+            now = nb.call("GET", f"dcim/interfaces/{row['id']}/")["description"]
+            expect(f"{switch} in NetBox", now, f"push test {RUN}")
 
         def rename(name):
             def edit(api):
@@ -171,12 +217,19 @@ def main():
                 f"{switch}: a rejected line is rolled back",
                 "intent",
                 why,
-                asset=switch,
+                switches=switch,
                 approval=digest,
             )
+        digest, _, _ = plan("lab-sw1,lab-core1")
+        refused(
+            "the switches after a failed one are left alone",
+            "intent",
+            "Not touched: lab-core1",
+            switches="lab-sw1,lab-core1",
+            approval=digest,
+        )
         change("accepted", rename("push-test"))
-        for switch in ("lab-sw1", IOS):
-            expect(f"{switch}: nothing of it is left", plan(switch)[1])
+        expect("nothing of it is left", plan(everything)[1])
 
         uplink = port("lab-sw1", "Ethernet1")
         change(
@@ -187,7 +240,7 @@ def main():
                 "closing the uplink is refused",
                 "intent plan",
                 "may be the way to this switch",
-                asset="lab-sw1",
+                switches="lab-sw1,lab-sw2",
             )
         finally:
             change(
@@ -196,8 +249,8 @@ def main():
             )
     finally:
         change("undo", undo)
-    for switch in SWITCHES:
-        push(switch)
+    push(everything)
+    parts_of_the_standard()
     cut_off()
     print("PUSH PASSED")
 

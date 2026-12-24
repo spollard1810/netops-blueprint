@@ -27,6 +27,11 @@ PORTS = {"gitea": 8002, "semaphore": 8003, "health": 8006}
 # (script, what the button says, what it is for)
 TASKS = (
     (
+        "PlanPush",
+        "Push to switches",
+        "ports and VLANs of a merged branch, or NTP, SNMP and other parts of the standard",
+    ),
+    (
         "RefreshEndpoints",
         "Read a switch now",
         "who is on which port, without waiting for the next round",

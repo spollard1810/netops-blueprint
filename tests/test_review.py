@@ -221,14 +221,14 @@ class ConfigurationStandard(unittest.TestCase):
                     all("SNMP-ACL" in line or "permit" in line or "deny" in line for line in diff)
                 )
 
-    def test_lines_outside_the_standard_and_redacted_keys_are_not_compared(self):
+    def test_lines_outside_the_standard_and_the_scramble_of_a_key_are_not_compared(self):
         text = scope(SANITIZED, "eos")
-        for line in ("spanning-tree", "username", "community", "<secret hidden>", "!"):
+        for line in ("spanning-tree", "username", "community", "key 7", "!"):
             self.assertNotIn(line, text)
         self.assertIn(
             "interface Ethernet1\n   description lab-sw2 Ethernet1\n   switchport mode trunk\n", text
         )
-        self.assertIn("tacacs-server host 192.0.2.40\n", text)
+        self.assertIn("tacacs-server host 192.0.2.40 key <secret hidden>\n", text)
         self.assertIn("banner login\nAuthorized access only. Activity is logged.\nEOF\n", text)
 
     def test_ios_banner_and_a_model_specific_configlet(self):

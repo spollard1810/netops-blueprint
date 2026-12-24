@@ -4,13 +4,15 @@
 #                owns: regex for the first line of every running-config block this block is responsible for
 #                children: optional regex; only child lines matching it are owned, the rest of the block is left alone
 # push           blocks NetBox pushes to the switch (Plan/Push on the device page; automation/write/intent.yml).
-#                Their values are NetBox data (VLANs, interfaces), changed in a NetBox branch. Every other block is
-#                compared only: its values come from standards/contexts and change by pull request.
-# ignore         removed from each owned line before comparing (redacted secrets that the standard cannot know)
+#                Their values are NetBox data (VLANs, interfaces), changed in a NetBox branch.
+# offer          blocks somebody may push by choosing them in the form of Plan push. Their values come from
+#                standards/contexts and change by pull request. Every other block is compared only.
+# ignore         optional list of patterns, removed from each owned line before comparing
 # Add a block: NetBox > NetOps > New template does it. By hand: its configlet, and its name in order and blocks here.
 standard:
   order: [hostname, snmp, snmp_acl, dns, aaa, vlans, interfaces, ntp, logging, banner]
   push: [vlans, interfaces]
+  offer: [ntp, dns, logging, snmp, snmp_acl, aaa]
   blocks:
     hostname: {owns: '^hostname '}
     snmp: {owns: '^snmp-server (?:contact|location) '}
@@ -25,5 +27,3 @@ standard:
     ntp: {owns: '^ntp server '}
     logging: {owns: '^logging host '}
     banner: {owns: '^banner (?:login|motd)$'}
-  ignore:
-    - ' key \d+ <secret hidden>$'

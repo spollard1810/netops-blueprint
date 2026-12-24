@@ -2,10 +2,11 @@
 
   Branch preview   inside a branch: for every switch the branch changes, the lines a push would send (from the last
                    observed config; no device login). Run it before merging.
-  Plan push        on main: the push job reads the live switch with the read-only login and prints the exact lines and
-                   a SHA256. Nothing is sent. Links to Push with that SHA256 filled in.
-  Push             on main, privileged accounts only: the push job re-plans, requires the same SHA256, sends only those
-                   lines, reads the switch back, saves running to startup.
+  Plan push        on main, for one switch, many, or all a merged branch changed: the push job reads each live switch with the
+                   read-only login and prints the exact lines and one SHA256. Nothing is sent. Links to Push. It takes ports
+                   and VLANs, or the chosen blocks of the standard (NTP, SNMP, ...).
+  Push             on main, privileged accounts only: the push job re-plans, requires the same SHA256, then changes one switch
+                   after another: sends only those lines, reads the switch back, saves running to startup.
   Refresh endpoints  ask Netdisco to read one switch now and show what is plugged in where. Changes nothing on it.
   Compare with the network  where NetBox and what Netdisco read disagree; documents reported cables if asked.
 
@@ -21,12 +22,24 @@ the history is there too.
 Baked into the NetBox image; registered by netops_netbox/migrations.
 """
 
+from urllib.parse import urlencode
+
 from dcim.models import Device, Interface
 from django.conf import settings
 from django.urls import reverse
+from extras.models import ConfigContext
 from extras.models import Script as ScriptRow
-from extras.scripts import BooleanVar, ChoiceVar, ObjectVar, Script, StringVar
-from netops_netbox import compare, home, jobs, preview, semaphore
+from extras.scripts import (
+    BooleanVar,
+    ChoiceVar,
+    MultiChoiceVar,
+    MultiObjectVar,
+    ObjectVar,
+    Script,
+    StringVar,
+)
+from netbox_branching.models import Branch
+from netops_netbox import compare, home, jobs, preview, sections, semaphore
 
 CONFIG = settings.PLUGINS_CONFIG["netops_netbox"]
 SWITCHES = {"platform": ["eos", "ios"]}
@@ -37,19 +50,6 @@ def _active_branch():
     from netbox_branching.contextvars import active_branch
 
     return active_branch.get()
-
-
-def _segment(output, start):
-    """The task output from the line containing `start` up to the next task or play."""
-    lines, inside = [], False
-    for line in output:
-        if start in line:
-            inside = True
-        elif inside and line.startswith(("TASK [", "PLAY [", "PLAY RECAP")):
-            break
-        if inside:
-            lines.append(line)
-    return "\n".join(lines)
 
 
 class BranchPreview(Script):
@@ -101,46 +101,109 @@ class BranchPreview(Script):
         return "\n".join(out)
 
 
+def _offered():
+    """The blocks of the standard that may be pushed on request (`offer` in standards/platforms/*.yml)."""
+    found = {}
+    for data in ConfigContext.objects.values_list("data", flat=True):
+        standard = data.get("standard") if isinstance(data, dict) else None
+        found |= dict.fromkeys((standard or {}).get("offer", []))
+    return [(name, name) for name in found]
+
+
 class PlanPush(Script):
     class Meta:
         name = "Plan push"
-        description = "Read the switch and show the exact lines a push would send (read-only)"
+        description = "Read the switches and show the exact lines a push would send. Changes nothing"
         job_timeout = LONGEST
         commit_default = False
         scheduling_enabled = False
 
-    device = ObjectVar(model=Device, query_params=SWITCHES)
+    device = MultiObjectVar(
+        model=Device, required=False, query_params=SWITCHES, label="Switches", description="One or more"
+    )
+    branch = ObjectVar(
+        model=Branch,
+        required=False,
+        query_params={"status": "merged"},
+        label="Or a merged branch",
+        description="Every switch whose ports or VLANs it changed",
+    )
+    blocks = MultiChoiceVar(
+        choices=_offered,
+        required=False,
+        label="What to push",
+        description="Choose nothing for ports and VLANs, or parts of the configuration standard",
+    )
+    first = ObjectVar(
+        model=Device,
+        required=False,
+        query_params=SWITCHES,
+        label="Start with",
+        description="Of many switches: this one is changed first and watched for a minute before the others follow",
+    )
+    passwords = BooleanVar(
+        label="Send passwords again",
+        default=False,
+        description="After one was changed in OpenBao: a switch does not show whether it has the new one",
+    )
 
     def run(self, data, commit):
         if _active_branch() is not None:
             self.log_failure("Plan uses merged intent: deactivate the branch (main) and run it again.")
             return ""
-        device = data["device"]
+        devices = {device.name for device in data["device"] or ()}
+        if data["branch"]:
+            changed = preview.devices_changed(data["branch"])
+            managed = Device.objects.filter(
+                pk__in=[device.pk for device in changed], tags__slug=sections.MANAGED
+            )
+            devices |= set(managed.values_list("name", flat=True))
+        if not devices:
+            self.log_failure("No switch chosen, or the branch changed none that NetBox pushes to.")
+            return ""
+        first = {data["first"].name} if data["first"] else set()
+        names = [*sorted(devices & first), *sorted(devices - first)]
+        answers = {"switches": ",".join(names)}
+        if data["blocks"]:
+            answers["blocks"] = ",".join(data["blocks"])
+        if data["passwords"]:
+            answers["passwords"] = "again"
         user = self.request.user.username if self.request else "unknown"
-        self.log_info(f"Planning {device} in Semaphore (project NetOps, template `intent plan`)...")
-        result = semaphore.run(
-            "NetOps", "intent plan", {"asset": device.name}, f"NetBox {user}: plan {device.name}"
-        )
-        plan = _segment(result["output"], "Publish the plan")
-        digest = semaphore.digest(result["output"])
-        if result["status"] != "success" or digest is None:
-            self.log_failure(
-                f"Plan failed ({result['status']}); task {result['task']}: {result['url']}"
-            )
+        what = names[0] if len(names) == 1 else f"{len(names)} switches"
+        self.log_info(f"Planning {what} in Semaphore (project NetOps, template `intent plan`)...")
+        result = semaphore.run("NetOps", "intent plan", answers, f"NetBox {user}: plan {what}")
+        plan = semaphore.said(result["output"], "Publish the plan and the digest the push must supply")
+        if not plan:
+            why = semaphore.reason(result["output"]) or result["status"]
+            self.log_failure(f"Plan failed: {why}; task {result['task']}: {result['url']}")
             return "\n".join(result["output"][-40:])
-        if '"converged": true' in plan or '"converged": "True"' in plan:
-            self.log_success(f"{device} already matches NetBox; nothing to push.", obj=device)
-            return plan
-        push = ScriptRow.objects.filter(module__file_path="netops.py", name="Push").first()
-        if push is not None:
-            url = reverse("extras:script", kwargs={"pk": push.pk})
+        rows = {device.name: device for device in Device.objects.filter(name__in=names)}
+        for name, why in plan["refused"].items():
+            self.log_failure(f"{name}: {why}", obj=rows[name])
+        send = {name: lines for name, lines in plan["switches"].items() if not lines["converged"]}
+        for name in plan["switches"].keys() - send.keys():
+            self.log_success(f"{name} already matches NetBox", obj=rows[name])
+        if plan["refused"]:
             self.log_warning(
-                f"Review the lines below, then [Push {device}]({url}?device={device.pk}&approval={digest}) "
-                "(privileged account).",
-                obj=device,
+                "Nothing can be pushed like this: correct these switches, or leave them out."
             )
-        self.log_info(f"Plan SHA256: `{digest}`; task {result['task']}: {result['url']}")
-        return plan
+        elif send:
+            for name, lines in send.items():
+                self.log_info(f"{name}: {len(lines['send'])} lines", obj=rows[name])
+            push = ScriptRow.objects.filter(module__file_path="netops.py", name="Push").first()
+            url = reverse("extras:script", kwargs={"pk": push.pk})
+            query = urlencode(answers | {"approval": plan["sha256"]})
+            self.log_warning(
+                f"Review the lines below, then [Push to {what}]({url}?{query}) (privileged account)."
+            )
+        return "\n".join(
+            f"! {name}: send\n{_text(lines['send'])}! {name}: rollback\n{_text(lines['rollback'])}"
+            for name, lines in send.items()
+        )
+
+
+def _text(lines):
+    return "".join(f"{line}\n" for line in lines)
 
 
 class RefreshEndpoints(Script):
@@ -400,18 +463,18 @@ class CheckTemplates(Script):
 class Push(Script):
     class Meta:
         name = "Push"
-        description = (
-            "Send the planned lines to the switch, verify, save to startup (privileged accounts)"
-        )
+        description = "Send the planned lines, verify, save to startup (privileged accounts). Start it from Plan push"
         job_timeout = LONGEST
         commit_default = True
         scheduling_enabled = False
 
-    device = ObjectVar(model=Device, query_params=SWITCHES)
+    switches = StringVar(regex=r"^[a-z0-9_,-]+$", description="Plan push fills in this form")
+    blocks = StringVar(required=False, regex=r"^[a-z0-9_,]+$", label="What to push")
+    passwords = StringVar(required=False, regex=r"^again$", label="Send passwords again")
     approval = StringVar(
         label="Plan SHA256",
         regex=r"^[0-9a-f]{64}$",
-        description="From Plan push; the push refuses if the switch or NetBox changed since",
+        description="The push refuses if a switch or NetBox changed since the plan",
     )
 
     def run(self, data, commit):
@@ -423,28 +486,29 @@ class Push(Script):
         if not commit:
             self.log_info("Not committed: nothing was started. Tick Commit changes to push.")
             return ""
-        device = data["device"]
+        names = data["switches"].split(",")
+        what = names[0] if len(names) == 1 else f"{len(names)} switches"
         user = self.request.user.username if self.request else "unknown"
-        self.log_info(f"Pushing to {device} in Semaphore (project NetOps write, template `intent`)...")
+        self.log_info(f"Pushing to {what} in Semaphore (project NetOps write, template `intent`)...")
         result = semaphore.run(
             "NetOps write",
             "intent",
-            {"asset": device.name, "approval": data["approval"]},
-            f"NetBox {user}: push {device.name} {data['approval'][:12]}",
+            {
+                name: data[name]
+                for name in ("switches", "blocks", "passwords", "approval")
+                if data[name]
+            },
+            f"NetBox {user}: push {what} {data['approval'][:12]}",
+            900 if len(names) == 1 else 90,  # many take an hour; nobody needs to wait here
         )
         if result["status"] == "running":
             self.log_warning(
-                f"The push of {device} is still at work. Follow task {result['task']}: {result['url']}"
+                f"The push to {what} is at work, one switch after another. Follow task {result['task']}: {result['url']}"
             )
             return "\n".join(result["output"][-40:])
         if result["status"] != "success":
-            self.log_failure(
-                f"Push failed ({result['status']}); task {result['task']}: {result['url']}"
-            )
+            why = semaphore.reason(result["output"]) or result["status"]
+            self.log_failure(f"Push failed: {why}; task {result['task']}: {result['url']}")
             return "\n".join(result["output"][-40:])
-        self.log_success(
-            f"{device} matches NetBox and is saved to startup; task {result['task']}", obj=device
-        )
-        return _segment(result["output"], "Show the verified result") or "\n".join(
-            result["output"][-20:]
-        )
+        self.log_success(f"{what}: as NetBox says, and saved to startup; task {result['task']}")
+        return ""

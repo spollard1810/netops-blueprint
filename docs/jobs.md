@@ -12,7 +12,7 @@ The camera jobs are on [their own page](cameras.md#jobs).
 | `hardware` | fills in what an import cannot know, from the switch itself: exact model, serial number, firmware and ports. Runs every hour, changes nothing somebody entered, and lists where NetBox and the switch disagree |
 | `template`, `template_check` | behind the forms **New template** and **Check templates** ([standard](standards.md#add-or-change-a-template)) |
 | `discover` | tells Netdisco about new devices; runs every 15 minutes |
-| `refresh`, `intent` | behind the buttons **Refresh endpoints**, **Plan push** and **Push** in NetBox |
+| `refresh`, `intent` | behind **Refresh endpoints**, **Plan push** and **Push** in NetBox |
 | `port_show`, `port_description`, `port_bounce`, `port_poe`, `port_cable` | [one port, right now](actions.md) |
 | `backup`, `backup_api` | archive one, or every, firewall and SD-WAN router (Oxidized does the switches) |
 | `sync` | fill in a firewall's serial, type and ports in NetBox from its own API (switches: `hardware`) |

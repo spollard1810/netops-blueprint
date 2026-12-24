@@ -1,30 +1,36 @@
 ---
-# Push NetBox intent to one switch (job: intent). Started from the device page in NetBox (Plan / Push) or Semaphore.
-# Without `approval` this only plans: it reads the switch with the read-only login, asks NetBox what the owned
-# sections should be (standards/platforms/<platform>.yml `push`) and prints the exact lines plus a SHA256.
-# With `approval` (that SHA256) netops re-plans and must reproduce the digest: the switch, NetBox's data and the
-# lines are all unchanged since the plan. It archives the old configuration; the vendor module sends only those
-# lines; the switch is read back and must match NetBox; then running is saved to startup and startup must match
-# (_persist.yml). A switch with unsaved changes is refused at plan and push.
+# Push NetBox intent to switches (job: intent). Started from NetBox (Plan push / Push) or Semaphore.
+#   switches  names, comma separated, in the order they are changed; one is the usual case
+#   blocks    what to push: empty for NetBox's ports and VLANs (standards/platforms/<platform>.yml `push`), or blocks of the
+#             standard that the platform file offers: ntp,snmp
+#   passwords `again` also sends lines with a password that are there already (a password was changed in OpenBao)
+#   approval  empty: only plan. It reads every switch with the read-only login, asks NetBox what the blocks should be and
+#             prints the exact lines per switch plus one SHA256 over all of them.
+#             That SHA256: every switch is planned again and all must come out the same, or nothing is sent.
+# Then the switches are changed one after another. After the first, the job waits a minute and looks at it again. It stops at
+# the first switch that does not work; those after it are not touched.
+# Per switch: archive the old configuration; send only those lines; log in again and read the switch back, which must match
+# NetBox; save running to startup and require startup to match (_persist.yml). A switch with unsaved changes is refused.
 # The switch itself undoes the change unless the job confirms it within five minutes, which it does only after reading the
 # switch back (_send.yml, _push.yml). So a rejected line, a wrong result and a push that cuts the job's own way to the switch
 # all end with the configuration from before.
-- name: Plan or push NetBox intent
+- name: Name the switches
   hosts: localhost
   connection: local
   gather_facts: false
-  vars:
+  vars: &local
     # Run modules with the interpreter that runs ansible-playbook (the runner venv with the pinned libraries).
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
     write_root: "{{ playbook_dir | dirname | dirname }}"
-    write_approve: "{{ ['--approve', approval] if approval | default('') else [] }}"
+    write_approve: []
     automation_dir: "{{ playbook_dir | dirname }}"
     secrets_job: "{{ operation }}"
     # Without an approval digest the run only plans: read-only credentials (devices/read).
     secrets_plan: "{{ approval | default('') == '' }}"
     write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
+    names: "{{ switches.split(',') | unique }}"
   tasks:
-    - name: Plan with the credentials, and remove their files if anything fails
+    - name: Name them with the credentials, and remove their files if anything fails
       block:
         - name: Validate the launch answers against the catalog
           ansible.builtin.include_tasks: ../_survey.yml
@@ -34,71 +40,10 @@
           ansible.builtin.include_tasks: ../_secrets.yml
         - name: Name the reviewed target and add it with its login
           ansible.builtin.include_tasks: _target.yml
-        - name: Capture the device state
-          ansible.builtin.include_tasks: _observe.yml
-        - name: Let netops compare the switch with NetBox
-          ansible.builtin.include_tasks: _gate.yml
-        - name: Publish the plan and the digest the push must supply
-          ansible.builtin.debug:
-            msg:
-              sha256: "{{ write_result.sha256 }}"
-              converged: "{{ write_result.converged }}"
-              backup: "{{ write_result.backup }}"
-              send: "{{ write_result.send.splitlines() }}"
-              rollback: "{{ write_result.rollback.splitlines() }}"
-      rescue:
-        - name: Remove credential files
-          ansible.builtin.include_tasks: ../_secrets_clean.yml
-        - name: Report what failed
-          ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
-
-- name: Push the reviewed lines to the single switch
-  hosts: write_target
-  serial: 1
-  gather_facts: false
-  any_errors_fatal: true
-  vars:
-    write_plan: "{{ hostvars['localhost'].write_result }}"
-    write: "{{ write_plan.write }}"
-    apply: "{{ write_approve | length > 0 }}"
-  tasks:
-    - name: Change the switch, and remove the credential files if anything fails
-      block:
-        - name: Refuse when running already differs from startup
-          ansible.builtin.include_tasks: _persist.yml
-
-        - name: Nothing to do
-          ansible.builtin.meta: end_host
-          when: write_plan.converged
-
-        - name: Refuse to write if the configuration moved since it was archived
-          when: apply
-          block:
-            - name: Capture the device state
-              ansible.builtin.include_tasks: _observe.yml
-            - name: Refuse to write if the configuration moved since it was archived
-              ansible.builtin.assert:
-                that: write_observation[asset].config | hash('sha256') == write_plan.config_sha256
-                fail_msg: configuration drift during backup; plan again
-
-        # Plans stop before this: netops already printed the exact lines, and the read-only login cannot open a
-        # config session.
-        - name: Send the reviewed lines and require the switch to match NetBox
-          ansible.builtin.include_tasks: _push.yml
-          when: apply
-
-        - name: Save and report
-          when: apply
-          block:
-            - name: Save the verified change to startup
-              ansible.builtin.include_tasks: _persist.yml
-              vars:
-                persist_save: true
-            - name: Show the verified result
-              ansible.builtin.debug:
-                msg: "{{ write_result | combine({'saved': true}) }}"
-      rescue:
+          loop: "{{ names }}"
+          loop_control:
+            loop_var: asset
+      rescue: &cleaned
         - name: Remove credential files
           ansible.builtin.include_tasks: ../_secrets_clean.yml
           vars:
@@ -106,6 +51,138 @@
         - name: Report what failed
           ansible.builtin.fail:
             msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+- name: Plan every switch
+  hosts: write_target
+  gather_facts: false
+  ignore_unreachable: true  # one that does not answer is reported with the others
+  vars: &switch
+    asset: "{{ inventory_hostname }}"
+    write_hosts: ["{{ inventory_hostname }}"]
+    why: >-
+      {{ (([ansible_failed_result.msg | default('')]
+           + (ansible_failed_result.results | default([]) | selectattr('msg', 'defined') | map(attribute='msg') | list))
+          | select | reject('equalto', 'One or more items failed') | join('; ')
+          or 'see the failed task above') | regex_replace('^netops refused the change .*?refused: ', '') }}
+  tasks:
+    - name: Plan, and keep the reason when that is refused
+      block:
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops compare the switch with NetBox
+          ansible.builtin.include_tasks: _gate.yml
+        - name: Keep the plan
+          ansible.builtin.set_fact:
+            write_plan: "{{ write_result }}"
+        - name: Refuse when running already differs from startup
+          ansible.builtin.include_tasks: _persist.yml
+          when: not write_result.converged
+          vars:
+            write: "{{ write_result.write }}"
+      rescue:
+        - name: Keep the reason
+          ansible.builtin.set_fact:
+            write_refused: "{{ why }}"
+
+- name: Show the plan
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    <<: *local
+    refused: >-
+      {{ dict(names | zip(names | map('extract', hostvars) | map(attribute='write_refused', default='')))
+         | dict2items | selectattr('value') | items2dict }}
+    plans: "{{ names | difference(refused.keys()) | map('extract', hostvars, 'write_plan') | list }}"
+    digest: "{{ plans | map(attribute='sha256') | join(' ') | hash('sha256') }}"
+    lines: >-
+      {%- set out = {} -%}
+      {%- for plan in plans -%}
+      {%- set _ = out.update({plan.write.asset: {'converged': plan.converged, 'send': plan.send.splitlines(),
+                                                 'rollback': plan.rollback.splitlines()}}) -%}
+      {%- endfor -%}
+      {{ out }}
+  tasks:
+    - name: Show it, and remove the credential files if anything fails
+      block:
+        - name: Publish the plan and the digest the push must supply
+          ansible.builtin.debug:
+            msg: "{{ {'switches': lines, 'refused': refused} | combine({} if refused else {'sha256': digest}) }}"
+        - name: Stop when one of them cannot be changed
+          ansible.builtin.assert:
+            that: not refused
+            fail_msg: "refused: {{ refused | dict2items | map(attribute='key') | zip(refused.values()) | map('join', ': ') | join('. ') }}"
+        - name: Require the reviewed plan
+          ansible.builtin.assert:
+            that: approval | default('') == '' or approval == digest
+            fail_msg: "refused: a switch, NetBox or the changes moved since the plan; plan again"
+      rescue: *cleaned
+
+- name: Change the switches one by one
+  hosts: "{{ 'write_target' if approval | default('') else 'localhost:!localhost' }}"
+  serial: 1
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    <<: *switch
+    write: "{{ write_plan.write }}"
+    write_approve: "{{ ['--approve', write_plan.sha256] }}"
+    moving: "{{ ansible_play_hosts_all | map('extract', hostvars) | rejectattr('write_plan.converged') | map(attribute='inventory_hostname') | list }}"
+    later: "{{ moving[moving.index(inventory_hostname) + 1:] if inventory_hostname in moving else [] }}"
+  tasks:
+    - name: Nothing to do
+      ansible.builtin.meta: end_host
+      when: write_plan.converged
+
+    - name: Change the switch, and remove the credential files if anything fails
+      block:
+        - name: Refuse when running already differs from startup
+          ansible.builtin.include_tasks: _persist.yml
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Let netops require the reviewed plan and archive the configuration
+          ansible.builtin.include_tasks: _gate.yml
+        - name: Keep the archive's commit
+          ansible.builtin.set_fact:
+            write_backup: "{{ write_result.backup }}"
+        - name: Capture the device state again
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Refuse to write if the configuration moved since it was archived
+          ansible.builtin.assert:
+            that: write_observation[asset].config | hash('sha256') == write_result.config_sha256
+            fail_msg: configuration drift during backup; plan again
+        - name: Send the reviewed lines and require the switch to match NetBox
+          ansible.builtin.include_tasks: _push.yml
+        - name: Save the verified change to startup
+          ansible.builtin.include_tasks: _persist.yml
+          vars:
+            persist_save: true
+        - name: Show the verified result
+          ansible.builtin.debug:
+            msg: "{{ write_result | combine({'saved': true, 'backup': write_backup, 'still to do': later}) }}"
+
+        - name: Look at the first switch again before the others follow
+          when: later | length > 0 and inventory_hostname == moving[0]
+          block:
+            - name: Give trouble a minute to show
+              ansible.builtin.pause:
+                seconds: "{{ first_wait | default(60) }}"
+            - name: Log in again
+              ansible.builtin.meta: reset_connection
+            - name: Capture the device state
+              ansible.builtin.include_tasks: _observe.yml
+            - name: Let netops compare the switch with NetBox again
+              ansible.builtin.include_tasks: _gate.yml
+              vars:
+                gate_flags: ['--verify']
+      rescue:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: ../_secrets_clean.yml
+          vars:
+            secrets_dir: "{{ hostvars['localhost'].secrets_dir | default({}) }}"
+        - name: Report what failed
+          ansible.builtin.fail:
+            msg: "refused: {{ inventory_hostname }}: {{ why }}{{ '. Not touched: ' ~ later | join(', ') if later else '' }}"
 
 - name: Remove credential files
   hosts: localhost

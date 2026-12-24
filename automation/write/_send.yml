@@ -4,11 +4,25 @@
 #   EOS  one configuration session: a rejected line means nothing was applied. `commit timer` applies it and counts down.
 #   IOS  `configure terminal revert timer` saves the configuration to the switch's archive and counts down first; the lines
 #        are then applied one by one. Without an archive path the switch cannot do this, and the plan refuses.
+# write.secrets names the passwords the lines need: `<secret tacacs>` becomes the value from OpenBao here and nowhere else,
+# and nothing that holds one is logged.
 - name: Say what happens if the connection is lost from here on
   ansible.builtin.debug:
     msg: >-
       If this job loses the switch now, the switch undoes the change by itself within {{ push_minutes | default(5) }}
       minutes. Nothing is saved before the job has read the switch back.
+
+- name: Take the reviewed lines
+  ansible.builtin.set_fact:
+    push_lines: "{{ {'changes': write.changes, 'commands': write.commands} }}"
+
+- name: Put the passwords in their places
+  ansible.builtin.set_fact:
+    push_lines: "{{ push_lines | to_json | replace('<secret ' ~ item ~ '>', (stored[item] | to_json)[1:-1]) | from_json }}"
+  vars:
+    stored: "{{ hostvars['localhost'].job_env.TEMPLATE_SECRETS | from_json }}"
+  loop: "{{ write.secrets | default([]) }}"
+  no_log: true
 
 - name: Send on EOS
   when: write.platform == 'eos'
@@ -19,9 +33,10 @@
     - name: Send the lines in one session with a countdown (eos_command)
       arista.eos.eos_command:
         commands: >-
-          {{ ['configure session ' ~ push_session] + write.commands
+          {{ ['configure session ' ~ push_session] + push_lines.commands
              + ['commit timer 00:%02d:00' | format(push_minutes | default(5) | int)] }}
       register: push_sent
+      no_log: "{{ write.secrets | default([]) | length > 0 }}"
     - name: Require that the switch took the session
       ansible.builtin.assert:
         that: push_sent.stdout | select('search', '(?m)^% ') | list | length == 0
@@ -49,8 +64,9 @@
         parents: "{{ item.parents if item.parents else omit }}"
         lines: "{{ item.lines }}"
         match: none
-      loop: "{{ write.changes }}"
+      loop: "{{ push_lines.changes }}"
       loop_control:
         label: "{{ (item.parents + ['(top level)'])[0] }}"
         break_when: [push_sent is failed]
       register: push_sent
+      no_log: "{{ write.secrets | default([]) | length > 0 }}"

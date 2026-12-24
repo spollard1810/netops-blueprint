@@ -1,9 +1,11 @@
 """Push safety inside a throwaway NetBox: `manage.py shell < lab/intent_check.py`. Never on a database in use.
 
 What only a real NetBox can show: which edits are refused outside a branch, that a merged baseline tag brings the buttons,
-and that the preview knows a switch's documented uplinks. The rules themselves: tests/test_intent.py.
+that the preview knows a switch's documented uplinks, and what the forms Plan push and Push ask Semaphore for. The rules themselves: tests/test_intent.py.
 """
 
+import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -12,10 +14,11 @@ from dcim.models import Cable, Device, DeviceRole, DeviceType, Interface, Manufa
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client
-from extras.models import ConfigTemplate, Tag
+from django.test.utils import setup_test_environment
+from extras.models import ConfigContext, ConfigTemplate, ScriptModule, Tag
 from ipam.models import IPAddress
 from netbox_branching.models import Branch
-from netops_netbox import approval, device_list, preview, sections
+from netops_netbox import approval, device_list, preview, sections, semaphore
 from netops_netbox.template_content import DeviceButtons
 from utilities.exceptions import AbortRequest
 
@@ -137,12 +140,12 @@ def buttons(device):
     html = str(
         DeviceButtons({"object": device, "request": type("Request", (), {"user": admin})()}).buttons()
     )
-    return [label for label in ("Branch preview", "Plan push", ">Push<") if label in html]
+    return [label for label in ("Branch preview", "Plan push") if label in html]
 
 
 expect("no buttons before a baseline", buttons(access), [])
 access.tags.add(Tag.objects.create(name=sections.MANAGED, slug=sections.MANAGED))
-expect("buttons after it", buttons(access), ["Branch preview", "Plan push", ">Push<"])
+expect("buttons after it", buttons(access), ["Branch preview", "Plan push"])
 
 # The pages, as a person opens them.
 Interface.objects.filter(pk=up.pk).update(enabled=True)
@@ -227,4 +230,78 @@ said = client.get(f"/plugins/branching/branches/{branch.pk}/merge/", follow=True
 expect("the merge page says so", "somebody else has to merge it" in said, True)
 expect("the branch is still there to be approved", Branch.objects.get(pk=branch.pk).status, "ready")
 expect("ann approves", merge("ann-adm"), "approved")
+
+# Plan push and Push: which questions reach Semaphore, and what comes back. Semaphore itself is lab/push_live.py.
+module = ScriptModule.objects.get(file_path="netops.py")
+forms = module.module_scripts
+row = {script.name: script.pk for script in module.scripts.all()}
+ConfigContext.objects.create(name="ios", data={"standard": {"offer": ["ntp", "snmp"]}})
+core.tags.add(Tag.objects.get(slug=sections.MANAGED))
+asked, answer = [], {}
+
+
+def run(project, template, answers, message, timeout=900):
+    asked.append((project, template, answers))
+    lines = ["TASK [Publish the plan and the digest the push must supply] ***"]
+    lines += ("ok: [localhost] => " + json.dumps({"msg": answer}, indent=4)).splitlines()
+    return {"status": "success", "output": [*lines, "PLAY RECAP"], "url": "https://x", "task": 1}
+
+
+semaphore.run = run
+
+
+def press(name, query):
+    """Open the form with what the link says, submit it as shown, and run it: (its log, its output)."""
+    page = client.get(f"/extras/scripts/{row[name]}/?{query}")
+    expect(f"{name} opens", page.status_code, 200)
+    shown, script = page.context["form"], forms[name]()
+    values = {key: shown[key].value() for key in shown.fields if shown[key].value()}
+    for pk in (
+        values.get("device", []) if isinstance(values.get("device"), list) else [values.get("device")]
+    ):
+        chosen = re.search(rf'<option value="{pk}"[^>]*selected', page.content.decode())
+        expect("the switch is chosen in the form", bool(chosen) or not pk, True)
+    # A browser sends a list for a field that takes several.
+    values |= {key: [values[key]] for key in ("device",) if isinstance(values.get(key), str)}
+    form = script.as_form(values)
+    if not form.is_valid():
+        raise SystemExit(f"FAIL {name}: {form.errors.as_text()}")
+    data = {key: value for key, value in form.cleaned_data.items() if not key.startswith("_")}
+    output = script.run(data, True)
+    return "\n".join(entry["message"] for entry in script.messages), output
+
+
+setup_test_environment()  # pages say which form they show
+client.force_login(admin)
+lines = {"converged": False, "send": ["ntp server 192.0.2.1"], "rollback": ["no ntp server 192.0.2.1"]}
+answer.update(
+    switches={"core-1": lines, "access-1": lines | {"converged": True}}, refused={}, sha256="a" * 64
+)
+log, output = press(
+    "PlanPush",
+    f"device={access.pk}&device={core.pk}&blocks=ntp&blocks=snmp&first={core.pk}&passwords=on",
+)
+wanted = {"switches": "core-1,access-1", "blocks": "ntp,snmp", "passwords": "again"}
+expect("both switches, the chosen one first", asked.pop(), ("NetOps", "intent plan", wanted))
+expect(
+    "the lines of the one that differs",
+    output.splitlines()[:2],
+    ["! core-1: send", "ntp server 192.0.2.1"],
+)
+link = re.search(r"\(/extras/scripts/\d+/\?(.*?)\) \(privileged", log)[1]
+log, _ = press("Push", link)
+expect(
+    "the link pushes what was planned",
+    asked.pop(),
+    ("NetOps write", "intent", wanted | {"approval": "a" * 64}),
+)
+answer.clear()
+answer.update(switches={}, refused={"access-1": "the switch does not answer"})
+log, _ = press("PlanPush", f"device={access.pk}")
+expect("one switch, ports and VLANs", asked.pop()[2], {"switches": "access-1"})
+expect("no push when one is refused", ("does not answer" in log, "(privileged" in log), (True, False))
+merged = client.get(branch.get_absolute_url()).content.decode()
+expect("a merged branch has the button", f"/?branch={branch.pk}" in merged, True)
+press("PlanPush", f"branch={branch.pk}")
+expect("and it means the switches it changed", asked.pop()[2], {"switches": "access-1"})
 print("INTENT PASSED")

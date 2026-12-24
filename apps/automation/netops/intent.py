@@ -1,5 +1,6 @@
-"""Push NetBox intent: make a switch's NetBox-owned sections (standards/platforms/<platform>.yml `push`) match
-what NetBox renders. The device is only ever touched by automation/write/intent.yml.
+"""Push NetBox intent: make a switch's NetBox-owned sections (standards/platforms/<platform>.yml `push`), or the blocks
+of the standard somebody chose (`offer`), match what NetBox renders. The device is only ever touched by
+automation/write/intent.yml.
 
 Like every writer gate (netops.change), this runs twice per job and never opens a device session:
 `--emit-vars` names the target; `--emit-vars --observed -` takes the state the playbook captured, renders the
@@ -8,6 +9,7 @@ they depend on. Apply needs that digest: if the switch, NetBox's data or the cha
 digest differs and the push refuses. After the write, `--verify` requires that nothing is left to change.
 """
 
+import json
 import os
 import re
 from dataclasses import asdict
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from . import Refused, backup, change, sections
+from . import Refused, backup, change, observed, sections
 
 # A changed line goes to the switch CLI as typed: printable ASCII only, and no `?` (the CLI's help key).
 SAFE_LINE = re.compile(r"[\x20-\x3e\x40-\x7e]{1,240}")
@@ -49,7 +51,7 @@ def rendered(device, facts):
             f"{device.name} has no merged baseline (tag {sections.MANAGED}), so a push would remove what NetBox does "
             "not know: run automation/intent-baseline.sh for it and merge that branch first"
         )
-    result = api.api("POST", f"dcim/devices/{found['id']}/render-config", json={})
+    result = api.api("POST", f"dcim/devices/{found['id']}/render-config", json={"named_secrets": True})
     if not isinstance(result, dict) or not isinstance(result.get("content"), str):
         raise ValueError("NetBox did not render a configuration")
     return result["content"]
@@ -64,9 +66,24 @@ def _refuse_unsafe(changes):
                 )
 
 
-def push(device, raw, approval=None, *, verify=False, render=None):
+def _refuse_missing_secrets(names):
+    """TEMPLATE_SECRETS: the passwords of the templates as JSON, given only to a job that sends (automation/secrets.yml)."""
+    stored = json.loads(os.environ.get("TEMPLATE_SECRETS") or "{}")
+    if missing := [name for name in names if not stored.get(name)]:
+        raise Refused(
+            f"no password stored for {', '.join(missing)}: sh setup.sh template-password NAME on the server"
+        )
+    for name in names:
+        if not re.fullmatch(r"[\x21-\x3e\x40-\x7e]{1,128}", stored[name]):
+            raise Refused(
+                f"the password {name} has a character a switch would misread: a space, ? or an accent"
+            )
+
+
+def push(device, raw, approval=None, *, verify=False, render=None, blocks=(), resend=False):
     """Gate one push; return Ansible vars. With an approval also archive the old configuration.
-    `render(device, facts)` returns NetBox's configuration (default: `rendered`, the NetBox API)."""
+    `render(device, facts)` returns NetBox's configuration (default: `rendered`, the NetBox API).
+    `blocks`, `resend`: see sections.plan."""
     if raw is None:
         return {"target": change.target(device)}
     facts, config = change.observed(device, raw)
@@ -77,10 +94,16 @@ def push(device, raw, approval=None, *, verify=False, render=None):
             address=device.address,
             uplinks=device.transit_ports,
             exception=True,  # change.observed has decided
+            names=blocks,
+            resend=resend and not verify,
         )
     except ValueError as error:
         raise Refused(str(error)) from None
     _refuse_unsafe(result["changes"])
+    if observed.leftover_secrets(sections.render(result["changes"])):
+        raise Refused(
+            "a template holds a password: write {{ 'NAME' | secret }} there (docs/intent-push.md, Passwords)"
+        )
     if verify:
         if result["changes"]:
             raise Refused(
@@ -99,6 +122,8 @@ def push(device, raw, approval=None, *, verify=False, render=None):
     if approval and approval != change.digest(document):
         raise Refused("the switch, NetBox or the changes moved since the plan; plan again")
     converged = not result["changes"]
+    if approval:
+        _refuse_missing_secrets(sections.secret_names(result["changes"]))
     revision = backup.save(device, config, facts=facts) if approval and not converged else None
     return {
         "sha256": change.digest(document),
@@ -113,5 +138,6 @@ def push(device, raw, approval=None, *, verify=False, render=None):
             "platform": device.platform,
             "changes": result["changes"],
             "commands": [line for c in result["changes"] for line in c["parents"] + c["lines"]],
+            "secrets": sections.secret_names(result["changes"]),
         },
     }

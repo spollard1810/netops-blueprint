@@ -15,7 +15,7 @@ import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 
-from netops import Refused, change, cli, intent, sections
+from netops import Refused, change, cli, intent, sections, standard
 from netops_inventory import onboard
 from netops_inventory.model import inventory
 
@@ -310,6 +310,85 @@ end
         self.assertIn("no switchport trunk allowed vlan", plan["rollback"][0]["lines"])
 
 
+class Standard(unittest.TestCase):
+    """Blocks of the standard somebody chooses to push, and the passwords in them."""
+
+    IOS = Lockout.IOS
+
+    def lines(self, platform, rules, running, intended, *names, **more):
+        running = "archive\n path flash:a\n" + running
+        plan = sections.plan(platform, rules, running, intended, names=names, **more)
+        return sections.render(plan["changes"]).splitlines(), sections.render(plan["rollback"])
+
+    def test_a_new_contact_is_not_removed_with_the_old_one(self):
+        old, new = "snmp-server contact old\nsnmp-server location A\n", "snmp-server contact new\n"
+        for platform, rules in (("eos", STANDARD), ("ios", self.IOS)):
+            sent, _ = self.lines(platform, rules, old, new, "snmp")
+            self.assertEqual(sent, ["snmp-server contact new", "no snmp-server location A"])
+
+    def test_servers_are_added_before_the_old_ones_go(self):
+        sent, _ = self.lines("ios", self.IOS, "ntp server 192.0.2.1\n", "ntp server 192.0.2.2\n", "ntp")
+        self.assertEqual(sent, ["ntp server 192.0.2.2", "no ntp server 192.0.2.1"])
+
+    def test_another_line_about_the_same_server_goes_before_the_new_one_comes(self):
+        host, key = "tacacs-server host 192.0.2.1", " key <secret tacacs>"
+        for old, new in ((host, host + key), (host + " timeout 5", host + key)):
+            sent, _ = self.lines("eos", STANDARD, old + "\n", new + "\n", "aaa")
+            self.assertEqual(sent, ["no " + old, new])
+        old, new = "ntp server 192.0.2.1 prefer\n", "ntp server 192.0.2.1\nntp server 192.0.2.10\n"
+        sent, _ = self.lines("eos", STANDARD, old, new, "ntp")
+        self.assertEqual(sent, ["no " + old.strip(), *new.splitlines()])
+
+    def test_access_list_lines_go_by_their_number(self):
+        acl = "ip access-list standard SNMP-ACL\n 10 permit 192.0.2.50\n 20 deny   any log\n"
+        sent, _ = self.lines("ios", self.IOS, acl, acl.replace(".50", ".51"), "snmp_acl")
+        self.assertEqual(
+            [line.strip() for line in sent],
+            ["ip access-list standard SNMP-ACL", "no 10", "10 permit 192.0.2.51"],
+        )
+
+    def test_only_what_the_standard_offers_and_nothing_else_is_touched(self):
+        with self.assertRaisesRegex(ValueError, "does not offer hostname"):
+            self.lines("ios", self.IOS, "hostname a\n", "hostname b\n", "hostname")
+        both = "hostname a\nlogging host 192.0.2.3\n"
+        self.assertEqual(self.lines("ios", self.IOS, both, "hostname b\n", "ntp"), ([], ""))
+
+    def test_a_password_is_a_name_until_it_is_sent(self):
+        want = "tacacs server A\n address ipv4 192.0.2.1\n key <secret tacacs>\n"
+        for shown in (
+            "key 7 0822455D0A16",
+            "key <secret hidden>",
+            "key 7 <secret hidden>",
+            "key plain",
+        ):
+            have = want.replace("key <secret tacacs>", shown)
+            with self.subTest(shown):
+                self.assertEqual(self.lines("ios", self.IOS, have, want, "aaa"), ([], ""))
+                sent, back = self.lines("ios", self.IOS, have, want, "aaa", resend=True)
+                self.assertEqual([x.strip() for x in sent], ["tacacs server A", "key <secret tacacs>"])
+        sent, _ = self.lines("ios", self.IOS, "", want, "aaa")
+        self.assertIn("key <secret tacacs>", sent[-1])
+
+    def test_a_plan_never_shows_what_the_switch_has_as_password(self):
+        have = "tacacs-server host 192.0.2.1 key 7 0822455D0A16\ntacacs-server host 192.0.2.2 key 7 070C285F4D06\n"
+        want = "tacacs-server host 192.0.2.1 key <secret tacacs>\n"
+        sent, back = self.lines("eos", STANDARD, have, want, "aaa")
+        self.assertEqual(sent, ["no tacacs-server host 192.0.2.2"])
+        self.assertEqual(back, "tacacs-server host 192.0.2.2 key <secret hidden>\n")
+
+    def test_the_templates_name_the_password_only_for_the_push(self):
+        device = standard.record("sw", "ios", "hq", "access", "C9300")
+        context = standard.values(ROOT, "ios", "hq") | {
+            "aaa": {"tacacs": [{"name": "A", "address": "192.0.2.1"}]}
+        }
+        context["standard"] = context["standard"] | {"order": ["aaa"]}
+        self.assertIn(" key <secret hidden>\n", standard.render(ROOT, device, context))
+        named = standard.render(ROOT, device, context | {"named_secrets": True})
+        self.assertIn(" key <secret tacacs>\n", named)
+        with self.assertRaisesRegex(ValueError, "small letters"):
+            sections.secret("My Key")
+
+
 @patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "standards")})
 class PushGate(unittest.TestCase):
     INTENDED = RUNNING.replace("users access port", "users port")
@@ -350,6 +429,25 @@ class PushGate(unittest.TestCase):
             ):
                 self.gate(running=running, intended=intended, approval=digest)
         save.assert_not_called()
+
+    @patch("netops.backup.save", return_value="a" * 40)
+    def test_a_password_nobody_stored_stops_the_push_before_anything_is_sent(self, save):
+        intended = RUNNING + "tacacs-server host 192.0.2.40 key <secret tacacs>\n"
+        plan = self.gate(intended=intended, blocks=["aaa"])
+        self.assertEqual(plan["write"]["secrets"], ["tacacs"])
+        for stored, why in (("{}", "no password stored for tacacs"), ('{"tacacs": "a b"}', "misread")):
+            with (
+                self.subTest(why),
+                patch.dict(os.environ, {"TEMPLATE_SECRETS": stored}),
+                self.assertRaisesRegex(Refused, why),
+            ):
+                self.gate(intended=intended, blocks=["aaa"], approval=plan["sha256"])
+        save.assert_not_called()
+        with patch.dict(os.environ, {"TEMPLATE_SECRETS": '{"tacacs": "Example-1"}'}):
+            pushed = self.gate(intended=intended, blocks=["aaa"], approval=plan["sha256"])
+        self.assertNotIn("Example-1", json.dumps(pushed))
+        with self.assertRaisesRegex(Refused, "a template holds a password"):
+            self.gate(intended=intended.replace("<secret tacacs>", "7 0822455D0A16"), blocks=["aaa"])
 
     def test_nothing_to_push_when_the_switch_matches(self):
         found = self.gate(running=self.INTENDED)
@@ -444,7 +542,7 @@ def port(name, description="", enabled=True, mode=None, untagged=None, tagged=()
 
 def render(platform, block, interfaces=(), vlans=()):
     env = SandboxedEnvironment(loader=FileSystemLoader(str(ROOT)))
-    env.filters |= {"vlan_list": sections.vlan_list, "site_vlans": sections.site_vlans}
+    env.filters |= sections.FILTERS
     device = SimpleNamespace(
         name="sw",
         interfaces=Rows(interfaces),

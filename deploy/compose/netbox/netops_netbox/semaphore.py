@@ -18,7 +18,6 @@ from django.conf import settings
 QUEUED = ("waiting", "starting", "waiting_confirmation")
 RUNNING = (*QUEUED, "running")
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
-DIGEST = re.compile(r'"sha256": "([0-9a-f]{64})"')
 
 
 def _config():
@@ -97,8 +96,8 @@ def result(output):
     return None
 
 
-def printed(output, task):
-    """What the task named `task` printed with debug: {heading: [line]}, as plain text."""
+def said(output, task):
+    """What the task named `task` printed with debug, or {}."""
     text, inside = [], False
     for line in output:
         if line.startswith(("TASK [", "PLAY ")):
@@ -106,17 +105,15 @@ def printed(output, task):
         elif inside:
             text.append(line)
     found = re.search(r"\{.*\}", "\n".join(text), re.S)
-    said = json.loads(found[0])["msg"] if found else {}
-    return "\n\n".join("\n".join([heading, *lines]) for heading, lines in said.items())
+    return json.loads(found[0])["msg"] if found else {}
+
+
+def printed(output, task):
+    """The same as plain text, for {heading: [line]}."""
+    return "\n\n".join("\n".join([heading, *lines]) for heading, lines in said(output, task).items())
 
 
 def reason(output):
     """Why a `netops` job refused, in its own words, or ""."""
     found = re.search(r"refused: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)
     return found[1] if found else ""
-
-
-def digest(output):
-    """The plan SHA256 the job printed, or None."""
-    found = {m.group(1) for line in output for m in DIGEST.finditer(line)}
-    return found.pop() if len(found) == 1 else None

@@ -1,5 +1,6 @@
 """python -m tools.setup install | fetch | merged | onboard [--answers FILE] | upkeep | restore FOLDER | rollback
-                       address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login | flows
+                       address NAME [CERTIFICATE KEY] | okta sheet|check|on|off|status | access | push-login
+                       template-password NAME | flows
                                                           (started by setup.sh)
                        store | admin NAME | token         (started by automation/openbao.sh)
 
@@ -74,6 +75,10 @@ def main(arguments):
             from .push_login import main as push_login
 
             push_login()
+        case ["template-password", name]:
+            from .push_login import template_password
+
+            template_password(name)
         case ["flows"]:
             from .flows import on
             from .upkeep import alone

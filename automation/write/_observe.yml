@@ -1,6 +1,6 @@
 ---
-# Read-only capture of the commands netops named for every host in write_scope. Output may contain
-# configuration, so it is never logged; it only flows to netops on stdin.
+# Read-only capture of the commands netops named for every host in write_scope, or only for write_hosts. Output may
+# contain configuration, so it is never logged; it only flows to netops on stdin.
 - name: Reset the captured state
   ansible.builtin.set_fact:
     write_observation: {}
@@ -9,7 +9,7 @@
   ansible.netcommon.cli_command:
     command: "{{ hostvars[item.0].write_observe[item.1] }}"
   delegate_to: "{{ item.0 }}"
-  loop: "{{ groups['write_scope'] | product(['info', 'hardware', 'config']) | list }}"
+  loop: "{{ write_hosts | default(groups['write_scope']) | product(['info', 'hardware', 'config']) | list }}"
   loop_control:
     label: "{{ item.0 }} {{ item.1 }}"
   when: hostvars[item.0].write_observe[item.1] | default(none) is not none
@@ -17,6 +17,12 @@
   changed_when: false
   no_log: true
   register: write_read
+
+- name: Require an answer
+  ansible.builtin.assert:
+    that: write_read.results | rejectattr('skipped', 'defined') | rejectattr('stdout', 'defined') | list | length == 0
+    fail_msg: the switch does not answer, or refuses the login
+    quiet: true
 
 - name: Collect the captured state per device
   ansible.builtin.set_fact:

@@ -15,6 +15,9 @@ inventory: /srv/inventory/devices.yml  # written by NetBox: its active devices (
 # `approval` is optional in the table: plan templates omit it, apply templates require it (gitops/semaphore).
 surveys:
   asset: {title: Device, description: "Device name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
+  switches: {title: Switches, description: "Names, separated by commas, in the order they are changed", pattern: '^[a-z0-9][a-z0-9_-]{0,62}(,[a-z0-9][a-z0-9_-]{0,62}){0,199}$', required: true}
+  blocks: {title: What to push, description: "Empty: ports and VLANs. Or blocks of the standard, for example ntp,snmp", pattern: '^[a-z][a-z0-9_]{0,30}(,[a-z][a-z0-9_]{0,30}){0,30}$', required: false}
+  passwords: {title: Passwords, description: "again: send lines with a password once more, after changing it", pattern: '^again$', required: false}
   ticket: {title: Change ticket, description: "Reviewed change ticket (^CHG-[0-9]+$)", pattern: '^CHG-[0-9]+$', required: true}
   approval: {title: Approval, description: "SHA256 printed by the plan run (64 hex). Leave empty to plan only.", pattern: '^[a-f0-9]{64}$', required: false}
   site_id: {title: Site, description: "Site slug (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
@@ -90,6 +93,7 @@ jobs:
   backup_api: {access: archive, scope: listed-panos-and-ion-devices, output: encrypted-git-commits, approval: reviewed-policy-file, survey: [], argv: [backup-api], schedule: "10 2 * * *"}
   # One firewall into NetBox, from its own API. Switches: `hardware`; SD-WAN routers: `onboard_ion`.
   sync: {access: write, scope: one-firewall, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}"]}
-  # NetBox-owned sections of one switch (standards/platforms/<platform>.yml `push`) from what NetBox renders on main.
-  # Launched by the Plan / Push buttons on the NetBox device page (or here in Semaphore).
-  intent: {access: write, scope: one-switch-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [asset, approval], argv: [intent, "{{ asset }}"], playbook: automation/write/intent.yml}
+  # NetBox-owned sections of switches (standards/platforms/<platform>.yml `push`), or chosen blocks of the standard (`offer`),
+  # from what NetBox renders on main. One switch after another; stops at the first that does not work. Launched by the
+  # Plan push / Push forms in NetBox (or here in Semaphore).
+  intent: {access: write, scope: listed-switches-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [switches, blocks, passwords, approval], argv: [intent, "{{ asset }}", "--blocks={{ blocks | default('') }}", "--passwords={{ passwords | default('') }}"], playbook: automation/write/intent.yml}

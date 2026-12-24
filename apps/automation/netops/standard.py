@@ -71,7 +71,7 @@ def values(root, platform, site, role=None):
 def render(root, device, context):
     """The lines NetBox would render. `device`: an object with the attributes the configlets use."""
     env = SandboxedEnvironment(loader=FileSystemLoader(str(root)))
-    env.filters |= {"vlan_list": sections.vlan_list, "site_vlans": sections.site_vlans}
+    env.filters |= sections.FILTERS
     return env.get_template("standards/root.j2").render(device=device, **context)
 
 
