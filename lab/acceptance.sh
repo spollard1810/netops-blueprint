@@ -16,6 +16,7 @@ case ${1:-} in
     [ -s state/lab/switch_known_hosts ] || { echo 'No lab switches here: docs/lab.md' >&2; exit 1; }
     step 'A device added in SolarWinds is imported, polled and backed up by itself' sh lab/onboard_live.sh
     step 'Pushes, a rejected line, dangerous changes, on five switches' env PYTHONPATH=. "$python" -m lab.push_live
+    step 'A switch read through CloudVision instead of SSH, and back' env PYTHONPATH=. "$python" -m lab.cloudvision_live
     step 'An endpoint that is plugged in, moved and unplugged' sh lab/endpoints_live.sh ;;
   server)
     version=${VERSION:-24.04}
