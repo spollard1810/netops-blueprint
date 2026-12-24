@@ -93,7 +93,7 @@
     refused: >-
       {{ dict(names | zip(names | map('extract', hostvars) | map(attribute='write_refused', default='')))
          | dict2items | selectattr('value') | items2dict }}
-    plans: "{{ names | difference(refused.keys()) | map('extract', hostvars, 'write_plan') | list }}"
+    plans: "{{ names | reject('in', refused) | map('extract', hostvars, 'write_plan') | list }}"  # in their order: the digest
     digest: "{{ plans | map(attribute='sha256') | join(' ') | hash('sha256') }}"
     lines: >-
       {%- set out = {} -%}
