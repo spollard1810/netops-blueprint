@@ -11,6 +11,10 @@ python=${PYTHON:-$([ -x state/venv/bin/python ] && echo state/venv/bin/python ||
 case ${1:-} in
   offline)
     step 'Code, playbooks, services, unit tests, examples' env REQUIRE_DOCKER=1 sh automation/validate.sh all
+    # shellcheck disable=SC2016 # expanded inside
+    step 'The syslog receiver accepts its configuration' sh -c 'docker run --rm --user 0 --tmpfs /var/lib/syslog-ng \
+      -v "$PWD/deploy/compose/syslog/syslog-ng.conf:/etc/syslog-ng/syslog-ng.conf:ro" -e "SYSLOG_FROM=netmask(\"0.0.0.0/32\")" \
+      --entrypoint syslog-ng "$(sed -n "s/^ *image: \(.*axosyslog.*\)/\1/p" deploy/compose/services/syslog.yaml)" --syntax-only'
     step 'Inside NetBox: push safety, endpoints, imports, comparison' sh lab/netbox_checks.sh ;;
   live)
     [ -s state/lab/switch_known_hosts ] || { echo 'No lab switches here: docs/lab.md' >&2; exit 1; }

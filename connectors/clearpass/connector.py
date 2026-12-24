@@ -41,7 +41,7 @@ def load_mapping(overrides=None):
 
 
 def files():
-    """What has been received, oldest first. The receiver renames a full file, and may delete one while it is read."""
+    """What has been received, oldest first: one file per hour, of the last day."""
     found = []
     for path in Path(os.getenv("NETOPS_SYSLOG", FILES)).glob("clearpass*"):
         try:

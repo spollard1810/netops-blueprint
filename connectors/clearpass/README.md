@@ -41,9 +41,9 @@ How often ClearPass sends is its cluster-wide parameter *Syslog Export Interval*
 ## If a type is missing
 
 **Operations > Jobs > Endpoint types** in NetBox says how many endpoints ClearPass has named and which columns it does not
-send. `sh automation/foundation.sh exec syslog tail /srv/syslog/clearpass` shows the last messages.
+send. `sh automation/foundation.sh exec syslog sh -c 'tail /srv/syslog/clearpass*'` shows the last messages.
 
-The last 50 MB are kept, about 100,000 messages. Plain syslog is not encrypted and has no login; whoever can send with one
+The last 24 hours are kept. Plain syslog is not encrypted and has no login; whoever can send with one
 of the listed addresses could give a device a wrong label, nothing more.
 
 ## Your mapping
