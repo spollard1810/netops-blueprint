@@ -2,7 +2,8 @@
 
 `python -m tools.standards plan | apply SHA256`, run by automation/standards-objects.sh. Environment:
 NETBOX_INTERNAL (base URL) and NETBOX_TOKEN (write token). Creates or updates, never deletes:
-  * the config template (file from data source "Standards", auto-synced) and its assignment to each platform;
+  * the config template (file from data source "Standards", auto-synced) and its assignment to each platform, and the one
+    for the starting configuration of a new switch;
   * one netbox-config-diff platform setting per platform (driver; the observed side is already the standard's
     scope, standard/<device>.cfg, so nothing is excluded);
   * the config contexts: file from the data source, weight, assignment. Their content follows a merge by itself
@@ -25,7 +26,17 @@ from netops import standard
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "Standards"
-TEMPLATE = {"name": "Configuration standard", "file": "standards/root.j2"}
+# Name, file, description. The platforms use the first; the second is rendered on request (docs/new-switch.md).
+TEMPLATE = (
+    "Configuration standard",
+    "standards/root.j2",
+    "Configuration standard (standards/, merged to main). Compared by netbox-config-diff.",
+)
+START = (
+    "Starting configuration",
+    "standards/start.j2",
+    "Everything an empty switch needs (standards/, merged to main). Contacts no switch.",
+)
 ASSIGN = {"platforms": "dcim/platforms", "sites": "dcim/sites", "roles": "dcim/device-roles"}
 # The dialect of netbox-config-diff's "patch" preview per platform; it knows no others we have.
 DRIVERS = {"eos": "arista_eos", "ios": "cisco_iosxe", "nxos": "cisco_nxos"}
@@ -97,21 +108,20 @@ def plan(doc, get=api):
             calls.append(("PATCH", f"{path}/{current['id']}/", changed))
         return current["id"]
 
-    tpl = TEMPLATE
-    existing = results(get, "extras/config-templates", name=tpl["name"])
-    template = {
-        "name": tpl["name"],
-        "data_source": sid,
-        "data_file": file_id(tpl["file"]),
-        "auto_sync_enabled": True,
-        "description": "Configuration standard (standards/, merged to main). Compared by netbox-config-diff.",
-    }
-    tid = upsert(
-        "extras/config-templates",
-        existing[0] if existing else None,
-        template,
-        {"template_code": "{# synced from the data file #}"},
-    )
+    def template(name, path, description):
+        existing = results(get, "extras/config-templates", name=name)
+        body = {
+            "name": name,
+            "data_source": sid,
+            "data_file": file_id(path),
+            "auto_sync_enabled": True,
+            "description": description,
+        }
+        code = {"template_code": "{# synced from the data file #}"}
+        return upsert("extras/config-templates", existing[0] if existing else None, body, code)
+
+    tid = template(*TEMPLATE)
+    template(*START)
     settings = {
         ref(row["platform"]): row for row in results(get, "plugins/config-diff/platform-settings")
     }

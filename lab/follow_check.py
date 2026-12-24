@@ -5,6 +5,7 @@ merge, and the start page.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from core.models import DataFile, DataSource, ObjectChange, ObjectType
@@ -12,8 +13,8 @@ from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer,
 from django.contrib.auth import get_user_model
 from django.test import Client
 from django.utils import timezone
-from extras.models import ConfigContext, ConfigTemplate, CustomField, CustomFieldChoiceSet
-from ipam.models import VLAN, Role
+from extras.models import ConfigContext, ConfigTemplate, CustomField, CustomFieldChoiceSet, ScriptModule
+from ipam.models import VLAN, IPAddress, Role
 from netops_netbox import compliance, follow, guard, home, sections
 from utilities.exceptions import AbortRequest
 
@@ -164,6 +165,25 @@ expect("a port NetBox does not have waits", read(more), None)
 four = Interface.objects.create(device=switch, name="GigabitEthernet1/0/4", type="other")
 expect("until it has it", follow.run()["access-1"]["taken"], [four.name])
 
+started = ConfigTemplate.objects.create(
+    name="Starting configuration",
+    data_source=standards,
+    data_file=DataFile.objects.get(path="standards/start.j2"),
+)
+started.sync(save=True)
+svi = Interface.objects.create(device=switch, name="Vlan99", type="virtual")
+switch.primary_ip4 = IPAddress.objects.create(address="192.0.2.130/25", assigned_object=svi)
+switch.save()
+script = ScriptModule.objects.get(file_path="netops.py").module_scripts["StartingConfiguration"]()
+text = script.run({"device": Device.objects.get(pk=switch.pk)}, True)
+for line in (
+    "interface Vlan99\n ip address 192.0.2.130 255.255.255.128\n no shutdown\nip default-gateway 192.0.2.129\n",
+    "username localadmin privilege 15 secret <secret local-admin>\n",
+    "\nntp server 192.0.2.10\n",
+    "\nvlan 10\n name users\n",
+):
+    expect(f"the starting configuration has {line.split(chr(10))[0] or line!r}", line in text, True)
+
 choices = CustomFieldChoiceSet.objects.create(name="t", extra_choices=[["dot1x", "x"], ["edge", "x"]])
 field = CustomField.objects.create(name="port_template", type="select", choice_set=choices)
 field.object_types.set([ObjectType.objects.get_for_model(Interface)])
@@ -217,6 +237,13 @@ try:
 except AbortRequest as why:
     expect("also for a port template", "port template" in str(why), True)
 
+settings = Path(tempfile.mkdtemp())
+(settings / "firmware.yml").write_text(
+    f"C9300: {{version: 17.12.4, file: image.bin, sha512: {'0' * 128}}}\n"
+)
+home.device_list.SETTINGS = settings / "onboarding.yml"
+Device.objects.filter(pk=switch.pk).update(custom_field_data={"firmware": "17.09.05"})
+DeviceType.objects.filter(pk=kind.pk).update(model="C9300-48P")
 home.problems = lambda: [("Backup", "the share is full")]
 get_user_model().objects.create_superuser("check", "check@example.org", "x")
 client = Client(headers={"host": "netbox.netops.internal:8443"})
@@ -229,6 +256,7 @@ for wanted in (
     "the share is full",
     "New template",
     "Check templates",
+    "should be 17.12.4",
     "Change a port or a VLAN",
     "https://gitea.netops.internal:8443/pulls",
 ):

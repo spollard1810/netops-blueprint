@@ -1,0 +1,38 @@
+{# Catalyst (IOS, IOS XE), for the console of an empty switch. Written from Cisco's documentation; compare it with one of your
+   switches before you use it. Management is on the interface that has the primary address in NetBox: an SVI, or the management
+   port. TACACS+ comes with the standard (block aaa); until its server answers, the local user counts. #}
+{% set address = device.primary_ip4.address %}
+{% set port = device.primary_ip4.assigned_object %}
+{% set gateway = start.gateway | default(address[1]) %}
+no ip http server
+no ip http secure-server
+service timestamps log datetime msec localtime show-timezone
+vtp mode transparent
+archive
+ path flash:netops-archive
+ maximum 5
+ip domain name {{ start.domain }}
+username {{ start.user }} privilege 15 secret {{ 'local-admin' | secret }}
+username netops-ro privilege 15 secret {{ 'netops-ro' | secret }}
+aaa new-model
+aaa authentication login default {% if aaa.tacacs | default([]) %}group tacacs+ {% endif %}local
+aaa authorization exec default {% if aaa.tacacs | default([]) %}group tacacs+ {% endif %}local
+interface {{ port.name }}
+ ip address {{ address.ip }} {{ address.netmask }}
+ no shutdown
+{% if port.name.startswith('Vlan') %}
+ip default-gateway {{ gateway }}
+{% else %}
+ip route vrf Mgmt-vrf 0.0.0.0 0.0.0.0 {{ gateway }}
+{% endif %}
+ip access-list standard NETOPS-SNMP
+ permit host {{ start.server }}
+snmp-server view NETOPS iso included
+snmp-server group NETOPS v3 priv read NETOPS access NETOPS-SNMP
+snmp-server group NETOPS v3 priv context vlan- match prefix read NETOPS access NETOPS-SNMP
+snmp-server user netops-snmp NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes 128 {{ 'snmp-priv' | secret }}
+logging host {{ start.server }}
+line vty 0 15
+ transport input ssh
+crypto key generate rsa modulus 3072
+ip ssh version 2

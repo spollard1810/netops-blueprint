@@ -7,6 +7,8 @@ import yaml
 
 from netops import Refused, standard
 from netops_inventory.model import Device
+from tools.setup import starting
+from tools.setup.services import Stopped
 
 EXAMPLE = Path(__file__).resolve().parent / "example"
 RUNNING = """hostname access-01
@@ -172,6 +174,15 @@ class WhichFileApplies(Copy):
         self.write("standards/contexts/pier.yml", "{}")
         with self.assertRaisesRegex(ValueError, "site-SITE.yml"):
             standard.contexts(self.root)
+
+
+class Starting(unittest.TestCase):
+    def test_every_password_is_filled_in_or_named(self):
+        text = "username a secret <secret local-admin>\n key <secret tacacs>\n"
+        with self.assertRaisesRegex(Stopped, r"template-password tacacs$"):
+            starting.filled(text, {"local-admin": "x"})
+        filled = starting.filled(text, {"local-admin": r"a\1", "tacacs": "b", "other": "c"})
+        self.assertEqual(filled, "username a secret a\\1\n key b\n")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+{# Arista EOS, for the console of an empty switch (`zerotouch disable` first). Management is on the interface that has the primary
+   address in NetBox. TACACS+ comes with the standard (block aaa); until its server answers, the local user counts. #}
+{% set address = device.primary_ip4.address %}
+{% set gateway = start.gateway | default(address[1]) %}
+username {{ start.user }} privilege 15 role network-admin secret {{ 'local-admin' | secret }}
+username netops-ro privilege 15 role network-operator secret {{ 'netops-ro' | secret }}
+{% if aaa.tacacs | default([]) %}
+aaa authentication login default group tacacs+ local
+aaa authorization exec default group tacacs+ local
+{% else %}
+aaa authorization exec default local
+{% endif %}
+aaa authorization commands all default local
+interface {{ device.primary_ip4.assigned_object.name }}
+   ip address {{ address.ip }}/{{ address.prefixlen }}
+   no shutdown
+ip route 0.0.0.0/0 {{ gateway }}
+snmp-server group NETOPS v3 priv
+snmp-server user netops-snmp NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes {{ 'snmp-priv' | secret }}
+logging host {{ start.server }}

@@ -80,7 +80,7 @@
         <tbody>
         {% for row in firmware %}
         <tr><td>{{ row.device_type__model }}</td>
-          <td><a href="{% url 'dcim:device_list' %}?platform={{ row.platform__slug }}&amp;cf_firmware={{ row.firmware|urlencode }}">{{ row.firmware }}</a></td>
+          <td><a href="{% url 'dcim:device_list' %}?platform={{ row.platform__slug }}&amp;cf_firmware={{ row.firmware|urlencode }}">{{ row.firmware }}</a>{% if row.wanted %} <span class="badge text-bg-orange">should be {{ row.wanted }}</span>{% endif %}</td>
           <td class="text-end">{{ row.count }}</td></tr>
         {% endfor %}
         </tbody>

@@ -141,6 +141,7 @@ case $1 in
     [ -e state/netbox-secrets/semaphore-token ] || install -m 644 /dev/null state/netbox-secrets/semaphore-token
     # Compose secrets of Oxidized that came later; empty means "not used".
     [ ! -d state/oxidized/secrets ] || [ -e state/oxidized/secrets/cloudvision ] || install -m 600 /dev/null state/oxidized/secrets/cloudvision
+    (umask 022; mkdir -p state/firmware) # images for switches (docs/firmware.md)
     mkdir -p "$state/tls" # the company's certificate for the web pages, if there is one (sh setup.sh address)
     (umask 022; mkdir -p inventory/syslog) # your own syslog rules (examples/syslog.conf)
     dc config -q

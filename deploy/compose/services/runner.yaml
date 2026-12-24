@@ -27,6 +27,8 @@ services:
       - runner:/var/lib/semaphore
       # The device list NetBox writes (catalog.yml `inventory`).
       - inventory:/srv/inventory:ro
+      # Images for switches (docs/firmware.md). Whoever administers the server puts them there.
+      - {type: bind, source: ../../state/firmware, target: /srv/firmware, read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
     healthcheck:
       # Healthy once registered (token saved) and the runner process is alive; [t] keeps pgrep from matching itself.

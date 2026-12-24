@@ -1,0 +1,11 @@
+# Which firmware your switches should have (docs/firmware.md). Copy to inventory/firmware.yml by pull request.
+# The name on the left is the beginning of the part number; the longest that fits counts. The SHA-512 is on the download page
+# of Cisco or Arista. The file itself goes to state/firmware/ on the server.
+C9300:
+  version: 17.12.4
+  file: cat9k_iosxe.17.12.04.SPA.bin
+  sha512: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+DCS-7050SX3:
+  version: 4.32.2F
+  file: EOS-4.32.2F.swi
+  sha512: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000

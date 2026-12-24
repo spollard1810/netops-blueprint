@@ -18,6 +18,8 @@
   New template     make lines of one switch part of the configuration standard: opens a pull request.
   Check templates  how every switch meets the standard, also the one on an unmerged branch.
 
+  Starting configuration  the whole configuration of a new switch, for its console (docs/new-switch.md).
+
 Plan and Push run the catalog job `intent` in Semaphore (projects NetOps / NetOps write), Refresh the job `refresh`;
 the history is there too.
 Baked into the NetBox image; registered by netops_netbox/migrations.
@@ -28,7 +30,7 @@ from urllib.parse import urlencode
 from dcim.models import Device, Interface
 from django.conf import settings
 from django.urls import reverse
-from extras.models import ConfigContext
+from extras.models import ConfigContext, ConfigTemplate
 from extras.models import Script as ScriptRow
 from extras.scripts import (
     BooleanVar,
@@ -202,6 +204,35 @@ class PlanPush(Script):
 
 def _text(lines):
     return "".join(f"{line}\n" for line in lines)
+
+
+class StartingConfiguration(Script):
+    class Meta:
+        name = "Starting configuration"
+        description = (
+            "Everything an empty switch needs, from the standard and what NetBox knows about it"
+        )
+        commit_default = True
+        scheduling_enabled = False
+
+    device = ObjectVar(model=Device, query_params=SWITCHES)
+
+    def run(self, data, commit):
+        device = data["device"]
+        if device.primary_ip4 is None:
+            self.log_failure(f"Give {device} its management address first (primary IPv4).", obj=device)
+            return ""
+        template = ConfigTemplate.objects.filter(name="Starting configuration").first()
+        if template is None:
+            self.log_failure("The template is not here yet: sh setup.sh apply on the server.")
+            return ""
+        context = device.get_config_context() | {"device": device, "for_push": True}
+        text = template.render(context=context)
+        self.log_info(
+            f"Passwords show only their name. With them, on the server: sh setup.sh starting-config {device}",
+            obj=device,
+        )
+        return text
 
 
 class RefreshEndpoints(Script):

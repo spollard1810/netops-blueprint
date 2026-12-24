@@ -18,6 +18,7 @@ surveys:
   switches: {title: Switches, description: "Names, separated by commas, in the order they are changed", pattern: '^[a-z0-9][a-z0-9_-]{0,62}(,[a-z0-9][a-z0-9_-]{0,62}){0,199}$', required: true}
   blocks: {title: What to push, description: "Empty: ports and VLANs. Or blocks of the standard, for example ntp,snmp", pattern: '^[a-z][a-z0-9_]{0,30}(,[a-z][a-z0-9_]{0,30}){0,30}$', required: false}
   passwords: {title: Passwords, description: "again: send lines with a password once more, after changing it", pattern: '^again$', required: false}
+  step: {title: Step, description: "copy: only bring the image. install: restart the switches with it", pattern: '^(copy|install)$', required: true}
   owner: {title: Login name of the new owner, description: "3 to 31 small letters, digits, - and _", pattern: '^[a-z][a-z0-9_-]{2,30}$', required: true}
   ticket: {title: Change ticket, description: "Reviewed change ticket (^CHG-[0-9]+$)", pattern: '^CHG-[0-9]+$', required: true}
   approval: {title: Approval, description: "SHA256 printed by the plan run (64 hex). Leave empty to plan only.", pattern: '^[a-f0-9]{64}$', required: false}
@@ -98,6 +99,9 @@ jobs:
   # from what NetBox renders on main. One switch after another; stops at the first that does not work. Launched by the
   # Plan push / Push forms in NetBox (or here in Semaphore).
   intent: {access: write, scope: listed-switches-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [switches, blocks, passwords, approval], argv: [intent, "{{ asset }}", "--blocks={{ blocks | default('') }}", "--passwords={{ passwords | default('') }}"], playbook: automation/write/intent.yml}
+  # New firmware (docs/firmware.md): what is old, from the last backups; then the image, and the restart, one switch after another.
+  firmware_check: {access: read, scope: chosen-versions-against-last-backups, output: old-firmware, survey: [], argv: [firmware-check]}
+  firmware: {access: write, scope: listed-switches, target: image-on-flash-or-restart, approval: plan-sha256, survey: [switches, step, approval], argv: [firmware, "{{ asset }}", "--step={{ step }}"], playbook: automation/write/intent.yml}
   # Switches of a sold site (docs/handover.md): the new owner's login comes, everything of this company goes. The same way as a
   # push, but the job signs in as the new owner before it confirms.
   handover: {access: write, scope: listed-switches, target: login-monitoring-and-company-lines, approval: plan-sha256, survey: [switches, owner, approval], argv: [handover, "{{ asset }}", "--user={{ owner }}"], playbook: automation/write/intent.yml}

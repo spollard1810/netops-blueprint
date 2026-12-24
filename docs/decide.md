@@ -13,6 +13,7 @@ you. Each has a careful default and one place to change it. Files are changed in
 | Who may do what | only `admin` | `automation/access.yml` ([start.md](start.md#8-let-colleagues-in)) |
 | Which SolarWinds field is the site, building, room | a guess | onboarding screen 3, or `inventory/mappings/solarwinds.yml` |
 | The right NTP, DNS, syslog, TACACS+, SNMP values and banner | examples, so every switch shows as different | `standards/contexts/global.yml`; one site: `site-SITE.yml` |
+| Which firmware your switches should have | nothing chosen | `inventory/firmware.yml` ([how](firmware.md)) |
 | Whether a switch gets them | only when somebody pushes them ([how](intent-push.md#push-the-standard)) | NetOps > Start > **Push to switches** |
 | What else belongs to your standard | ten topics | NetOps > **New template**; **Check templates** lists the lines no template covers, most common first |
 | VLANs of a site | what its switches have | NetBox > IPAM > VLANs. One found only on some switches stays with those |

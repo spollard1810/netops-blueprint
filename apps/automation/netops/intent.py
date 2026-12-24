@@ -157,5 +157,6 @@ def gate(device, raw, approval, work, *, verify=False):
             ],
             "secrets": names,
         }
-        | ({"login": login, "private": True} if login else {}),
+        | ({"login": login, "private": True} if login else {})
+        | result.get("write", {}),
     }

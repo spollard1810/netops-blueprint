@@ -46,7 +46,7 @@ for check in "$@"; do
     docker exec "$name-cache" valkey-cli -n 1 flushall > /dev/null
     manage shell < "$check" > "$work/log" 2>&1 || true
   fi
-  grep -E '^[A-Z ]*PASSED$' "$work/log" || { failed="$failed $check"; tail -15 "$work/log"; }
+  grep -E '^[A-Z ]*PASSED$' "$work/log" || { failed="$failed $check"; grep -v '^ok ' "$work/log" | tail -20; }
 done
 [ -z "$failed" ] || { echo "FAILED:$failed" >&2; exit 1; }
 echo 'NETBOX CHECKS PASSED'

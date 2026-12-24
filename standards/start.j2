@@ -1,0 +1,10 @@
+{#- The starting configuration of a new switch: what it needs before anybody can reach it, then the whole standard with its VLANs
+    and ports. NetBox: the script "Starting configuration"; with the passwords filled in: sh setup.sh starting-config NAME
+    (docs/new-switch.md). -#}
+{%- set out -%}
+{% include 'standards/start/' ~ device.platform.slug ~ '.j2' %}
+
+{% include 'standards/root.j2' %}
+{%- endset -%}
+{%- for line in out.splitlines() if line.strip() %}{{ line }}
+{% endfor %}

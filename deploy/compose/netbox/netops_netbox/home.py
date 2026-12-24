@@ -20,6 +20,9 @@ from extras.models import Script
 from netbox_config_diff.models import ConfigCompliance
 from utilities.views import ConditionalLoginRequiredMixin
 
+from netops_inventory import firmware
+
+from . import device_list
 from .models import Endpoint, EndpointKindChoices, EndpointStatusChoices
 
 HEALTH = "http://health:8080/api/v1/endpoints/statuses"
@@ -41,6 +44,11 @@ TASKS = (
         "Compare with the network",
         "wrong serial numbers, missing ports, cables nobody documented",
     ),
+    (
+        "StartingConfiguration",
+        "Starting configuration",
+        "everything a new switch needs, to paste into its console",
+    ),
     ("NewTemplate", "New template", "make lines of one switch the rule for all of them"),
     (
         "CheckTemplates",
@@ -48,6 +56,13 @@ TASKS = (
         "how every switch meets the standard, also for a change not merged yet",
     ),
 )
+
+
+def _firmware():
+    try:
+        return firmware.rules(device_list.SETTINGS.parent / "firmware.yml")
+    except ValueError:
+        return {}  # the job firmware_check says what is wrong
 
 
 def app_url(host, app):
@@ -112,13 +127,19 @@ class HomeView(ConditionalLoginRequiredMixin, View):
             if user.has_perm("extras.run_script", script)
         }
         devices = Device.objects.restrict(user, "view").filter(platform__isnull=False, status="active")
-        firmware = (
+        shown = (
             devices.annotate(firmware=KeyTextTransform("firmware", "custom_field_data"))
             .exclude(firmware=None)
             .values("platform__name", "platform__slug", "device_type__model", "firmware")
             .annotate(count=Count("pk"))
-            .order_by("platform__name", "device_type__model", "-count")
+            .order_by("platform__name", "device_type__model", "-count")[:15]
         )
+        rules = _firmware()
+        for row in shown:
+            rule = firmware.wanted(rules, row["device_type__model"])
+            row["wanted"] = (
+                rule and not firmware.same(rule["version"], row["firmware"]) and rule["version"]
+            )
         return render(
             request,
             "netops_netbox/home.html",
@@ -135,7 +156,7 @@ class HomeView(ConditionalLoginRequiredMixin, View):
                     if name in scripts
                 ],
                 "may_branch": user.has_perm("netbox_branching.add_branch"),
-                "firmware": firmware[:15],
+                "firmware": shown,
                 "unread": devices.filter(serial="").count(),
                 "apps": {app: app_url(request.get_host(), app) for app in PORTS},
             },

@@ -17,4 +17,10 @@ aaa:
 banner:
   login: |-
     Authorized access only. Activity is logged.
+# Only for the starting configuration of a new switch (docs/new-switch.md).
+start:
+  server: 192.0.2.50  # this platform: reads the switch and gets its syslog
+  domain: example.internal
+  user: localadmin
+  # gateway: 192.0.2.254   for a site whose gateway is not the first address of the management network
 # VLANs and ports are NetBox data (IPAM > VLANs assigned to the site; device interfaces), not values here.

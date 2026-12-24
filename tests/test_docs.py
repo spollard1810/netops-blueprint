@@ -75,7 +75,7 @@ class Documents(unittest.TestCase):
         setup = (ROOT / "setup.sh").read_text(encoding="utf-8")
         known = {
             "setup.sh": set(re.search(r"case \$action in ([a-z|-]+)\)", setup)[1].split("|"))
-            | {"restore", "template-password"},
+            | {"restore", "template-password", "starting-config"},
             "automation/foundation.sh": commands("automation/foundation.sh"),
             "automation/openbao.sh": commands("automation/openbao.sh"),
         }

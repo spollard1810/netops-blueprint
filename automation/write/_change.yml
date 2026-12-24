@@ -1,0 +1,21 @@
+---
+# One switch: archive its configuration, send the reviewed lines, read it back, save. Included by intent.yml.
+- name: Capture the device state
+  ansible.builtin.include_tasks: _observe.yml
+- name: Let netops require the reviewed plan and archive the configuration
+  ansible.builtin.include_tasks: _gate.yml
+- name: Keep the archive's commit
+  ansible.builtin.set_fact:
+    write_backup: "{{ write_result.backup }}"
+- name: Capture the device state again
+  ansible.builtin.include_tasks: _observe.yml
+- name: Refuse to write if the configuration moved since it was archived
+  ansible.builtin.assert:
+    that: write_observation[asset].config | hash('sha256') == write_result.config_sha256
+    fail_msg: configuration drift during backup; plan again
+- name: Send the reviewed lines and require the switch to match NetBox
+  ansible.builtin.include_tasks: _push.yml
+- name: Save the verified change to startup
+  ansible.builtin.include_tasks: _persist.yml
+  vars:
+    persist_save: true

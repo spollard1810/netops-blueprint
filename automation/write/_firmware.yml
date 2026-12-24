@@ -1,0 +1,107 @@
+---
+# One switch: archive its configuration, bring the image and check it, and, for the step `install`, restart with it. Included by
+# intent.yml; netops.firmware decided how (write.mode):
+#   install  Catalyst 9000: `install activate auto-abort-timer`. The switch goes back by itself unless `install commit` comes
+#   boot     older Catalyst: boot system, reload
+#   eos      Arista: boot system, reload
+- name: Capture the device state
+  ansible.builtin.include_tasks: _observe.yml
+- name: Let netops require the reviewed plan and archive the configuration
+  ansible.builtin.include_tasks: _gate.yml
+- name: Keep the archive's commit
+  ansible.builtin.set_fact:
+    write_backup: "{{ write_result.backup }}"
+
+- name: Give the switch time for a large file
+  ansible.builtin.set_fact:
+    ansible_command_timeout: 3600
+- name: Open a new session
+  ansible.builtin.meta: reset_connection
+
+- name: Copy the image
+  when: write.copy
+  ansible.netcommon.net_put:
+    src: "/srv/firmware/{{ write.file }}"
+    dest: "{{ '/mnt/flash/' if write.platform == 'eos' else 'flash:/' }}{{ write.file }}"
+    protocol: scp
+    mode: binary
+- name: Have the switch check it
+  ansible.netcommon.cli_command:
+    command: "verify /sha512 flash:{{ write.file }}"
+  register: firmware_sum
+  changed_when: false
+- name: Require the right image
+  ansible.builtin.assert:
+    that: write.sha512 in firmware_sum.stdout | lower
+    fail_msg: "the image on the switch is not the one it should be: delete flash:{{ write.file }} and start again"
+
+- name: Install
+  when: write.step == 'install'
+  block:
+    - name: Unpack it (Catalyst 9000)
+      when: write.mode == 'install'
+      ansible.netcommon.cli_command:
+        command: "install add file flash:{{ write.file }}"
+      register: firmware_added
+      failed_when: "'SUCCESS' not in firmware_added.stdout | default('')"
+    - name: Start from it (Arista)
+      when: write.mode == 'eos'
+      arista.eos.eos_config:
+        lines: ["boot system flash:{{ write.file }}"]
+        save_when: always
+    - name: Start from it (older Catalyst)
+      when: write.mode == 'boot'
+      cisco.ios.ios_config:
+        lines: ["boot system flash:{{ write.file }}"]
+        before: [no boot system]
+        save_when: always
+    # The connection ends here, with or without an answer.
+    - name: Restart
+      ansible.netcommon.cli_command:
+        command: "{{ restart[write.mode] }}"
+        prompt: "{{ 'confirm' if write.mode == 'boot' else omit }}"
+        answer: "{{ 'y' if write.mode == 'boot' else omit }}"
+      vars:
+        restart:
+          install: "install activate auto-abort-timer {{ write.undo }} prompt-level none"
+          eos: reload now
+          boot: reload
+      ignore_unreachable: true
+      failed_when: false
+    - name: Wait until it is down
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        state: stopped
+        timeout: 1800
+      delegate_to: localhost
+      vars: &here
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    - name: Wait until it is back
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        timeout: 2400
+        search_regex: SSH
+        delay: 20
+      delegate_to: localhost
+      vars: *here
+    - name: Let it settle
+      ansible.builtin.pause:
+        seconds: "{{ settle | default(60) }}"
+
+- name: Log in again
+  ansible.builtin.meta: reset_connection
+- name: Capture the device state
+  ansible.builtin.include_tasks: _observe.yml
+- name: Let netops check the result
+  ansible.builtin.include_tasks: _gate.yml
+  vars:
+    gate_flags: ['--verify']
+- name: Keep the new version (Catalyst 9000)
+  when: write.step == 'install' and write.mode == 'install'
+  ansible.netcommon.cli_command:
+    command: install commit
+  register: firmware_kept
+  failed_when: "'SUCCESS' not in firmware_kept.stdout | default('')"

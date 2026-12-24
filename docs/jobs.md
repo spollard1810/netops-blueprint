@@ -12,6 +12,7 @@ The camera jobs are on [their own page](cameras.md#jobs).
 | `hardware` | fills in what an import cannot know, from the switch itself: exact model, serial number, firmware and ports. Runs every hour, changes nothing somebody entered, and lists where NetBox and the switch disagree |
 | `template`, `template_check` | behind the forms **New template** and **Check templates** ([standard](standards.md#add-or-change-a-template)) |
 | `discover` | tells Netdisco about new devices; runs every 15 minutes |
+| `firmware_check`, `firmware` | which switches have another version than you chose; [bring and install the new one](firmware.md) |
 | `handover` | [switches of a sold site](handover.md): the new owner's login comes, everything of the company goes |
 | `refresh`, `intent` | behind **Refresh endpoints**, **Plan push** and **Push** in NetBox |
 | `port_show`, `port_description`, `port_bounce`, `port_poe`, `port_cable` | [one port, right now](actions.md) |
@@ -27,7 +28,7 @@ the network**; Netdisco draws the map of a switch's neighbors).
 
 ## A new switch by ticket
 
-For a switch that SolarWinds does not know yet:
+Most switches need [no ticket](new-switch.md). When SolarWinds should learn it from here, or your process wants one:
 
 1. Copy `examples/CHG-4100.yml` to `changes/CHG-NUMBER.yml`, fill it in, pull request, merge.
 2. `register`: NetBox gets it as *Planned*. Nothing contacts the switch.
