@@ -53,9 +53,9 @@ def merge(number):
 
 
 def live(text):
-    """The standard's values, as NetBox renders them for a switch."""
-    row = netbox().call("GET", "dcim/devices/?name=lab-sw1")["results"][0]
-    return text in str(row["config_context"].get("snmp"))
+    """The standard's values in NetBox, which it renders for every switch."""
+    found = netbox().call("GET", "extras/config-contexts/?name=Standard%20-%20global")["results"]
+    return bool(found) and text in str(found[0]["data"])
 
 
 def main():
