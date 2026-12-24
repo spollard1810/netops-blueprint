@@ -1,9 +1,10 @@
 ---
-# Push NetBox intent to switches (job: intent). Started from NetBox (Plan push / Push) or Semaphore.
+# Push to switches (jobs: intent, handover). Started from NetBox (Plan push / Push) or Semaphore.
 #   switches  names, comma separated, in the order they are changed; one is the usual case
 #   blocks    what to push: empty for NetBox's ports and VLANs (standards/platforms/<platform>.yml `push`), or blocks of the
 #             standard that the platform file offers: ntp,snmp
 #   passwords `again` also sends lines with a password that are there already (a password was changed in OpenBao)
+#   owner     only handover: the login name of the new owner (netops.handover)
 #   approval  empty: only plan. It reads every switch with the read-only login, asks NetBox what the blocks should be and
 #             prints the exact lines per switch plus one SHA256 over all of them.
 #             That SHA256: every switch is planned again and all must come out the same, or nothing is sent.
@@ -99,7 +100,8 @@
       {%- set out = {} -%}
       {%- for plan in plans -%}
       {%- set _ = out.update({plan.write.asset: {'converged': plan.converged, 'send': plan.send.splitlines(),
-                                                 'rollback': plan.rollback.splitlines()}}) -%}
+                                                 'rollback': plan.rollback.splitlines()}
+                                                | combine({'look at': plan.left} if plan.left else {})}) -%}
       {%- endfor -%}
       {{ out }}
   tasks:

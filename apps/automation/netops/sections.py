@@ -99,7 +99,12 @@ def _same_secrets(running, intended, again=False):
 
 def _secret_pattern(line):
     around = [re.escape(part) for part in SECRET.split(line.strip())[::2]]
-    return re.compile(r"(?:\d )?(?:<secret hidden>|\S+)".join(around))
+    return re.compile(r"(?:(?:\d|sha512) )?(?:<secret hidden>|\S+)".join(around))
+
+
+def same_line(want, line):
+    """True when `line` is `want`, whatever password it has in the place of its <secret NAME>."""
+    return bool(_secret_pattern(want).fullmatch(line.strip()))
 
 
 def _split(text):
@@ -392,9 +397,13 @@ def _negated(line):
     return re.sub(r"^no (.* )?key (?:\d |<secret ).*", lambda m: f"no {m[1] or 'key'}".rstrip(), line)
 
 
-def _masked(line):
-    """The line without a password the switch showed, for people to read."""
-    return re.sub(r"\b(key|password|secret|community)( \d)? (?!<secret)\S+", rf"\1 {HIDDEN}", line)
+def masked(text):
+    """Lines without the passwords the switch showed, for people to read."""
+    return re.sub(
+        r"(?<!<)\b(key|password|secret|community|md5|sha\d*|aes\d*|des)( \d| sha512)? (?!<secret)[^\s<]\S*",
+        rf"\1 {HIDDEN}",
+        text,
+    )
 
 
 def render(changes):
@@ -611,6 +620,17 @@ def refuse_lockout(standard, running, changes, address, uplinks):
         raise ValueError("; ".join(problems))
 
 
+def refuse_without_undo(platform, running):
+    if platform == "ios" and not any(
+        block[0] == "archive" and any(line.strip().startswith("path ") for line in block[1:])
+        for block in blocks(running)
+    ):
+        raise ValueError(
+            "the switch could not undo a change that cuts it off, because it has no configuration archive: add `archive`, "
+            "` path flash:netops-archive`, ` maximum 5` first"
+        )
+
+
 def refuse_unready(running, changes):
     """802.1X on a port of a switch that cannot ask ClearPass keeps everybody out."""
     asks = re.compile(r"(?:authentication|access-session|dot1x) port-control ")
@@ -716,14 +736,7 @@ def plan(
             "the switch is a VTP server or client, so its running-config does not list its VLANs and a push "
             "could not check them: set `vtp mode transparent` first"
         )
-    if platform == "ios" and not any(
-        block[0] == "archive" and any(line.strip().startswith("path ") for line in block[1:])
-        for block in blocks(running_config)
-    ):
-        raise ValueError(
-            "the switch could not undo a change that cuts it off, because it has no configuration archive: add `archive`, "
-            "` path flash:netops-archive`, ` maximum 5` first"
-        )
+    refuse_without_undo(platform, running_config)
     ports = templated(intended_config)
     intended = owned(intended_config, standard, names, ports)
     running = _same_secrets(owned(running_config, standard, names, ports), intended, resend)
@@ -733,7 +746,7 @@ def plan(
     refuse_unready(running_config, changes)
     back = remediation(platform, text(intended), text(running))
     for change in back:
-        change["lines"] = [_masked(line) for line in change["lines"]]
+        change["lines"] = [masked(line) for line in change["lines"]]
     return {
         "blocks": names,
         "running": text(running),

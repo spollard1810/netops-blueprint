@@ -20,3 +20,29 @@ standard:
     snmp_acl: {owns: '^ip access-list standard SNMP-ACL$'}
     ntp: {owns: '^ntp server '}
     banner: {owns: '^banner (?:login|motd) '}
+  # What goes when the switch is handed over to somebody else, and what comes (docs/handover.md, netops.handover).
+  handover:
+    add:
+      - 'aaa new-model'
+      - 'aaa authentication login default local'
+      - 'aaa authorization exec default local'
+      - 'username {user} privilege 15 secret <secret>'
+    remove:
+      - '^aaa (?:authentication|authorization|accounting) '
+      - '^aaa (?!new-model$|session-id )'
+      - '^(?:tacacs|radius) server '
+      - '^(?:tacacs|radius)-server '
+      - '^ip (?:tacacs|radius) source-interface '
+      - '^dot1x system-auth-control$'
+      - '^enable (?:secret|password) '
+      - '^snmp-server '
+      - '^logging (?:host|source-interface|origin-id) '
+      - '^ntp '
+      - '^ip (?:name-server|domain|domain-name|domain name|domain-list) '
+      - '^banner '
+      - '^mac address-table notification '
+      - '^ip access-list standard SNMP-ACL$'
+      - '^username '
+    inside:
+      '^line ': '^\s+(?:login authentication |authorization |accounting |access-class )'
+      '^interface ': '^\s+(?:authentication |access-session |dot1x |mab(?: |$)|service-policy type control |snmp trap mac-notification )'

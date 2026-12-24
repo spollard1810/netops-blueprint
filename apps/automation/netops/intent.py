@@ -81,34 +81,44 @@ def _refuse_missing_secrets(names):
 
 
 def push(device, raw, approval=None, *, verify=False, render=None, blocks=(), resend=False):
-    """Gate one push; return Ansible vars. With an approval also archive the old configuration.
-    `render(device, facts)` returns NetBox's configuration (default: `rendered`, the NetBox API).
+    """Gate one push. `render(device, facts)` returns NetBox's configuration (default: `rendered`, the NetBox API).
     `blocks`, `resend`: see sections.plan."""
-    if raw is None:
-        return {"target": change.target(device)}
-    facts, config = change.observed(device, raw)
-    intended = (render or rendered)(device, facts)
-    try:
+
+    def work(facts, config):
         result = sections.plan(
-            *(device.platform, standard(device.platform), config.decode(), intended),
+            *(device.platform, standard(device.platform), config, (render or rendered)(device, facts)),
             address=device.address,
             uplinks=device.transit_ports,
             exception=True,  # change.observed has decided
             names=blocks,
             resend=resend and not verify,
         )
+        if observed.leftover_secrets(sections.render(result["changes"])):
+            raise Refused(
+                "a template holds a password: write {{ 'NAME' | secret }} there (docs/intent-push.md, Passwords)"
+            )
+        return result
+
+    return gate(device, raw, approval, work, verify=verify)
+
+
+def gate(device, raw, approval, work, *, verify=False):
+    """What every kind of push has in common; returns Ansible vars. With an approval also archive the old configuration.
+    `work(facts, config)` works out the changes (sections.plan, handover.plan)."""
+    if raw is None:
+        return {"target": change.target(device)}
+    facts, config = change.observed(device, raw)
+    try:
+        result = work(facts, config.decode())
     except ValueError as error:
         raise Refused(str(error)) from None
-    _refuse_unsafe(result["changes"])
-    if observed.leftover_secrets(sections.render(result["changes"])):
-        raise Refused(
-            "a template holds a password: write {{ 'NAME' | secret }} there (docs/intent-push.md, Passwords)"
-        )
+    changes, confirm = result["changes"], result.get("confirm", [])
+    _refuse_unsafe([*changes, {"parents": [], "lines": confirm}])
+    send = result.get("send") or sections.render(changes)
     if verify:
-        if result["changes"]:
+        if changes or confirm:
             raise Refused(
-                "verification failed; the switch still differs from NetBox:\n"
-                + sections.render(result["changes"])
+                "verification failed; the switch still differs from what was planned:\n" + send
             )
         return {"status": "verified running config", "asset": device.name}
     document = {
@@ -117,13 +127,15 @@ def push(device, raw, approval=None, *, verify=False, render=None, blocks=(), re
         "blocks": result["blocks"],
         "running_sha256": sha256(result["running"].encode()).hexdigest(),
         "intended_sha256": sha256(result["intended"].encode()).hexdigest(),
-        "changes": result["changes"],
+        "changes": [*changes, *confirm],
     }
     if approval and approval != change.digest(document):
         raise Refused("the switch, NetBox or the changes moved since the plan; plan again")
-    converged = not result["changes"]
+    converged = not changes and not confirm
+    login = result.get("login")
+    names = sections.secret_names(changes)
     if approval:
-        _refuse_missing_secrets(sections.secret_names(result["changes"]))
+        _refuse_missing_secrets([*names, *([login["secret"]] if login else [])])
     revision = backup.save(device, config, facts=facts) if approval and not converged else None
     return {
         "sha256": change.digest(document),
@@ -131,13 +143,19 @@ def push(device, raw, approval=None, *, verify=False, render=None, blocks=(), re
         "converged": converged,
         "config_sha256": sha256(config).hexdigest(),
         "backup": revision,
-        "send": sections.render(result["changes"]),
+        "send": send,
         "rollback": sections.render(result["rollback"]),
+        "left": result.get("left", []),
         "write": {
             "asset": device.name,
             "platform": device.platform,
-            "changes": result["changes"],
-            "commands": [line for c in result["changes"] for line in c["parents"] + c["lines"]],
-            "secrets": sections.secret_names(result["changes"]),
-        },
+            "changes": changes,
+            "commands": [line for c in changes for line in c["parents"] + c["lines"]],
+            "confirm": [
+                {"command": line, "prompt": r"\[confirm\]", "answer": "y", "newline": False}
+                for line in confirm
+            ],
+            "secrets": names,
+        }
+        | ({"login": login, "private": True} if login else {}),
     }

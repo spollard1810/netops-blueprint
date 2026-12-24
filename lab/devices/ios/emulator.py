@@ -395,12 +395,14 @@ class Shell:
         "acl": "(config-std-nacl)",
         "tacacs": "(config-server-tacacs)",
         "archive": "(config-archive)",
+        "line": "(config-line)",
     }
 
     def __init__(self, switch, user="admin", *, write=True):
         self.switch, self.user, self.write = switch, user, write
         self.mode, self.block, self.vlans = "exec", None, ()
         self.answer = None  # takes the next line instead of the parser (a filename, a banner's text)
+        self.asking = False  # `answer` wants a single key: [confirm]
         self.length, self.closed = 24, False
 
     @property
@@ -1081,15 +1083,83 @@ def _(shell, negated):
     shell._port(negated, "spanning-tree bpduguard enable")
 
 
+# Logins. They are kept and shown; who may log in to the emulator is decided by its secrets, not by these lines.
+@rule("config", "aaa new-model", no=True)
+def _(shell, negated):
+    shell._global(negated, "aaa new-model")
+
+
+def _aaa(kind):
+    @rule("config", f"aaa {kind} <word> <word> <line>", no=True)
+    def method(shell, negated, service, name, methods):
+        if kind == "authentication" and service == "dot1x":
+            name, methods = f"{name} {methods}".split(None, 1)
+        shell._global(
+            negated, f"aaa {kind} {service} {name} {methods}", replaces=f"aaa {kind} {service} {name} "
+        )
+
+
+_aaa("authentication")
+_aaa("authorization")
+
+
+@rule("config", "enable secret <line>", no=True)
+def _(shell, negated, text=""):
+    shell._global(negated, "enable secret 9 $9$emulated$notarealhash", replaces="enable secret ")
+
+
+@rule("config", "username <word> <line>")
+def _(shell, negated, name, text):
+    text = re.sub(r"secret (?!9 ).*", "secret 9 $9$emulated$notarealhash", text)
+    shell._global(False, f"username {name} {text}", replaces=f"username {name} ")
+
+
+@rule("config", "username <word>", no=True)
+def _(shell, negated, name):
+    if not negated:
+        raise Rejected("% Incomplete command.\n\n")
+
+    def answer(key):
+        shell.answer, shell.asking = None, False
+        if key.lower().strip() in ("", "y"):
+            shell._global(True, "", replaces=f"username {name} ")
+            shell.switch.touch(shell.user)
+        return "\n"
+
+    shell.answer, shell.asking = answer, True
+    return (
+        "This operation will remove all username related configurations with same name.Do you want to continue? "
+        "[confirm]"
+    )
+
+
+@rule("config", "snmp-server community <line>", no=True)
+def _(shell, negated, text):
+    shell._global(
+        negated, f"snmp-server community {text}", replaces=f"snmp-server community {text.split()[0]} "
+    )
+
+
+@rule("config", "line <line>")
+def _(shell, negated, text):
+    block = shell.switch.exact(f"line {text}")
+    if block is None:
+        raise invalid(5)
+    shell.mode, shell.block = "line", block
+
+
+for _words in ("login authentication", "authorization exec", "access-class", "transport input"):
+
+    @rule("line", f"{_words} <line>", no=True)
+    def _(shell, negated, text="", words=_words):
+        rest = [line for line in shell.block[1:] if not line.startswith(f" {words} ")]
+        shell.block[1:] = rest if negated else [*rest, f" {words} {text}"]
+
+
 # 802.1X and voice: the lines of standards/ports/ios. They are kept and shown; nothing is authenticated here.
 @rule("config", "dot1x system-auth-control", no=True)
 def _(shell, negated):
     shell._global(negated, "dot1x system-auth-control")
-
-
-@rule("config", "aaa authentication dot1x <line>", no=True)
-def _(shell, negated, text):
-    shell._global(negated, f"aaa authentication dot1x {text}", replaces="aaa authentication dot1x ")
 
 
 def _once(words, value=False):
@@ -1207,6 +1277,8 @@ class Terminal:
             else:
                 self.waiting = []
                 self.write(self.shell.prompt)
+        elif self.shell.asking:
+            self.write(self.shell.run(char).replace("\n", "\r\n") + self.shell.prompt)
         elif char == "\r":
             line, self.line = self.line, ""
             self.write("\r\n")

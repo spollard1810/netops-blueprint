@@ -9,6 +9,7 @@
 # offer          blocks somebody may push by choosing them in the form of Plan push. Their values come from
 #                standards/contexts and change by pull request. Every other block is compared only.
 # ignore         optional list of patterns, removed from each owned line before comparing
+# handover       what comes and goes when a switch gets a new owner (docs/handover.md)
 # Add a block: NetBox > NetOps > New template does it. By hand: its configlet, and its name in order and blocks here.
 standard:
   order: [hostname, snmp, snmp_acl, dns, aaa, vlans, interfaces, ntp, logging, banner]
@@ -29,3 +30,25 @@ standard:
     ntp: {owns: '^ntp server '}
     logging: {owns: '^logging host '}
     banner: {owns: '^banner (?:login|motd)$'}
+  # What goes when the switch is handed over to somebody else, and what comes (docs/handover.md, netops.handover).
+  handover:
+    add:  # EOS checks logins against its own users once no other rule is left
+      - 'aaa authorization exec default local'
+      - 'username {user} privilege 15 role network-admin secret <secret>'
+    remove:
+      - '^aaa '
+      - '^(?:tacacs|radius)-server '
+      - '^ip (?:tacacs|radius) '
+      - '^dot1x system-auth-control$'
+      - '^enable (?:secret|password) '
+      - '^daemon TerminAttr$'
+      - '^snmp-server '
+      - '^logging (?:host|vrf|source-interface) '
+      - '^ntp '
+      - '^(?:ip name-server|ip domain-name|dns domain) '
+      - '^banner '
+      - '^ip access-list standard SNMP-ACL$'
+      - '^username '
+    inside:
+      '^management (?:ssh|telnet|api http-commands)$': '^   (?:ip access-group |authentication )'
+      '^interface ': '^\s+dot1x '

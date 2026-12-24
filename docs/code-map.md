@@ -16,6 +16,7 @@
 | Copies with passwords removed | `deploy/compose/oxidized/sanitize.rb`, `A/observed.py` | `test_review` |
 | The configuration standard | `standards/`; how it gets into NetBox `tools/standards.py` | `test_review` |
 | What a push sends or refuses | `A/sections.py`, `A/intent.py`; the playbook `automation/write/intent.yml` | `test_intent`, `test_ios_emulator`, `lab/intent_check.py` |
+| Handing switches over to a new owner | `A/handover.py`; what goes: `handover` in `standards/platforms/` | `test_handover`, `lab/handover_live.py` |
 | Port templates: their lines, and how NetBox recognizes them | `standards/ports/`; `deploy/compose/netbox/netops_netbox/follow.py` | `test_ios_emulator`, `lab/follow_check.py` |
 | Baseline of a switch | `tools/intent_baseline.py` | `test_intent` |
 | Which syslog messages matter, and what they start | `inventory/syslog/`; the receiver `deploy/compose/syslog/` | `lab/syslog_check.sh` |

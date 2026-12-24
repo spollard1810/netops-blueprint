@@ -91,7 +91,7 @@
 # oxidized-trigger (deploy/compose/oxidized/trigger.Caddyfile) only accepts "fetch switch X now". The change is
 # already verified and saved, so a failed request only delays the views until Oxidized's next hourly fetch.
 - name: Ask Oxidized to fetch the switch now
-  when: persist_save | default(false)
+  when: persist_save | default(false) and write.login is not defined
   block:
     - name: Ask Oxidized to fetch the switch now
       delegate_to: localhost

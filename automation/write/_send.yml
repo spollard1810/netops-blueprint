@@ -15,6 +15,7 @@
 - name: Take the reviewed lines
   ansible.builtin.set_fact:
     push_lines: "{{ {'changes': write.changes, 'commands': write.commands} }}"
+  no_log: "{{ write.private | default(false) }}"
 
 - name: Put the passwords in their places
   ansible.builtin.set_fact:
@@ -36,7 +37,7 @@
           {{ ['configure session ' ~ push_session] + push_lines.commands
              + ['commit timer 00:%02d:00' | format(push_minutes | default(5) | int)] }}
       register: push_sent
-      no_log: "{{ write.secrets | default([]) | length > 0 }}"
+      no_log: &quiet "{{ write.private | default(false) or write.secrets | default([]) | length > 0 }}"
     - name: Require that the switch took the session
       ansible.builtin.assert:
         that: push_sent.stdout | select('search', '(?m)^% ') | list | length == 0
@@ -69,4 +70,10 @@
         label: "{{ (item.parents + ['(top level)'])[0] }}"
         break_when: [push_sent is failed]
       register: push_sent
-      no_log: "{{ write.secrets | default([]) | length > 0 }}"
+      no_log: *quiet
+    - name: Send the lines IOS asks about (ios_command)
+      when: write.confirm | default([]) | length > 0
+      cisco.ios.ios_command:
+        commands: "{{ ['configure terminal'] + write.confirm + ['end'] }}"
+      register: push_asked
+      failed_when: push_asked is failed or push_asked.stdout | default([]) | select('search', '(?m)^% ') | list | length > 0
