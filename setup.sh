@@ -49,7 +49,7 @@ suitable() {
   for site in https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://docker.gitea.com/v2/ https://pypi.org/simple/pip/ \
     https://files.pythonhosted.org https://github.com https://galaxy.ansible.com https://registry.opentofu.org http://deb.debian.org; do
     code=0
-    curl -s -o /dev/null -m 15 "$site" || code=$?
+    curl -s -o /dev/null -m 15 --retry 3 --retry-delay 5 --retry-all-errors "$site" || code=$?
     [ "$code" != 60 ] || fail "$site shows a certificate this server does not trust. Add your company's certificate authority first: docs/setup.md, Company certificates."
     [ "$code" = 0 ] || fail "cannot reach $site. The installation downloads from there: have it opened, or name your proxy (HTTPS_PROXY=http://... sh setup.sh)."
   done
