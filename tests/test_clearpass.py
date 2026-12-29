@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -79,6 +80,13 @@ class ClearPass(unittest.TestCase):
         self.assertEqual(row["Endpoint.Device-Category"], "A=B")
         self.assertEqual(row["Endpoint.Device-Name"], "Say \\ or = x")
         self.assertEqual(row["Endpoint.MAC-Vendor"], "Smith | Co")
+
+    def test_a_message_of_blanks_costs_no_time(self):
+        """UDP hides who really sent it: a few long ones must not keep NetBox's worker busy for minutes."""
+        long = CAMERA.replace("cs3=Network Camera", "cs3=Network" + " " * 60_000 + "Camera")
+        started = time.perf_counter()
+        self.assertIn("Endpoint.Status", connector.parse(long))
+        self.assertLess(time.perf_counter() - started, 2)
 
     def test_the_latest_message_wins_across_files_but_never_erases(self):
         self.receive(message("00408c000001", "Unknown", "Thing"), name="clearpass.2026-12-23-1", age=60)

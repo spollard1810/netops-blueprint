@@ -1,0 +1,6 @@
+---
+# Only the networkless replay uses this source. The controller mounts netbox.yml instead.
+- name: Load the offline lab snapshot
+  ansible.builtin.include_vars:
+    file: evidence.yml
+    name: evidence

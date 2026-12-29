@@ -6,6 +6,7 @@ reads those files. Which field means what is in mapping.yml.
 
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 
 from netops_inventory import mapping
@@ -20,7 +21,9 @@ NAMES = {
     "dst": "Endpoint.IP-Address",
     "ArubaClearpassEndpointStatus": "Endpoint.Status",
 }
-PAIR = re.compile(r"([A-Za-z][\w.-]*)=((?:\\.|[^\\])*?)(?=\s+[A-Za-z][\w.-]*=|\s*$)")
+KEY = re.compile(r"(?:^|\s)([A-Za-z][\w.-]*)=")  # in a value ClearPass writes \= for =
+# Kept in a row next to ClearPass's columns: its own time of the message, the newest message alone, and its arrival.
+REPORTED, LATEST, COLLECTED = "_reported", "_latest", "_collected"
 
 
 def parse(message):
@@ -29,9 +32,15 @@ def parse(message):
     head = re.split(r"(?<!\\)\|", event, maxsplit=7)
     if not found or len(head) < 8 or head[5].strip() != "Endpoints":
         return None
-    pairs = {key: re.sub(r"\\(.)", r"\1", value).strip() for key, value in PAIR.findall(head[7])}
+    _, *found = KEY.split(head[7])
+    pairs = {
+        key: re.sub(r"\\(.)", r"\1", value).strip()
+        for key, value in zip(found[::2], found[1::2], strict=True)
+    }
     row = {NAMES[key]: value for key, value in pairs.items() if key in NAMES}
     row |= {label: pairs.get(key[:-5], "") for key, label in pairs.items() if key.endswith("Label")}
+    if "rt" in pairs:
+        row[REPORTED] = pairs["rt"]
     return row if row.get(MAC) else None
 
 
@@ -51,6 +60,15 @@ def files():
     return [path for _, path in sorted(found)]
 
 
+def stamp(line):
+    """When the receiver got a message: the time syslog-ng.conf puts in front of it, or None without one."""
+    try:
+        arrived = datetime.fromisoformat(line.partition(" ")[0])
+    except ValueError:
+        return None
+    return arrived if arrived.tzinfo else None
+
+
 def read(fields):
     """(what the kept messages say about each MAC address, mapped fields none of them has)"""
     rows, received = {}, 0
@@ -63,6 +81,7 @@ def read(fields):
                         # A later message wins, but what it leaves empty is still known from before.
                         known = rows.setdefault(normalize(row[MAC]), {})
                         known.update({name: value for name, value in row.items() if value})
+                        known[LATEST], known[COLLECTED] = row, stamp(line)
         except FileNotFoundError:
             continue
     rows.pop(None, None)
@@ -81,3 +100,19 @@ def records(rows, fields):
         {name: fields.get(name, row) for name in FIELDS} | {"mac": normalize(fields.get("mac", row))}
         for row in rows
     ]
+
+
+def provenance(rows, fields):
+    """For each of `rows`: when the newest message about that MAC arrived ("collected", None if unknown), ClearPass's own
+    time in it ("reported") and which of our names it did not carry ("omitted")."""
+    result = []
+    for row in rows:
+        latest = row.get(LATEST, row)
+        result.append(
+            {
+                "collected": row.get(COLLECTED),
+                "reported": latest.get(REPORTED, ""),
+                "omitted": [name for name in FIELDS if name != "mac" and not fields.get(name, latest)],
+            }
+        )
+    return result

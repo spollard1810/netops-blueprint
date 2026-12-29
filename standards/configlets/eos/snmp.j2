@@ -1,4 +1,4 @@
 {% if snmp is defined %}
-{% if snmp.contact is defined %}snmp-server contact {{ snmp.contact }}{% endif %}
-{% if snmp.location is defined %}snmp-server location {{ snmp.location }}{% endif %}
+{% if snmp.contact %}snmp-server contact {{ snmp.contact }}{% endif %}
+{% if snmp.location %}snmp-server location {{ snmp.location }}{% endif %}
 {% endif %}

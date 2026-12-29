@@ -1,15 +1,19 @@
 # NetBox permissions for the intent workflow, as code. Applied by `sh automation/netbox-access.sh plan`, then
 # `apply <sha256>` (tools/netbox_access.py). Members come from automation/access.yml, the one list of people:
-#   operator accounts    -> netops-operators: edit interfaces and VLANs in a branch, preview, plan
-#   privileged accounts  -> netops-privileged: merge a branch (the approval) and push
+#   operator accounts    -> netops-operators: edit interfaces and VLANs in a branch, preview, plan; delete own open branches
+#   privileged accounts  -> netops-privileged: merge a branch (the approval) and push; delete anybody's open branch
 # Nobody is added to these groups in the UI: the plan lists and removes members that access.yml does not name.
 # Intent edits outside a branch are refused for everyone (netops_netbox guard), so `change` here means "in a branch".
 # Script names are the class names in deploy/compose/netbox/scripts/netops.py.
 view: &view
   name: NetOps - view
-  description: See devices, ports, VLANs, configs, compliance, branches and job results
+  description: See devices, ports, VLANs, configs, compliance, branches, job results, and what was changed or noted
   actions: [view]
   object_types:
+    # Also whatever the forms of a port, a VLAN, a cable and a branch refer to: NetBox empties a field when somebody saves a
+    # form who may not see what is in it.
+    - dcim.region
+    - dcim.sitegroup
     - dcim.site
     - dcim.location
     - dcim.rack
@@ -19,22 +23,44 @@ view: &view
     - dcim.manufacturer
     - dcim.platform
     - dcim.interface
+    - dcim.module
+    - dcim.virtualdevicecontext
     - dcim.cable
+    - dcim.cablebundle
     - ipam.vlan
     - ipam.vlangroup
+    - ipam.vlantranslationpolicy
+    - ipam.role
+    - ipam.vrf
     - ipam.ipaddress
     - ipam.prefix
+    - tenancy.tenant
+    - tenancy.tenantgroup
+    - users.owner
+    - users.ownergroup
+    - extras.tag
     - extras.configcontext
+    - extras.configcontextprofile
     - extras.configtemplate
     - extras.script
-    - core.datasource
-    - core.datafile
+    - extras.journalentry
+    - core.datafile # not core.datasource: the API shows its login to everybody who may see one
     - core.job
     - netbox_config_diff.configcompliance
     - netbox_branching.branch
     - netbox_branching.changediff
     - netbox_branching.branchevent
     - netops_netbox.endpoint
+# The change log has every value that was changed, also the secret of a webhook or a FHRP group, and who got which right. So only
+# of these.
+changelog: &changelog
+  name: NetOps - change log
+  description: What was changed on devices, ports, VLANs, addresses and endpoints, and by whom
+  actions: [view]
+  object_types: [core.objectchange]
+  constraints:
+    - {changed_object_type__app_label__in: [dcim, netops_netbox]}
+    - {changed_object_type__app_label: ipam, changed_object_type__model__in: [vlan, vlangroup, role, vrf, ipaddress, prefix]}
 render: &render
   name: NetOps - render config
   description: Render Config on the device page
@@ -46,36 +72,72 @@ branches: &branches
   description: Create, edit and sync branches (merging is the approval, privileged accounts only)
   actions: [add, change, sync]
   object_types: [netbox_branching.branch]
+# NetBox gives this to every account; here only to people (DEFAULT_PERMISSIONS in deploy/compose/netbox/plugins.py). A copied token
+# of a job could otherwise make itself another one, which stays when the first is replaced.
+own_tokens: &own_tokens
+  name: NetOps - own API tokens
+  description: Make, change and delete API tokens of their own
+  actions: [view, add, change, delete]
+  object_types: [users.token]
+  constraints: {user: $user}
 # A permission listed under both groups (by anchor) is one NetBox permission assigned to both.
 groups:
   netops-operators:
     description: Prepare intent changes in a branch, preview them, plan a push (automation/access.yml operators)
     permissions:
       - *view
+      - *changelog
       - *render
+      - *own_tokens
       - name: NetOps - edit VLANs in a branch
         description: Outside a branch the netops_netbox guard refuses the change
         actions: [add, change, delete]
         object_types: [ipam.vlan]
       - name: NetOps - edit ports in a branch
+        # Add is for ports NetBox lacks. Not ports with a wireless LAN, whose password nobody
+        # here should see.
         description: Port description, state and VLANs; outside a branch the netops_netbox guard refuses them
-        actions: [change]
+        actions: [add, change]
         object_types: [dcim.interface]
+        constraints: {wireless_lans__isnull: true}
+      # Only ports the guard protects: it refuses them outside a branch, and would let any other port go there. The names are
+      # those of `blocks.interfaces.owns` in standards/platforms/.
+      - name: NetOps - delete ports in a branch
+        description: For a port a switch NetBox pushes to no longer has. Outside a branch the netops_netbox guard refuses it
+        actions: [delete]
+        object_types: [dcim.interface]
+        constraints:
+          wireless_lans__isnull: true
+          mgmt_only: false
+          device__tags__slug: netbox-managed
+          name__regex: '^(?!(GigabitEthernet0/0|FastEthernet[01])$|[Aa]pp)[A-Za-z]*(Ethernet|GigE)[0-9]+(/[0-9]+)*$'
       - *branches
+      - name: NetOps - delete own branches
+        description: One that is not wanted any more, or keeps the next one from being made. A merged one stays, as the record of who approved what
+        actions: [delete]
+        object_types: [netbox_branching.branch]
+        constraints: {owner: $user, status__in: &open [new, ready, pending-migrations, failed]}
       - name: NetOps - preview and plan
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [BranchPreview, PlanPush, RefreshEndpoints, CompareNetwork, NewTemplate, CheckTemplates, ShowPort, StartingConfiguration]}
+        constraints: {name__in: [Baseline, BranchPreview, PlanPush, Check, RefreshEndpoints, CompareNetwork, NewTemplate, CheckTemplates, ShowPort, ConnectSwitch, StartingConfiguration, SuggestDescriptions]}
   netops-privileged:
     description: Approve (merge a branch) and push to switches (automation/access.yml privileged accounts)
     permissions:
       - *view
+      - *changelog
       - *render
+      - *own_tokens
       - *branches
       - name: NetOps - approve
         description: Merging a branch is the approval of its intent; revert undoes a merge
         actions: [merge, revert]
         object_types: [netbox_branching.branch]
+      - name: NetOps - delete branches
+        description: Of anybody, as long as it is not merged. A merged one stays, as the record of who approved what
+        actions: [delete]
+        object_types: [netbox_branching.branch]
+        constraints: {status__in: *open}
       - name: NetOps - document cables
         description: Compare with the network creates cables only for people who may add them
         actions: [add, change, delete]
@@ -83,4 +145,4 @@ groups:
       - name: NetOps - plan and push
         actions: [run]
         object_types: [extras.script]
-        constraints: {name__in: [PlanPush, Push, RefreshEndpoints, CompareNetwork, NewTemplate, CheckTemplates, ShowPort, PortAction, StartingConfiguration]}
+        constraints: {name__in: [PlanPush, Push, Check, RefreshEndpoints, CompareNetwork, NewTemplate, CheckTemplates, ShowPort, PortAction, ConnectSwitch, StartingConfiguration]}

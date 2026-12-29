@@ -51,8 +51,9 @@ def text(value):
 
 
 class Mapping:
-    def __init__(self, api, fields, values=None):
+    def __init__(self, api, fields, values=None, local=None):
         self.api = api
+        self.local = local  # the file with this company's own rules; None: as shipped
         self.fields = {}
         for name, rules in fields.items():
             rules = rules if isinstance(rules, list) else [] if rules is None else [rules]
@@ -108,10 +109,9 @@ class Mapping:
 def read(defaults, name, overrides=None):
     """A connector's shipped mapping with this company's changes (inventory/mappings/<name>.yml) on top."""
     local = Path(overrides or os.getenv("NETOPS_MAPPINGS", "inventory/mappings")) / f"{name}.yml"
+    local = local if local.exists() else None
     fields, values = {}, {}
-    for path in (Path(defaults), local):
-        if path == local and not path.exists():
-            continue
+    for path in filter(None, (Path(defaults), local)):
         document = load_yaml(path) or {}
         if document.keys() - {"fields", "values"}:
             raise ValueError(f"{path}: expected only fields and values")
@@ -124,4 +124,4 @@ def read(defaults, name, overrides=None):
         fields |= new
         for field, table in (document.get("values") or {}).items():
             values[field] = values.get(field, {}) | (table or {})
-    return Mapping(name, fields, values)
+    return Mapping(name, fields, values, local)

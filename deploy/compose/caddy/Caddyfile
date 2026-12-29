@@ -40,6 +40,8 @@ netdisco.netops.internal, netdisco.netops.internal:8443 {
 
 semaphore.netops.internal, semaphore.netops.internal:8443 {
 	import app
+	# For the runners, which ask Semaphore itself: nobody else registers one or takes a job.
+	respond /api/internal/* 404
 	reverse_proxy semaphore:3000
 }
 
@@ -58,6 +60,12 @@ flows.netops.internal, flows.netops.internal:8443 {
 	reverse_proxy node-red:1880
 }
 
+# For the health check of the container (services/caddy.yaml) and nobody else.
+http://127.0.0.1:8080 {
+	bind 127.0.0.1
+	respond 200
+}
+
 # Direct, no hosts file: https://<PUBLIC_NAME, EDGE_LAN_ADDRESS or EDGE_TAILNET_ADDRESS>:<port>, one app per port.
 # PUBLIC_NAME and its certificate (PUBLIC_TLS): sh setup.sh address NAME [CERTIFICATE KEY].
 # Published only on those addresses (services/caddy.yaml). Unset addresses fall back to 127.0.0.1 / localhost.
@@ -73,6 +81,7 @@ https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8002, https://{$EDGE_TAILNET_ADDRESS:local
 
 https://{$EDGE_LAN_ADDRESS:127.0.0.1}:8003, https://{$EDGE_TAILNET_ADDRESS:localhost}:8003, https://{$PUBLIC_NAME:netops.internal}:8003 {
 	import direct
+	respond /api/internal/* 404
 	reverse_proxy semaphore:3000
 }
 

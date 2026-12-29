@@ -3,6 +3,9 @@
 A step never stores an answer it could not verify. Logins go to OpenBao; Netdisco and Oxidized read theirs from files
 only this user can read (compose.env, state/oxidized/secrets), so those two are written there as well. Progress and the
 other answers are kept in state/onboarding.json, never a secret, so the onboarding can be left and resumed.
+
+What the platform may contact is in inventory/onboarding.yml, which its services read. An answer that would let them
+contact more than was approved stays in state/onboarding.json until its proposal is merged (Session.keep, publish).
 """
 
 import difflib
@@ -21,6 +24,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import requests
@@ -29,10 +33,14 @@ import yaml
 from connectors.clearpass import connector as clearpass
 from connectors.cloudvision import connector as cloudvision
 from connectors.ion import connector as ion
+from connectors.meraki import connector as meraki
 from connectors.solarwinds import connector as solarwinds
+from netops.actions import PHYSICAL, SHOW
+from netops.sections import CONNECT, CONNECT_USER
 from netops_inventory import mapping, onboard
+from netops_inventory.model import PLATFORMS, SWITCH_ROLES
 
-from . import services, upkeep
+from . import connect, services, upkeep
 from .services import ROOT, STATE, Jobs, Stopped, Vault, compose, inside, save, settings, sql
 
 PROGRESS = STATE / "onboarding.json"
@@ -45,7 +53,9 @@ OXIDIZED = STATE / "oxidized" / "secrets"
 class Field:
     name: str
     label: str
-    kind: str = "text"  # text, secret, choice (one of options), many (any of options), confirm
+    # text, secret, choice (one of options), many (any of options), confirm; account: text that is not kept as an answer,
+    # because the next one here can be somebody else
+    kind: str = "text"
     help: str = ""
     default: object = ""
     options: tuple = ()  # (value, label) pairs
@@ -61,6 +71,16 @@ class Result:
     rows: list = field(default_factory=list)
 
 
+@contextmanager
+def _candidate(path, text, mode=0o644):
+    """Check a private copy before replacing a settings or progress file, even on interruption."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as folder:
+        candidate = Path(folder) / path.name
+        save(candidate, text, mode)
+        yield candidate
+
+
 class Session:
     """Answers and progress of one onboarding; `say` shows what a long step is doing."""
 
@@ -68,24 +88,67 @@ class Session:
         self.say = say
         self.memory = {}  # never written to disk
         self.answers, self.done = {}, []
+        # {line of inventory/onboarding.yml: [what was approved when it was answered, the answer]}
+        self.waiting = {}
         if PROGRESS.exists():
             kept = json.loads(PROGRESS.read_text(encoding="utf-8"))
             self.answers, self.done = kept["answers"], kept["done"]
+            self.waiting = kept.get("waiting", {})
 
     def finish(self, step, answers, fields):
         """`fields`: what was asked, from before the step ran (a step may ask something else, or nothing, afterwards)."""
-        harmless = {f.name for f in fields if f.kind in ("text", "choice", "many")}
-        self.answers[step.id] = {k: v for k, v in answers.items() if k in harmless}
+        if fields:  # skipping asks nothing, and keeps what was answered and checked before
+            harmless = {f.name for f in fields if f.kind in ("text", "choice", "many")}
+            self.answers[step.id] = {k: v for k, v in answers.items() if k in harmless}
+            # What follows was checked against the old answers.
+            for later in STEPS[STEPS.index(step) + 1 :]:
+                if later.id in self.done and step.id in later.needs:
+                    self.done.remove(later.id)
         if step.id not in self.done:
             self.done.append(step.id)
-        # What follows was checked against the old answers.
-        for later in STEPS[STEPS.index(step) + 1 :]:
-            if later.id in self.done and step.id in later.needs:
-                self.done.remove(later.id)
-        save(PROGRESS, json.dumps({"answers": self.answers, "done": self.done}, indent=2) + "\n")
+        self.write()
+
+    def write(self):
+        kept = {"answers": self.answers, "done": self.done, "waiting": self.waiting}
+        with _candidate(PROGRESS, json.dumps(kept, indent=2) + "\n", 0o600) as progress:
+            progress.replace(PROGRESS)
 
     def answer(self, step, name, default=""):
         return self.answers.get(step, {}).get(name, default)
+
+    def unapproved(self):
+        """{line of inventory/onboarding.yml: answer}. An answer ends once the approved line is another one than it was
+        given for: it was merged, or somebody else changed that line meanwhile."""
+        _, approved = _approved()
+        return {name: new for name, (old, new) in self.waiting.items() if approved.get(name) == old}
+
+    def setting(self, name):
+        """A line of inventory/onboarding.yml as answered here."""
+        return self.unapproved().get(name, documents(ONBOARDING).get(name))
+
+    def settings(self, **lines):
+        """inventory/onboarding.yml as answered here, with `lines` changed; None takes a line out."""
+        if lines := self.unapproved() | lines:
+            return _settings_text(**lines)
+        if not (ROOT / ONBOARDING).exists():
+            raise Stopped("Enter the management networks first")
+        return (ROOT / ONBOARDING).read_text("utf-8")
+
+    def keep(self, **lines):
+        """Take answers for inventory/onboarding.yml, and say whether they count now. They do unless the platform would
+        contact more than was approved: then all of them wait for `publish`, and the approved file stays in force."""
+        text, approved = _approved()
+        answered = self.settings(**lines)
+        old, wanted = DEFAULTS | approved, yaml.safe_load(answered)
+        other = [name for name in {**old, **wanted} if old.get(name) != wanted.get(name)]
+        counts = _inside(wanted.get("management_networks"), approved.get("management_networks"))
+        if counts:
+            _put_settings(answered if other else text)
+        self.waiting = {} if counts else {n: [approved.get(n), wanted.get(n)] for n in other}
+        self.write()
+        if not counts:
+            _put_settings(text)
+        return counts
 
 
 class Step:
@@ -137,13 +200,71 @@ def documents(path):
     return (yaml.safe_load(file.read_text(encoding="utf-8")) or {}) if file.exists() else {}
 
 
-def write_settings(**values):
-    """inventory/onboarding.yml; None removes a line."""
-    merged = {"site_owner": "source", "new_host_keys": "record"} | documents(ONBOARDING) | values
+def _approved():
+    """(text, content) of inventory/onboarding.yml as merged last; nothing before the first time."""
+    text = services.git("show", f"HEAD:{ONBOARDING}", check=False)
+    return text, yaml.safe_load(text) or {}
+
+
+def _inside(networks, approved):
+    """Whether every network lies in one of the approved ones."""
+    allowed = [ipaddress.ip_network(text) for text in approved or []]
+    return bool(networks) and all(
+        any(new.version == old.version and new.subnet_of(old) for old in allowed)
+        for new in map(ipaddress.ip_network, networks)
+    )
+
+
+def _put_settings(text):
+    """What the services read; "" takes the file away."""
+    if not text:
+        (ROOT / ONBOARDING).unlink(missing_ok=True)
+    elif not (ROOT / ONBOARDING).exists() or (ROOT / ONBOARDING).read_text("utf-8") != text:
+        with _candidate(ROOT / ONBOARDING, text) as candidate:
+            candidate.replace(ROOT / ONBOARDING)
+
+
+@contextmanager
+def proposed(session, **lines):
+    """The settings as answered here, with `lines` changed, in a file for netops_inventory.onboard. Nobody else reads it."""
+    with _candidate(PROGRESS.with_name(Path(ONBOARDING).name), session.settings(**lines)) as file:
+        try:
+            yield file
+        except ValueError as problem:
+            raise ValueError(str(problem).replace(str(file), ONBOARDING)) from None
+
+
+def contacted():
+    """The networks the platform may contact now."""
+    return services.scope_of(ROOT / ONBOARDING) if (ROOT / ONBOARDING).exists() else []
+
+
+def _account():
+    """Asked wherever a step proposes something: Gitea only sees the installer's account."""
+    text = (
+        services.nobody_listed()
+        or "your own, not bootstrap. What you start here, somebody else has to approve"
+    )
+    return Field("account", "Your account in Gitea", "account", help=text, default=services.proposer())
+
+
+def publish(session, title, *more):
+    """Have the settings as answered here approved, together with the files in `more`. They count once they are merged."""
+    files = {path: (ROOT / path).read_text("utf-8") for path in more}
+    services.publish({ONBOARDING: session.settings()} | files, title, session.say)
+    session.waiting = {}
+    session.write()
+
+
+DEFAULTS = {"site_owner": "source", "new_host_keys": "record"}
+
+
+def _settings_text(**values):
+    merged = DEFAULTS | documents(ONBOARDING) | values
     merged = {k: v for k, v in merged.items() if v is not None}
     text = "# What the platform may contact (meaning of every line: examples/onboarding.yml).\n"
     text += yaml.safe_dump(merged, sort_keys=False, default_flow_style=None, width=110)
-    save(ROOT / ONBOARDING, text, 0o644)
+    return text
 
 
 # --- 1 ---------------------------------------------------------------------------------------------------------------
@@ -158,7 +279,7 @@ class Networks(Step):
     )
 
     def fields(self, session):
-        listed = documents(ONBOARDING).get("management_networks") or []
+        listed = session.setting("management_networks") or []
         return [
             Field(
                 "networks",
@@ -177,7 +298,7 @@ class Networks(Step):
                 fixed = _network(text)
                 hint = f"; did you mean {fixed}?" if fixed else ""
                 return Result(f"{text} is not a network{hint}", ok=False)
-            if network.prefixlen < 8:
+            if onboard.too_broad(network):
                 return Result(
                     f"{text} is far too large; list the management networks themselves", ok=False
                 )
@@ -191,9 +312,20 @@ class Networks(Step):
                 "your switches there. docs/server.md (Address conflicts) shows how to move Docker to other addresses.",
                 ok=False,
             )
-        write_settings(management_networks=[str(network) for network in found])
         total = sum(network.num_addresses for network in found)
-        return Result(f"Saved. Devices are contacted only at these {total} addresses.")
+        counts = session.keep(management_networks=[str(network) for network in found])
+        now = contacted()
+        services.polling_scope(now)
+        if not counts:
+            return Result(
+                f"Kept {total} addresses. They count once somebody else has approved them, which Import and compare asks "
+                f"for. Until then the platform contacts {'only ' + ', '.join(now) if now else 'no device'} by itself, and "
+                "Switch logins tries only the devices you choose."
+            )
+        return Result(
+            f"Saved {total} addresses. Finish Import and compare to publish the scope. "
+            "Review in_netdisco_only in discover and retire old targets in Netdisco."
+        )
 
 
 def _network(text):
@@ -203,8 +335,8 @@ def _network(text):
         return None
 
 
-def _docker_networks(wanted):
-    ids = services.run("docker", "network", "ls", "-q").split()
+def _docker_networks(wanted, *which):
+    ids = services.run("docker", "network", "ls", "-q", *which).split()
     for network in json.loads(services.run("docker", "network", "inspect", *ids)):
         for config in network["IPAM"]["Config"] or []:
             used = ipaddress.ip_network(config.get("Subnet") or "0.0.0.0/32")
@@ -478,13 +610,9 @@ class Mapping(Step):
             document["fields"] = own
             text = "# Which SolarWinds field fills which of ours. Only what differs from connectors/solarwinds/mapping.yml.\n"
             text += yaml.safe_dump(document, sort_keys=False, width=110)
-            previous = (ROOT / MAPPING).read_text("utf-8") if (ROOT / MAPPING).exists() else None
-            save(ROOT / MAPPING, text, 0o644)
-            try:
-                placed = preview(session)
-            except ValueError:
-                save(ROOT / MAPPING, previous) if previous else (ROOT / MAPPING).unlink()
-                raise
+            with _candidate(ROOT / MAPPING, text) as candidate:
+                placed = preview(session, mappings=candidate.parent)
+                candidate.replace(ROOT / MAPPING)
         except ValueError as problem:
             return Result(str(problem), ok=False)
         (ROOT / MAPPING).parent.chmod(0o755)
@@ -549,11 +677,13 @@ def _set_models(own, text):
             del own[name]
 
 
-def preview(session, only=None):
-    """What the import would do with the current settings (netops_inventory.onboard.place)."""
+def preview(session, only=None, *, mappings=None):
+    """What the import would do with the settings as answered (netops_inventory.onboard.place)."""
     rows, _ = nodes(session)
-    fields = solarwinds.load_mapping(ROOT / "inventory" / "mappings")
-    return onboard.place(solarwinds.records(rows, fields), onboard.networks(ROOT / ONBOARDING), only)
+    fields = solarwinds.load_mapping(mappings or (ROOT / MAPPING).parent)
+    with proposed(session) as file:
+        allowed = onboard.networks(file)
+    return onboard.place(solarwinds.records(rows, fields), allowed, only)
 
 
 # --- 4 ---------------------------------------------------------------------------------------------------------------
@@ -575,7 +705,7 @@ class Devices(Step):
             (d["name"], f"{d['name']}  {d['address']}  {d['model']}  {d['site']}")
             for d in sorted(usable, key=lambda d: (d["site"], d["name"]))
         )
-        chosen = [str(name) for name in documents(ONBOARDING).get("start_with") or []]
+        chosen = [str(name) for name in session.setting("start_with") or []]
         return [Field("names", "Devices", "many", options=options, default=chosen)]
 
     def run(self, session, answers):
@@ -585,17 +715,18 @@ class Devices(Step):
             return Result(f"cannot be imported: {', '.join(unknown)}", ok=False)
         if not usable:
             return Result("No device can be imported yet; go back to Match the fields", ok=False)
-        write_settings(start_with=sorted(names) or None)
+        session.keep(start_with=sorted(names) or None)
         return Result(f"{len(names) or len(usable)} devices will be imported.")
 
 
 def chosen(session):
     """The devices the import will create, as placed."""
-    only = onboard.start_with(ROOT / ONBOARDING)
+    with proposed(session) as file:
+        only = onboard.start_with(file)
     return [device for device in preview(session, only)["devices"] if not device["blocking"]]
 
 
-# --- 5 ---------------------------------------------------------------------------------------------------------------
+# --- 5 and 6 ---------------------------------------------------------------------------------------------------------
 
 # Netdisco's container reads over the network the polls will use, with the same SNMP library.
 SNMP = r"""
@@ -624,12 +755,27 @@ d=$(mktemp -d)
 printf '#!/bin/sh\nprintf "%%s\\n" "$LOGIN_PASSWORD"\n' > "$d/ask"
 chmod 700 "$d/ask"
 printf '%s\n' "${KNOWN:-}" > "$d/known" # keys already known: a switch that shows another one is refused
+# One sign-in by one method: given two, ssh sends a wrong password twice.
+method=password
+sign_in() {
+  SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$d/ask" timeout 40 ssh -T -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$d/known" \
+    -o PreferredAuthentications=$method -o NumberOfPasswordPrompts=1 -o ConnectTimeout=8 \
+    -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1 \
+    -o Ciphers=+aes128-cbc,aes256-cbc -l "$LOGIN_USER" "$ADDRESS" "$1" 2> "$d/now" < /dev/null || true
+  # The methods the switch names when it refuses.
+  takes=$(sed -n 's/^\([^ ]*@[^ ]*: \)\{0,1\}Permission denied (\(.*\)).*/,\2,/p' "$d/now" | tail -n 1)
+}
 while read -r command; do
   echo "== $command"
-  SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$d/ask" timeout 40 ssh -T -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$d/known" \
-    -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1 -o ConnectTimeout=8 \
-    -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1 \
-    -o Ciphers=+aes128-cbc,aes256-cbc -l "$LOGIN_USER" "$ADDRESS" "$command" 2>> "$d/said" < /dev/null || true
+  sign_in "$command"
+  case $takes in
+    ''|*,password,*) ;;
+    # It does not take the method "password", so none was sent yet.
+    *) [ "$method" != password ] || { method=keyboard-interactive; sign_in "$command"; } ;;
+  esac
+  cat "$d/now" >> "$d/said"
+  # A refused password is never sent again, and a switch that does not answer is not asked for the rest.
+  [ -z "$takes" ] && ! grep -qE '^(ssh: |Connection (timed out|closed by|reset by)|.*Too many authentication failures)' "$d/now" || break
 done << LIST
 $COMMANDS
 LIST
@@ -637,12 +783,37 @@ echo "== ssh said"
 cat "$d/said"
 rm -rf "$d"
 """
-# What Oxidized runs for a backup: a login that may not run one of them passes no test here and fails every backup.
-COMMANDS = {
-    "ios": ("terminal length 0", "show version", "show vtp status", "show inventory"),
-    "nxos": ("terminal length 0", "show version", "show inventory"),
-    "eos": ("show version", "show inventory"),
+# All that the read-only login runs on a switch, {} being a port. docs/start.md prints it for whoever limits that login.
+# First what a backup needs (Oxidized's model of the platform); a login that may not run it is not stored. Then what plans
+# and Show port add: the terminal settings and comparisons of Ansible's collections, netops.firmware, netops.actions.SHOW.
+READS = {
+    "ios": (
+        (
+            *("terminal length 0", "terminal width 0", "show version", "show vtp status"),
+            *("show inventory", "show running-config"),
+        ),
+        ("terminal width 512", "show startup-config", "dir flash:", *SHOW["ios"]),
+    ),
+    "nxos": (
+        ("terminal length 0", "show version", "show inventory all", "show running-config"),
+        ("terminal width 511", "show inventory", "show startup-config"),
+    ),
+    "eos": (
+        ("show inventory | no-more", "show running-config | no-more | exclude ! Time:"),
+        (
+            *("terminal length 0", "terminal width 512", "show version", "show version | json"),
+            *(
+                "show hostname | json",
+                "show configuration sessions",
+                "show startup-config",
+                "dir flash:",
+            ),
+            *SHOW["eos"],
+        ),
+    ),
 }
+# Not every model knows these, and what it does not know a switch calls invalid.
+SOME = {"show vtp status", "show inventory all", *SHOW["ios"], *SHOW["eos"]}
 
 
 def try_snmp(address, login, per_vlan=False):
@@ -656,40 +827,73 @@ def try_snmp(address, login, per_vlan=False):
     return done.strip("\n").split("\t") if "\t" in done else None
 
 
-def one_first(attempt, items, refused, limit=3):
-    """[attempt(item)], in order. One at a time until an item accepts the login, then four; after `limit` refusals and no
-    success the rest is None: a mistyped password must not lock the account on the login server."""
+def one_first(attempt, items, accepts):
+    """[attempt(item)], in order. `accepts(result)`: True or False once an item judged the login, else None.
+
+    One at a time until an item accepts the login, then four. A refusal before that ends it and the rest is None: a
+    mistyped password must not lock the account on the login server."""
     done, items = [], list(items)
     for item in items:
         done.append(attempt(item))
-        if not refused(done[-1]):
+        accepted = accepts(done[-1])
+        if accepted:
             with ThreadPoolExecutor(4) as pool:
                 return done + list(pool.map(attempt, items[len(done) :]))
-        if len(done) == limit:
+        if accepted is False:
             break
     return done + [None] * (len(items) - len(done))
 
 
 REFUSED = "SSH refused the login"
+SIGNED_IN = "signed in, but may not "
 
 
-def try_ssh(address, user, secret, platform=""):
-    """(what is wrong or "", hostname from the configuration)"""
-    commands = (*COMMANDS.get(platform, ("show version",)), "show running-config")
-    return read_ssh(*ssh_answers(address, user, secret, commands))
+def _accepts(problem):
+    """For one_first, from the first value of try_ssh: a switch that did not answer says nothing about the login."""
+    if problem == REFUSED:
+        return False
+    return True if not problem or problem.startswith(SIGNED_IN) else None
+
+
+def try_ssh(address, user, secret, platform="", also=False):
+    """(what is wrong or "", hostname from the configuration, the commands of plans and Show port it may not run). The last
+    are only tried with `also`: every command is a sign-in of its own."""
+    backup, more = READS.get(platform, (("show version", "show running-config"), ()))
+    answers, said = ssh_answers(address, user, secret, backup)
+    problem, name = read_ssh(answers, said)
+    if problem or not also:
+        return problem, name, []
+    ports = re.findall(r"^interface (\S+)", _config(answers), re.M)
+    port = next(filter(PHYSICAL.fullmatch, ports), "")
+    asked = {command.format(port): command for command in more if port or "{}" not in command}
+    answers, _ = ssh_answers(address, user, secret, asked)
+    return "", name, [asked[each] for each in asked if _denied(asked[each], answers.get(each, ""))]
+
+
+def _config(answers):
+    return next((text for name, text in answers.items() if name.startswith("show running-config")), "")
+
+
+def _denied(command, answer):
+    """Whether the switch says that this login may not run the command."""
+    words = "authoriz|denied" if command in SOME else "authoriz|denied|invalid"
+    return re.search(rf"^\s*(?:%.*(?:{words})|Command authorization failed)", answer, re.M | re.I)
 
 
 def ssh_answers(address, user, secret, commands, known=""):
     """({command: what the switch printed}, what ssh itself said)"""
-    text = inside(
-        *("runner", "sh", "-c", SSH),
-        env={
-            "ADDRESS": address,
-            "LOGIN_USER": user,
-            "LOGIN_PASSWORD": secret,
-            "COMMANDS": "\n".join(commands),
-            "KNOWN": known,
-        },
+    given = {
+        "ADDRESS": address,
+        "LOGIN_USER": user,
+        "LOGIN_PASSWORD": secret,
+        "COMMANDS": "\n".join(commands),
+        "KNOWN": known,
+    }
+    # A container of its own: a runner's ends with the job it has at the moment.
+    text = compose(
+        *("run", "--rm", "--no-deps", "-T", *(part for key in given for part in ("-e", key))),
+        *("--user", "semaphore", "--entrypoint", "sh", "runner", "-c", SSH),
+        env=given,
         check=False,
         timeout=300,
     )
@@ -698,22 +902,31 @@ def ssh_answers(address, user, secret, commands, known=""):
     return dict(zip(parts[1::2], parts[2::2], strict=True)), said
 
 
+def refused(answers, said):
+    """Whether the switch turned the login down. Some just hang up on a wrong password: before the key exchange none was sent
+    yet, and a switch that answered a command had taken it."""
+    if re.search(r"^(?:\S+@\S+: )?Permission denied", said, re.M):
+        return True
+    hung_up = re.search(r"^Connection (?:closed|reset) by|Too many authentication failures", said, re.M)
+    early = "kex_exchange_" in said or any(text.strip() for text in answers.values())
+    return bool(hung_up) and not early
+
+
 def read_ssh(answers, said):
     """What the output of SSH means. A configuration or banner may contain any word, so only ssh's own lines count."""
-    config = answers.get("show running-config", "")
-    if name := re.search(r"^\s*(?:hostname|switchname) \"?([^\s\"]+)", config, re.M):
+    if name := re.search(r"^\s*(?:hostname|switchname) \"?([^\s\"]+)", _config(answers), re.M):
         for command, answer in answers.items():
-            if re.search(r"^\s*%.*(?:authoriz|not authorized|denied|invalid)", answer, re.M | re.I):
-                return f"signed in, but may not run: {command}", ""
+            if _denied(command, answer):
+                return f"{SIGNED_IN}run: {command}", ""
         return "", name[1]
     if re.search(r"^Unable to negotiate .*", said, re.M):
         offer = re.search(r"Their offer: (\S+)", said)
         return f"the switch only offers old SSH methods ({offer[1] if offer else 'unknown'})", ""
-    if re.search(r"^(?:\S+@\S+: )?Permission denied", said, re.M):
+    if refused(answers, said):
         return REFUSED, ""
     if re.search(r"^(?:ssh: |kex_exchange_|Connection |Received disconnect)", said, re.M):
         return "no SSH connection", ""
-    return "signed in, but may not read the configuration (show running-config)", ""
+    return f"{SIGNED_IN}read the configuration (show running-config)", ""
 
 
 class CloudVision(Step):
@@ -742,6 +955,7 @@ class CloudVision(Step):
                 help="all, or names of sites and switches; the others are read by SSH",
             ),
             *_trust_field(session, "CloudVision"),
+            *([_account()] if "import" in session.done else []),
         ]
 
     def run(self, session, answers):
@@ -750,6 +964,8 @@ class CloudVision(Step):
         listed = [part.strip() for part in (answers.get("switches") or "").split(",") if part.strip()]
         if not server or not token or not listed:
             return Result("Enter the address, the token, and all or the names", ok=False)
+        if "import" in session.done:
+            services.set_proposer(answers.get("account") or "")
         url = (server if "://" in server else "https://" + server).rstrip("/")
         trusted = _trusted(session, answers, url, "CloudVision")
         login = {"CLOUDVISION_URL": url, "CLOUDVISION_TOKEN": token, "CLOUDVISION_FINGERPRINT": trusted}
@@ -763,13 +979,13 @@ class CloudVision(Step):
             return Result(f"{url} did not answer properly: {type(problem).__name__}", ok=False)
         except (ValueError, RuntimeError) as problem:
             return Result(str(problem), ok=False)
-        before = documents(ONBOARDING).get("read_from_cloudvision")
-        write_settings(read_from_cloudvision=True if listed == ["all"] else listed)
-        wanted = onboard.read_from_cloudvision(ROOT / ONBOARDING)
+        # After a restart this asks SolarWinds again, so before anything is written.
+        switches = [device for device in chosen(session) if device["platform"] == "eos"]
+        choice = {"read_from_cloudvision": True if listed == ["all"] else listed}
+        with proposed(session, **choice) as file:
+            wanted = onboard.read_from_cloudvision(file)
         rows, missing = [], 0
-        for device in chosen(session):
-            if device["platform"] != "eos":
-                continue
+        for device in switches:
             if not wanted(device["name"], device["site"]):
                 rows.append((device["name"], "by SSH", "", "", ""))
                 continue
@@ -788,7 +1004,6 @@ class CloudVision(Step):
                 missing += 1
                 rows.append((device["name"], f"NO: {problem}", "", "", ""))
         if missing and missing == len(rows):
-            write_settings(read_from_cloudvision=before)
             return Result(
                 "Signed in, but CloudVision has none of the chosen switches. Nothing was saved.",
                 ok=False,
@@ -797,21 +1012,76 @@ class CloudVision(Step):
             )
         stored = {"url": url, "token": token} | ({"fingerprint": trusted} if trusted else {})
         Vault().put("cloudvision/read", **stored)
+        session.keep(**choice)
         save(
             OXIDIZED / "cloudvision",
             "".join(f"export {key}={shlex.quote(value)}\n" for key, value in login.items() if value),
         )
         compose("restart", "oxidized", "oxidized-trigger")  # reads its login files once, at start
         if "import" in session.done:
-            services.publish(
-                {ONBOARDING: (ROOT / ONBOARDING).read_text("utf-8")},
-                "Read from CloudVision",
-                session.say,
-            )
+            publish(session, "Read from CloudVision")
         return Result(
             f"Signed in. CloudVision knows {len(found)} devices. The token is stored in OpenBao.",
             columns=("Switch", "Read", "Model", "Serial number", "EOS"),
             rows=rows,
+        )
+
+
+class Connect(Step):
+    id = "connect"
+    title = "Connect your switches"
+    intro = (
+        "The SNMP and syslog lines a switch in use needs before this platform can read it, to paste into it. They come "
+        "from NetBox (NetOps > Start > Connect a switch) and only add: no login, no aaa line, no port. The SSH account is "
+        "the one your TACACS+ server knows. Repeat this step for every kind of switch. Skip it if they are read already."
+    )
+    action = "Show the lines"
+    optional = True
+
+    def fields(self, session):
+        stored = Vault().get("templates/write")
+        if all(stored.get(name) for name in connect.PASSWORDS):
+            about = "stored already. Empty: it stays. A new one counts for switches you paste it into from now on"
+        else:
+            about = "8 or more letters and digits. Empty: a strong one is made"
+        return [
+            Field(
+                "kind",
+                "Kind of switch",
+                "choice",
+                default=next(iter(CONNECT)),
+                options=tuple(CONNECT.items()),
+            ),
+            Field(
+                "vrf", "VRF", help="where the switch reaches this server, e.g. Mgmt-vrf. Empty: none"
+            ),
+            Field(
+                "server",
+                "This server",
+                help="its address, as the switches see it",
+                default=settings.get("EDGE_LAN_ADDRESS"),
+            ),
+            Field("auth", "SNMP password", "secret", help=about),
+            Field("priv", "SNMP encryption password", "secret", help=about),
+        ]
+
+    def run(self, session, answers):
+        given = {
+            name: answers.get(key) or ""
+            for name, key in zip(connect.PASSWORDS, ("auth", "priv"), strict=True)
+        }
+        if any(value and not re.fullmatch(r"[A-Za-z0-9]{8,64}", value) for value in given.values()):
+            return Result("Use 8 to 64 letters and digits: every kind of switch takes those", ok=False)
+        kind, vrf = answers["kind"], (answers.get("vrf") or "").strip()
+        parts = connect.lines(kind, vrf, (answers.get("server") or "").strip())
+        connect.store(given)
+        command = shlex.join(["sh", "setup.sh", "connect-config", kind, *([vrf] if vrf else [])])
+        return Result(
+            f"{parts['note']}\n1. Look first at what the switch has:\n\n{parts['look']}\n"
+            f"2. Paste this. With the passwords in it, from another window of this server: {command}\n\n{parts['add']}\n"
+            f"3. Look at this, and save when it is right:\n\n{parts['check']}\n"
+            f"To take the lines away again:\n\n{parts['remove']}\n"
+            "Try one switch of every kind before the others. The next step reads them."
         )
 
 
@@ -820,13 +1090,15 @@ class Logins(Step):
     title = "Switch logins"
     intro = (
         "Read-only accounts that already exist on the switches: SNMP for ports, neighbors and MAC addresses, SSH for "
-        "configuration backups. Both are tried on the devices you chose. No login here can change a switch."
+        "configuration backups. Both are tried on the devices you chose, SSH on one switch first: if that one refuses the "
+        "password, no other gets it. No login here can change a switch."
     )
     action = "Try and save"
     needs = ("networks", "devices")
 
     def fields(self, session):
         v3 = ("snmp", "v3")
+        connected = f"empty: the one of Connect your switches, for {CONNECT_USER}"
         return [
             Field(
                 "snmp",
@@ -835,7 +1107,7 @@ class Logins(Step):
                 default="v3",
                 options=(("v3", "SNMPv3"), ("v2c", "v2c community")),
             ),
-            Field("snmp_user", "SNMPv3 user", when=v3),
+            Field("snmp_user", "SNMPv3 user", when=v3, default=CONNECT_USER),
             Field(
                 "auth",
                 "Authentication",
@@ -844,7 +1116,7 @@ class Logins(Step):
                 options=_pairs("SHA", "SHA-256", "SHA-512", "MD5"),
                 when=v3,
             ),
-            Field("auth_password", "Authentication password", "secret", when=v3),
+            Field("auth_password", "Authentication password", "secret", when=v3, help=connected),
             Field(
                 "priv",
                 "Encryption",
@@ -853,7 +1125,7 @@ class Logins(Step):
                 options=_pairs("AES", "AES-256", "DES"),
                 when=v3,
             ),
-            Field("priv_password", "Encryption password", "secret", when=v3),
+            Field("priv_password", "Encryption password", "secret", when=v3, help=connected),
             Field("community", "v2c community", "secret", when=("snmp", "v2c")),
             Field("ssh_user", "SSH username"),
             Field("ssh_password", "SSH password", "secret"),
@@ -870,13 +1142,40 @@ class Logins(Step):
                 "PRIV": (answers.get("priv") or "AES").replace("AES-", "AES"),
                 "PRIV_PASS": answers.get("priv_password"),
             }
+            if login["SNMP_USER"] == CONNECT_USER and not (login["AUTH_PASS"] and login["PRIV_PASS"]):
+                made = Vault().get("templates/write")
+                login["AUTH_PASS"] = login["AUTH_PASS"] or made.get("snmp-auth")
+                login["PRIV_PASS"] = login["PRIV_PASS"] or made.get("snmp-priv")
         user, secret = answers.get("ssh_user"), answers.get("ssh_password")
-        if not all(login.values()) or not user or not secret:
+        if not all(login.values()) or bool(user) != bool(secret):
             return Result("Fill in the SNMP and the SSH login", ok=False)
         if len(login.get("AUTH_PASS", "12345678")) < 8 or len(login.get("PRIV_PASS", "12345678")) < 8:
             return Result("SNMPv3 passwords have at least 8 characters", ok=False)
-        devices = [device for device in chosen(session) if device["address"]][:10]
-        by_cloudvision = onboard.read_from_cloudvision(ROOT / ONBOARDING)
+        if user and user == Vault().get("devices/write").get("username"):
+            return Result(
+                "This is the login for changes. Give a read-only account here, so that backups and plans can never change a switch",
+                ok=False,
+            )
+        # One switch may not have the account yet: tried again, another one comes first.
+        refusing = session.memory.setdefault("refusing", set())
+        devices = [device for device in chosen(session) if device["address"]]
+        devices.sort(key=lambda device: device["name"] in refusing)
+        with proposed(session) as file:
+            by_cloudvision = onboard.read_from_cloudvision(file)
+
+        def by_ssh(device):
+            """Whether its backup comes over SSH."""
+            if not PLATFORMS[device["platform"]].switch or device["role"] not in SWITCH_ROLES:
+                return False
+            return device["platform"] != "eos" or not by_cloudvision(device["name"], device["site"])
+
+        needed = any(by_ssh(device) for device in devices)
+        if needed and not user:
+            return Result("Fill in the SNMP and the SSH login", ok=False)
+        # Ten at most, and first one of every kind: a login is stored only where a switch took it.
+        first = list({(d["platform"], by_ssh(d)): d for d in reversed(devices)}.values())
+        first.sort(key=lambda device: device["name"] in refusing)
+        devices = [*first, *(device for device in devices if device not in first)][:10]
 
         def attempt(device):
             session.say(f"Trying {device['name']}")
@@ -884,47 +1183,77 @@ class Logins(Step):
             # Two ways to make an AES-256 key exist; Cisco uses its own. Netdisco gets both.
             both = [login, login | {"PRIV": "AES256C"}] if login.get("PRIV") == "AES256" else [login]
             snmp = next(filter(None, (try_snmp(device["address"], one, cisco) for one in both)), None)
-            if device["platform"] == "eos" and by_cloudvision(device["name"], device["site"]):
-                problem, name = "", "read through CloudVision"
-            else:
-                problem, name = try_ssh(device["address"], user, secret, device["platform"])
-            return (
-                device["name"],
-                device["address"],
-                snmp[0] if snmp else "NO: no answer with this login",
-                "NO: " + problem if problem else name,
-                snmp[1][:60] if snmp else "",
-                "NO" if snmp and snmp[2] else "",
+            if not by_ssh(device):
+                return snmp, None
+            return snmp, try_ssh(
+                device["address"], user, secret, device["platform"], also=device in first
             )
 
-        tried = one_first(attempt, devices, lambda row: REFUSED in row[3])
-        tried = [
-            row
-            or (
-                device["name"],
-                device["address"],
-                "",
-                "NO: not tried, the others refused the login",
-                "",
-                "",
+        def accepts(result):
+            if not result[1]:
+                return None
+            return _accepts(result[1][0])
+
+        tried = one_first(attempt, devices, accepts)
+        rows, works, blind, limited = [], 0, [], []
+        for device, result in zip(devices, tried, strict=True):
+            snmp, ssh = result or (None, None)
+            if not result:
+                named = "NO: not tried, another one refused the login"
+            elif ssh:
+                named = "NO: " + ssh[0] if ssh[0] else ssh[1]
+            else:
+                named = "not read by SSH"
+            unread = "NO: no answer with this login" if result else ""
+            rows.append(
+                (
+                    device["name"],
+                    device["address"],
+                    snmp[0] if snmp else unread,
+                    named,
+                    snmp[1][:60] if snmp else "",
+                )
             )
-            for row, device in zip(tried, devices, strict=True)
-        ]
-        rows, blind = [row[:5] for row in tried], [row[0] for row in tried if row[5]]
+            works += bool(snmp) and not named.startswith("NO:")
+            if snmp and snmp[2]:
+                blind.append(device["name"])
+            if ssh and ssh[2]:
+                limited.append(f"{device['name']}: {', '.join(ssh[2])}".replace("{}", "PORT"))
         columns = ("Device", "Address", "Name by SNMP", "Name by SSH", "It says it is")
-        works = [row for row in rows if not row[2].startswith("NO:") and not row[3].startswith("NO:")]
-        if not works:
+        taken = any(result and result[1] and not result[1][0] for result in tried)
+        no = [
+            device["name"]
+            for device, result in zip(devices, tried, strict=True)
+            if result and result[1] and result[1][0] == REFUSED
+        ]
+        refusing.update(no)
+        if not works or needed and not taken:
+            again = (
+                f" If the password is right and only {no[0]} refuses it, try again: another switch comes first."
+                if no and None in tried
+                else ""
+            )
             return Result(
                 "Neither login was saved: no device accepted both. Check the logins, and that the switches allow this "
-                "server in their SNMP and SSH access lists.",
+                f"server in their SNMP and SSH access lists.{again}",
                 ok=False,
                 columns=columns,
                 rows=rows,
             )
-        self.store(session, answers, login, user, secret)
-        text = f"Both logins work on {len(works)} of {len(rows)} devices and are saved."
-        if len(works) < len(rows):
+        kept = self.store(session, login, (user, secret) if needed else None)
+        text = f"{'Both logins work' if needed else 'The SNMP login works'} on {works} of {len(rows)} devices"
+        text += " and are saved." if needed else " and is saved."
+        if works < len(rows):
             text += " The others are read as soon as they accept these logins too."
+        if user and not needed:
+            text += " No switch here is read by SSH, so the SSH login was not tried and not saved."
+        if kept:
+            text += f" Kept from before: {', '.join(kept)} (docs/server.md, SNMP settings by hand)."
+        if limited:
+            text += (
+                " Backups work, but the switch refused what plans and Show port also run. Whoever limits the login can add "
+                f"it (docs/start.md, chapter 2). {'; '.join(limited)}."
+            )
         if blind:
             text += (
                 f" But {', '.join(blind)} would show no connected devices: the SNMPv3 group cannot read the MAC table of "
@@ -932,45 +1261,60 @@ class Logins(Step):
             )
         return Result(text, columns=columns, rows=rows)
 
-    def store(self, session, answers, login, user, secret):
-        known = (
-            Vault().get("devices/read").get("known_hosts")
-            or "# sh automation/openbao.sh known-hosts FILE\n"
-        )
-        Vault().put("devices/read", username=user, password=secret, known_hosts=known)
-        save(OXIDIZED / "device-user", user)
-        save(OXIDIZED / "device-password", secret)
-        polling = {
-            "discover_no": [],
-            "discover_only": documents(ONBOARDING)["management_networks"],
-        }
-        if not login.get("COMMUNITY"):
-            polling["device_auth"] = [
+    def store(self, session, login, ssh):
+        """`ssh`: (user, password), or None to leave that login alone. Returns the SNMP logins that stay beside this one."""
+        if ssh:
+            known = (
+                Vault().get("devices/read").get("known_hosts")
+                or "# sh automation/openbao.sh known-hosts FILE\n"
+            )
+            Vault().put("devices/read", username=ssh[0], password=ssh[1], known_hosts=known)
+            save(OXIDIZED / "device-user", ssh[0])
+            save(OXIDIZED / "device-password", ssh[1])
+        # Only this form's own entries are replaced. During a change, switches with the old SNMP login still need it.
+        ours = ("snmpv3", "snmpv3-cisco")
+        polling = {"discover_no": []} | json.loads(settings.get("NETDISCO_WITH_CONFIGURATION") or "{}")
+        old, community = polling.get("device_auth") or [], settings.get("NETDISCO_RO_COMMUNITY")
+        if v2c := login.get("COMMUNITY"):
+            kept = [f"SNMPv3 user {entry.get('user')}" for entry in old]
+        else:
+            new = [
                 {
                     "tag": tag,
-                    "user": login["SNMP_USER"],
-                    "auth": {"proto": login["AUTH"], "pass": login["AUTH_PASS"]},
-                    "priv": {"proto": cipher, "pass": login["PRIV_PASS"]},
+                    "user": _escaped(login["SNMP_USER"]),
+                    "auth": {"proto": login["AUTH"], "pass": _escaped(login["AUTH_PASS"])},
+                    "priv": {"proto": cipher, "pass": _escaped(login["PRIV_PASS"])},
                 }
                 for tag, cipher in (("snmpv3", login["PRIV"]), ("snmpv3-cisco", "AES256C"))
                 if tag == "snmpv3" or login["PRIV"] == "AES256"
             ]
-        # Compose expands $ in this file.
+            others = [entry for entry in old if entry.get("tag") not in ours]
+            polling["device_auth"] = new + others
+            kept = [f"SNMP login {entry.get('tag') or entry.get('user')}" for entry in others]
+            kept += ["the v2c community"] if community else []
         settings.set(
-            NETDISCO_RO_COMMUNITY=(login.get("COMMUNITY") or "").replace("$", "$$"),
-            NETDISCO_WITH_CONFIGURATION=json.dumps(polling, separators=(",", ":")).replace("$", "$$"),
+            NETDISCO_RO_COMMUNITY=_escaped(v2c) if v2c else community,
+            NETDISCO_WITH_CONFIGURATION=json.dumps(
+                services.netdisco_scope(contacted(), polling), separators=(",", ":")
+            ),
         )
         session.say("Restarting the poller and the backups with the new logins")
         compose("up", "-d", "--wait", "--wait-timeout", "180", "nd-backend")
-        # Its login files are read once, at start.
-        compose("restart", "oxidized", "oxidized-trigger")
+        if ssh:  # its login files are read once, at start
+            compose("restart", "oxidized", "oxidized-trigger")
+        return kept
+
+
+def _escaped(value):
+    """Compose expands $ in compose.env."""
+    return value.replace("$", "$$")
 
 
 def _pairs(*values):
     return tuple((value, value) for value in values)
 
 
-# --- 6 ---------------------------------------------------------------------------------------------------------------
+# --- 7 ---------------------------------------------------------------------------------------------------------------
 
 
 class Ion(Step):
@@ -1024,7 +1368,43 @@ def _ion_login(given):
     return names | {f"ION_{name.upper()}": value for name, value in given.items()} | _trust()
 
 
-# --- 7 ---------------------------------------------------------------------------------------------------------------
+# --- 8 ---------------------------------------------------------------------------------------------------------------
+
+
+class Meraki(Step):
+    id = "meraki"
+    title = "Cisco Meraki"
+    optional = True
+    intro = (
+        "A dashboard API key of an account with read-only organization access. The devices are read from Meraki's cloud, "
+        "never contacted from here. Skip this if you have none."
+    )
+
+    def fields(self, session):
+        return [
+            Field("api_key", "API key", "secret"),
+            Field("url", "Dashboard address", help="empty for Meraki's normal one"),
+        ]
+
+    def run(self, session, answers):
+        given = {name: (answers.get(name) or "").strip() for name in ("api_key", "url")}
+        if not given["api_key"]:
+            return Result("Enter the API key", ok=False)
+        try:
+            with variables(MERAKI_API_KEY=given["api_key"], MERAKI_URL=given["url"], **_trust()):
+                fields = meraki.load_mapping(ROOT / "inventory" / "mappings")
+                devices = meraki.records(meraki.read(fields)[0], fields)
+        except (ValueError, RuntimeError, requests.exceptions.RequestException) as problem:
+            return Result(str(problem) or type(problem).__name__, ok=False)
+        Vault().put("meraki/read", **{name: value for name, value in given.items() if value})
+        return Result(
+            f"Signed in. This key sees {len(devices)} devices. It is stored in OpenBao.",
+            columns=("Name", "Model", "Site"),
+            rows=[(d["name"] or d["id"], d["model"] or "", d["site"] or "") for d in devices],
+        )
+
+
+# --- 9 ---------------------------------------------------------------------------------------------------------------
 
 
 class ClearPass(Step):
@@ -1109,7 +1489,14 @@ class ClearPass(Step):
         return [line for line in text.splitlines() if "Endpoint" in line]
 
 
-# --- 8 ---------------------------------------------------------------------------------------------------------------
+# --- 10 --------------------------------------------------------------------------------------------------------------
+
+# The sources a scheduled job imports from: what its records are called, and the job.
+IMPORTS = {
+    "solarwinds": ("SolarWinds", "onboard"),
+    "ion": ("ION", "onboard_ion"),
+    "meraki": ("Meraki", "onboard_meraki"),
+}
 
 
 class Import(Step):
@@ -1117,26 +1504,55 @@ class Import(Step):
     title = "Import and compare"
     intro = (
         "Puts the chosen devices into NetBox, has each one read and backed up, and shows what SolarWinds says next to what "
-        "the device itself says. This takes about ten minutes. No device is changed."
+        "the device itself says. No device is changed. An import writes only while the source shows as many records as you "
+        "expect: say how many, from what you know about your network. "
+        "First your answers become settings, and a second person approves them in Gitea, twice: the proposal in "
+        "network/settings, then the one in network/blueprint. This screen waits up to 25 minutes for each. When it stops "
+        "waiting, run it again after the approval: it goes on with the same proposal. The rest takes about ten minutes."
     )
     action = "Import and read"
-    needs = ("networks", "solarwinds", "mapping", "devices", "logins", "ion")
+    needs = ("networks", "solarwinds", "mapping", "devices", "logins", "ion", "meraki")
     wait = 900
+
+    def fields(self, session):
+        store, kept = Vault(), session.setting("import_bounds") or {}
+        return [
+            Field(
+                f"bounds_{source}",
+                f"{label}: fewest, most",
+                help="every record this login sees, before any filter; for example 1900, 2100",
+                default=", ".join(map(str, kept.get(source, ()))),
+            )
+            for source, (label, _) in IMPORTS.items()
+            if store.get(f"{source}/read")
+        ] + [_account()]
 
     def run(self, session, answers):
         devices = chosen(session)
+        bounds = dict(session.setting("import_bounds") or {})
+        try:
+            for asked in self.fields(session):
+                if asked.name == "account":
+                    continue
+                given = words(answers.get(asked.name))
+                bounds[asked.name.removeprefix("bounds_")] = [int(number) for number in given]
+            rows, _ = nodes(session)
+            with proposed(session, import_bounds=bounds) as file:
+                onboard.check_count(file, "solarwinds", len(rows), writing=True)
+        except ValueError as problem:
+            return Result(str(problem), ok=False)
+        services.set_proposer(answers.get("account") or "")
+        session.keep(import_bounds=bounds)
         session.say("Saving your settings in Git; the checks take a minute or two")
-        files = {
-            ONBOARDING: (ROOT / ONBOARDING).read_text("utf-8"),
-            MAPPING: (ROOT / MAPPING).read_text("utf-8"),
-        }
-        services.publish(files, "Onboarding: networks, field mapping and first devices", session.say)
+        publish(session, "Onboarding: networks, field mapping and first devices", MAPPING)
         jobs = Jobs()
         session.say("Creating sites and devices in NetBox")
         jobs.run("NetOps automatic", "onboard")
-        if "ion" in session.done and Vault().get("ion/read"):
-            session.say("Creating the SD-WAN routers in NetBox")
-            jobs.run("NetOps automatic", "onboard_ion")
+        for source in ("ion", "meraki"):
+            if source in session.done and Vault().get(f"{source}/read"):
+                label, job = IMPORTS[source]
+                session.say(f"Creating the {label} devices in NetBox")
+                jobs.run("NetOps automatic", job)
         names = {device["name"]: device["address"] for device in devices if device["address"]}
         session.say("Waiting for NetBox to publish its device list (every 3 minutes)")
         self.until(lambda: set(names) <= _listed(), 420)
@@ -1210,7 +1626,7 @@ def _polled():
     return {row[0]: dict(zip(keys, row[1:], strict=True)) for row in sql("netdisco", query)}
 
 
-# --- 9 ---------------------------------------------------------------------------------------------------------------
+# --- 11 --------------------------------------------------------------------------------------------------------------
 
 SCHEDULES = {
     "hardware": "every hour: fill in exact models, serial numbers, firmware and ports",
@@ -1227,7 +1643,11 @@ class Start(Step):
     title = "Start"
     intro = (
         "Turns on the recurring jobs, so that from now on a device added in SolarWinds appears here by itself. Netdisco "
-        "reads MAC addresses every 10 minutes and Oxidized fetches configurations every hour without any job."
+        "reads MAC addresses every 10 minutes and Oxidized fetches configurations every hour without any job. "
+        "Two programs that write the same records take turns undoing each other. So look first for what is there already: "
+        "scripts and imports that write devices, sites, serial numbers or ports into this NetBox, and other tools that poll "
+        "these networks for MAC addresses or configurations. "
+        "Which jobs run is a setting like the others: the same two approvals in Gitea, and they start after the second."
     )
     action = "Turn on"
     needs = ("import",)
@@ -1246,45 +1666,85 @@ class Start(Step):
     def reference(self, session):
         return ("Job", "What it does"), [(name, SCHEDULES[name]) for name in self.wanted()]
 
+    def fields(self, session):
+        text = "I looked: nothing else writes these records or polls for the same"
+        return [Field("alone", text, "confirm", default=False), _account()]
+
     def run(self, session, answers):
         from .install import schedules
 
+        if answers.get("alone") is not True:
+            return Result(
+                "Nothing was turned on. Look for other writers and pollers, turn them off or leave these jobs off, then tick "
+                "the box: docs/existing-systems.md says how to list them.",
+                ok=False,
+            )
         names = self.wanted()
-        schedules(names)
-        return Result(f"Running: {', '.join(names)}. Everything else in Semaphore stays manual.")
+        published = (ROOT / ONBOARDING).exists()
+        if unbounded := [
+            label
+            for source, (label, job) in IMPORTS.items()
+            if job in names
+            and not (published and onboard.reviewed_limits(ROOT / ONBOARDING, source)[0])
+        ]:
+            return Result(
+                f"Nothing was turned on: there is no import_bounds for {', '.join(unbounded)}. Set it in Import and "
+                "compare.",
+                ok=False,
+            )
+        services.set_proposer(answers.get("account") or "")
+        session.say("Saving which jobs run in Git; the checks take a minute or two")
+        schedules(names, SCHEDULES, session.say)
+        return Result(
+            f"Running: {', '.join(names)}. Every other job waits for a person, except one you turned on yourself."
+        )
 
 
-# --- 10 --------------------------------------------------------------------------------------------------------------
+# --- 12 --------------------------------------------------------------------------------------------------------------
 
 
 class Safety(Step):
     id = "safety"
-    title = "Backups and alerts"
+    title = "Backups and health"
     intro = (
-        "Every night this server saves everything to one encrypted folder, and tells you when something needs attention: a "
-        "service, a backup or a job that fails, or a full disk. Put the backup password below in your password safe: "
+        "SolarWinds monitors the network. This server reports its own failed jobs, backups and services on the health "
+        "page. Email or Teams is optional. Put the backup password below in your password safe: "
         "with it and the folder, an empty server becomes this one again (sh setup.sh restore FOLDER). Without it the "
         "backups cannot be read."
     )
-    action = "Save, send a test alert, back up now"
+    action = "Save and back up now"
 
     def reference(self, session):
         return ("Keep outside this server", ""), [("Backup password", settings.get("BACKUP_PASSWORD"))]
 
     def fields(self, session):
         email, teams = ("alerts", "email"), ("alerts", "teams")
+        configured = settings.get("ALERT_SMTP_HOST") or settings.get("ALERT_TEAMS_URL")
+        # A folder on the disk of the installation is no better than none.
+        when = (
+            ()
+            if upkeep.same_disk(settings.get("BACKUP_FOLDER") or session.memory.get("folder"))
+            else ("folder", "")
+        )
         return [
             Field(
                 "folder",
                 "Backup folder",
-                help="a company file share mounted on this server; empty: on this server only, lost together with it",
+                default=settings.get("BACKUP_FOLDER"),
+                help="Mounted company share. Local backups are lost with this server.",
             ),
+            Field("local", "Allow local-only backups", "confirm", default=False, when=when),
             Field(
                 "alerts",
-                "Send alerts",
+                "Platform notifications",
                 "choice",
-                default="email",
-                options=(("email", "by email"), ("teams", "to a Teams channel"), ("none", "nowhere")),
+                default="keep" if configured else "none",
+                options=(
+                    ("keep", "keep current delivery"),
+                    ("none", "health page only"),
+                    ("email", "by email"),
+                    ("teams", "to a Teams channel"),
+                ),
             ),
             Field("to", "To", help="one or more addresses, with commas", when=email),
             Field("sender", "From", when=email),
@@ -1303,8 +1763,10 @@ class Safety(Step):
         ]
 
     def run(self, session, answers):
-        given = {name: (answers.get(name) or "").strip() for name in answers}
-        kind = given.get("alerts", "none")
+        given = {key: value.strip() for key, value in answers.items() if isinstance(value, str)}
+        kind = given.get("alerts", "keep")
+        if kind not in ("keep", "none", "email", "teams"):
+            return Result("Choose health page only, email or Teams", ok=False)
         host, _, port = given.get("server", "").partition(":")
         values = dict.fromkeys(
             ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "FROM", "TO", "TEAMS_URL"), ""
@@ -1312,8 +1774,8 @@ class Safety(Step):
         if kind == "email":
             if not (host and given.get("to") and given.get("sender")):
                 return Result("Fill in To, From and Mail server", ok=False)
-            if port and not port.isdigit():
-                return Result("Mail server: name:port", ok=False)
+            if port and not (port.isdigit() and 0 < int(port) < 65536):
+                return Result("Mail server: name:port, with a port from 1 to 65535", ok=False)
             values |= {
                 **{"SMTP_HOST": host, "SMTP_PORT": port or "25", "SMTP_USER": given.get("user", "")},
                 **{"SMTP_PASSWORD": answers.get("password") or ""},
@@ -1325,27 +1787,51 @@ class Safety(Step):
             values["TEAMS_URL"] = given["url"]
         if any("'" in value or "\n" in value for value in values.values()):
             return Result("None of these may contain a single quote (')", ok=False)
-        folder = given.get("folder", "")
-        if folder:
+        current = settings.get("BACKUP_FOLDER")
+        folder = given.get("folder", current)
+        if folder and folder != current:
             path = Path(folder)
             if not path.is_absolute() or not path.is_dir():
                 return Result(f"There is no folder {folder} on this server", ok=False)
             if path.resolve().is_relative_to(ROOT):
                 return Result("Choose a folder outside the installation, or leave it empty", ok=False)
+        alone = not folder or upkeep.same_disk(folder)
+        if alone and answers.get("local") is not True:
+            session.memory["folder"] = folder  # the box is shown for it now
+            why = (
+                f"{folder} is on the disk of the installation. Is the share mounted? " if folder else ""
+            )
+            return Result(
+                f"{why}Enter a folder on another system, or tick local-only backups: they are lost with this server.",
+                ok=False,
+            )
+        if folder != current and folder:
             upkeep.prepare(folder)
-        settings.set(
-            BACKUP_FOLDER=folder,
-            # Quoted: taken literally by Compose.
-            **{f"ALERT_{name}": f"'{value}'" if value else "" for name, value in values.items()},
-        )
-        compose("up", "-d", "--wait", "health")
-        if kind != "none" and (problem := self.try_alert()):
-            return Result(f"The test alert could not be sent: {problem}", ok=False)
-        session.say("Making the first backup")
+        delivery = {}
+        if kind != "keep":
+            delivery = {f"ALERT_{k}": f"'{v}'" if v else "" for k, v in values.items()}
         with upkeep.alone(wait=True):
-            upkeep.backup()
-        where = f"in {folder}" if folder else "on this server only: choose a folder elsewhere soon"
-        sent = "" if kind == "none" else "A test alert is on its way; check that it arrived. "
+            previous = {key: settings.get(key) for key in delivery}
+            complete = False
+            try:
+                settings.set(BACKUP_FOLDER=folder, **delivery)
+                if delivery:
+                    compose("up", "-d", "--wait", "health")
+                if kind in ("email", "teams") and (problem := self.try_alert()):
+                    return Result(f"The test alert could not be sent: {problem}", ok=False)
+                session.say("Making the first backup")
+                upkeep.backup()
+                complete = True
+            finally:
+                if not complete:
+                    settings.set(BACKUP_FOLDER=current, **previous)
+                    if delivery:
+                        compose("up", "-d", "--wait", "health")
+        where = f"in {folder}" if folder else "on this server"
+        where += ", so on this server only: choose a folder elsewhere soon" if alone else ""
+        sent = (
+            "A test alert is on its way; check that it arrived. " if kind in ("email", "teams") else ""
+        )
         return Result(f"{sent}The first backup is {where}. The next ones follow every night.")
 
     @staticmethod
@@ -1359,9 +1845,19 @@ class Safety(Step):
             return problem
         time.sleep(8)
         log = compose("logs", "--no-color", "--no-log-prefix", "--tail", "40", "health")
-        failed = [line for line in log.splitlines() if "Failed to send an alert" in line]
+        failed = undelivered(log, "teams-workflows" if settings.get("ALERT_TEAMS_URL") else "email")
         upkeep.report("test", "")
-        return failed[-1].partition("key=upkeep_test: ")[2] if failed else ""
+        return "Check the health service delivery settings" if failed else ""
+
+
+def undelivered(log, kind):
+    """Whether Gatus' log says that the test alert did not leave: it failed, or Gatus did not accept the settings. Of
+    the way that is not set up it always says the latter."""
+    test = [line for line in log.splitlines() if "upkeep_test" in line]
+    return any(
+        "Failed to send an alert" in line or f"Not sending alert of type={kind} " in line
+        for line in test
+    )
 
 
 class Account(Step):
@@ -1396,8 +1892,10 @@ STEPS = (
     Mapping(),
     Devices(),
     CloudVision(),
+    Connect(),
     Logins(),
     Ion(),
+    Meraki(),
     ClearPass(),
     Import(),
     Start(),

@@ -2,13 +2,11 @@
 
 import re
 from collections import Counter
-from dataclasses import asdict
-from hashlib import sha256
 from ipaddress import ip_address, ip_interface
 
 from netops_inventory.model import Facts, identifier, label, load
 
-from . import backup, change, refresh
+from . import Refused, change, intent, refresh, sections
 from .catalog import definition
 from .netbox import NetBox
 
@@ -142,29 +140,24 @@ def commands(device, pin, config, policy):
         else f"snmp-server host {host} trap version v3 user {user}"
     )
     if expected not in lines:
-        raise ValueError("review the existing SNMPv3 notification destination")
+        raise Refused("review the existing SNMPv3 notification destination")
     # Enabling a global switch can activate other ports or send to other receivers.
     if any(line.startswith("snmp-server host ") and line != expected for line in lines):
-        raise ValueError("review additional notification destinations")
+        raise Refused("review additional notification destinations")
     global_lines, port_lines = PROFILES[device.platform]
     operations = [line for line in global_lines if line not in lines]
     if operations:
-        current = None
-        for line in text.splitlines():
-            if line and not line[0].isspace():
-                current = line.removeprefix("interface ") if line.startswith("interface ") else None
-            if (
+        for head, *inside in sections.blocks(text):
+            if head.removeprefix("interface ") not in pin["ports"] and any(
                 line.strip().startswith(("snmp trap mac-notification change", "mac-notify traps"))
-                and current not in pin["ports"]
+                for line in inside
             ):
-                raise ValueError("global activation would affect unapproved ports")
+                raise Refused("global activation would affect unapproved ports")
     for port in pin["ports"]:
-        blocks = re.findall(
-            rf"^interface {re.escape(port)}[ \t]*\n((?:[ \t][^\n]*(?:\n|$))*)", text, re.M
-        )
+        blocks = [block for block in sections.blocks(text) if block[0] == f"interface {port}"]
         if len(blocks) != 1:
             raise ValueError("expected one physical interface block")
-        block = {line.strip() for line in blocks[0].splitlines()}
+        block = {line.strip() for line in blocks[0][1:]}
         access = (
             "switchport mode access" in block
             if ios
@@ -183,7 +176,7 @@ def commands(device, pin, config, policy):
             )
             for line in block
         ):
-            raise ValueError("target must be explicit standalone L2 access")
+            raise Refused("target must be explicit standalone L2 access")
         missing = [
             cmd
             for cmd in port_lines
@@ -225,7 +218,7 @@ def assessment(policy, inventory, facts, library):
 
 def check_identity(device, pin, facts, library):
     if pin["serial"] != facts.serial or pin["version"] != facts.version:
-        raise ValueError(f"{device.name}: identity or software changed")
+        raise Refused(f"{device.name}: identity or software changed")
     model = definition(library, device, facts)
     ports = {item["name"].replace("{vc_position:1}", "1") for item in model.get("interfaces", [])}
     if set(pin["ports"]) - ports:
@@ -258,24 +251,35 @@ def check_admission(device, pin, row, *, write=False):
             if (value := row.get(k))
         }
     ):
-        raise ValueError(f"{device.name}: NetBox identity or eligibility mismatch")
+        raise Refused(f"{device.name}: NetBox identity or eligibility mismatch")
 
 
 def _health(device, pin):
     admitted(device, pin, write=bool(pin["ports"]))
     if refresh.observed(device, pin["serial"]) > 900:
-        raise ValueError(f"{device.name}: stale baseline MAC collection")
+        raise Refused(f"{device.name}: stale baseline MAC collection")
 
 
-def blocks(operations):
-    """Split rendered operations into global lines and per-interface blocks for *_config modules."""
-    result = {"lines": [], "blocks": []}
+def _about(config, ports):
+    """What the change depends on. The rest of the switch is not in the digest: an older Catalyst keeps changing a line itself."""
+    heads = {f"interface {port}" for port in ports}
+    found = [
+        "\n".join(block)
+        for block in sections.blocks(config)
+        if block[0] in heads or block[0].startswith(("snmp-server ", "mac address-table notification "))
+    ]
+    return "\n".join(found)
+
+
+def changes(operations):
+    """The rendered operations as every push has them: the global lines, then those of each port."""
+    result = [{"parents": [], "lines": []}]
     for operation in operations:
         if operation.startswith("interface "):
-            result["blocks"].append({"parents": [operation], "lines": []})
+            result.append({"parents": [operation], "lines": []})
         elif operation != "exit":
-            (result["blocks"][-1]["lines"] if result["blocks"] else result["lines"]).append(operation)
-    return result
+            result[-1]["lines"].append(operation)
+    return [change for change in result if change["lines"]]
 
 
 def dependencies(policy, name):
@@ -288,67 +292,64 @@ def dependencies(policy, name):
         for other, pin in pins.items()
         if other != name and wave and pin["wave"] in {0, wave - 1} and pin["ports"]
     }
-    return sorted(far), sorted(earlier | far)
+    return sorted(earlier | far)
 
 
 def target(policy, inventory, name):
     """One device plus the peers whose state gates it, with the read-only commands for each."""
     if policy["mode"] != "live":
-        raise ValueError("rehearsal inventory cannot be executed")
+        raise Refused("rehearsal inventory cannot be executed")
     if name not in policy["switches"]:
         raise ValueError("device not in the approved wave plan")
-    _, peers = dependencies(policy, name)
     pins = policy["switches"]
     return {
         "ticket": policy["ticket"],
-        "target": change.target(inventory[name], config=bool(pins[name]["ports"])),
-        "peers": [change.target(inventory[peer], config=bool(pins[peer]["ports"])) for peer in peers],
+        "target": change.target(inventory[name]),
+        "peers": [
+            change.target(inventory[peer], config=bool(pins[peer]["ports"]))
+            for peer in dependencies(policy, name)
+        ],
     }
 
 
-def execute(policy, inventory, library, name, raw, approval=None, *, verify=False):
-    """Gate one device of an approved wave; return Ansible vars from the captured observations."""
+def execute(policy, inventory, library, name, raw, approval=None, *, verify=False, ticket=None):
+    """Gate one device of an approved wave like every push (netops.intent.gate). `ticket`: the one the person entered."""
     found = target(policy, inventory, name)
+    if ticket and ticket != policy["ticket"]:
+        raise Refused(f"the site policy is for {policy['ticket']}, not {ticket}")
     if raw is None:
         return found
     pins = policy["switches"]
-    far, peers = dependencies(policy, name)
-    for peer in peers:
+    for peer in [] if verify else dependencies(policy, name):  # afterwards only this switch matters
         device, pin = inventory[peer], pins[peer]
         facts, config = change.observed(device, raw[peer], config=bool(pin["ports"]))
         check_identity(device, pin, facts, library)
-        if verify:
-            continue
         _health(device, pin)
-        if commands(device, pin, config, policy):
-            raise ValueError(f"{peer}: earlier wave not converged")
+        if missing := commands(device, pin, config, policy):
+            ports = [line.split()[1] for line in missing if line.startswith("interface ")]
+            raise Refused(
+                f"{peer}: earlier wave not converged, lines are missing on {', '.join(ports) or 'the switch'}. If somebody "
+                "took them off a port on purpose, take that port out of inventory/sites/ by review"
+            )
     device, pin = inventory[name], pins[name]
     if not verify:
         _health(device, pin)
-    facts, config = change.observed(device, raw[name], config=bool(pin["ports"]))
-    check_identity(device, pin, facts, library)
-    operations = commands(device, pin, config, policy)
-    if verify:
-        if operations:
-            raise RuntimeError(f"{name}: verification failed; stop and review the backup")
-        return {"status": "verified running config", "far": far}
-    item = {
-        "device": asdict(device),
-        "commands": operations,
-        "before": sha256(config).hexdigest() if config else None,
-    }
-    document = {"policy": policy, "wave": pin["wave"], "target": item}
-    revision = None
-    if approval:
-        change.authorize(document, approval)
-        if operations:
-            revision = backup.save(device, config)
-    return {
-        "sha256": change.digest(document),
-        "plan": document,
-        "converged": not operations,
-        "config_sha256": item["before"],
-        "backup": revision,
-        "write": {"asset": name, "ticket": policy["ticket"], "platform": device.platform}
-        | blocks(operations),
-    }
+
+    def work(facts, config):
+        check_identity(device, pin, facts, library)
+        lines = changes(commands(device, pin, config.encode(), policy))
+        if lines:
+            sections.refuse_without_undo(device.platform, config)
+        return {
+            "blocks": ["mac-notification"],
+            "running": _about(config, pin["ports"]),
+            "intended": sections.render(lines),
+            "changes": lines,
+            "rollback": [
+                item | {"lines": [f"no {line}" for line in reversed(item["lines"])]}
+                for item in reversed(lines)
+            ],
+            "reviewed": {"policy": policy, "wave": pin["wave"]},
+        }
+
+    return intent.gate(device, raw[name], approval, work, verify=verify)

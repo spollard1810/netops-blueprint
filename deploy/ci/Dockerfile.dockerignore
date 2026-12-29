@@ -1,1 +1,12 @@
 *
+!.python-version
+!uv.lock
+!pyproject.toml
+!apps/automation/pyproject.toml
+!connectors/pyproject.toml
+!packages/inventory/pyproject.toml
+!automation/collections.yml
+!automation/galaxy.sh
+!automation/galaxy.url
+!deploy/ci/Dockerfile
+!deploy/ci/start.sh

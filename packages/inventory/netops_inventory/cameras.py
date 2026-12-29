@@ -1,4 +1,7 @@
-"""Read recorder inventories only. This collector never connects to camera addresses."""
+"""Read recorder inventories only. This collector never connects to camera addresses.
+
+Where a camera is comes from Netdisco: `reader` is the connector that reads its database (connectors/netdisco).
+"""
 
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -52,7 +55,7 @@ def read_recorders(entries, snapshot=None, previous=None):
         return dict(zip(names, pool.map(fetch, names), strict=True))
 
 
-def inventory_rows(entries, nvrs, snapshot=None):
+def inventory_rows(entries, nvrs, snapshot=None, reader=None):
     annotations = bindings(entries)
     rows = []
     addresses = set()
@@ -92,7 +95,7 @@ def inventory_rows(entries, nvrs, snapshot=None):
                     "issues": issues,
                 }
             )
-    resolved = resolve_addresses(addresses, snapshot)
+    resolved = resolve_addresses(addresses, snapshot, reader)
     owners = {}
     for row in rows:
         if not row["mac"] and "inventory serial mismatch" not in row["issues"]:
@@ -114,25 +117,15 @@ def inventory_rows(entries, nvrs, snapshot=None):
     return rows
 
 
-def correlate(devices, rows, snapshot=None):
-    observed = sightings((r["mac"] for r in rows if r["mac"]), devices, snapshot, fleet=True)
+def correlate(devices, rows, snapshot=None, reader=None):
+    known = {row["mac"]: row.get("address") for row in rows if row["mac"]}
+    observed = sightings(known, devices, snapshot, reader)
     result = []
     for item in rows:
-        row = dict(item, issues=item["issues"].copy())
-        recent = observed.get(row["mac"], [])
-        downstream = [r for r in recent if r.get("attachment") != "transit"]
-        if recent and not downstream:
-            row["issues"].append("transit observation only")
-        recent = downstream
-        row["last"] = recent[0] if recent else None
-        if row["last"] and row["last"].get("attachment") == "wireless":
-            row["issues"].append("wireless association, not a switch port")
-        active = [r for r in recent if r["active"] and not r["stale"]]
-        if row["mac"] and not active:
-            row["issues"].append("no recent MAC observation")
-        elif len(active) > 1:
-            row["issues"].append("multiple active locations")
-        elif active and row["expected"] and [active[0]["device"], active[0]["port"]] != row["expected"]:
+        last, issues = observed.get(item["mac"], (None, []))
+        row = dict(item, last=last, issues=[*item["issues"], *issues])
+        uncertain = {"no recent MAC observation", "multiple active locations"} & set(issues)
+        if last and not uncertain and row["expected"] not in (None, [last["device"], last["port"]]):
             row["issues"].append("unexpected switch port")
         result.append(row)
     return result
@@ -148,11 +141,11 @@ def sources(entries, snapshot=None):
     return read_recorders(entries, snapshot)
 
 
-def observations(devices, entries, nvrs, snapshot=None):
+def observations(devices, entries, nvrs, snapshot=None, reader=None):
     if any(source["status"] != "Available" for source in nvrs.values()):
         raise RuntimeError("incomplete or expired NVR inventory")
-    rows = correlate(devices, inventory_rows(entries, nvrs, snapshot), snapshot)
-    readings = port_power(rows, devices, snapshot)
+    rows = correlate(devices, inventory_rows(entries, nvrs, snapshot, reader), snapshot, reader)
+    readings = port_power(rows, devices, snapshot, reader)
     for row in rows:
         last = row["last"]
         if last and "multiple active locations" not in row["issues"]:
@@ -165,7 +158,7 @@ def observations(devices, entries, nvrs, snapshot=None):
     return rows
 
 
-def report(devices, registry, sample=None):
+def report(devices, registry, sample=None, reader=None):
     entries = read(registry, devices)
     snapshot = load(sample) if sample is not None else None
-    return observations(devices, entries, sources(entries, snapshot), snapshot)
+    return observations(devices, entries, sources(entries, snapshot), snapshot, reader)

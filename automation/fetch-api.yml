@@ -1,0 +1,120 @@
+---
+# Fetch one reviewed API integration (inventory/integrations/<id>.json) into a private canonical snapshot on the
+# runner. Semaphore passes only `operation=api_<id>` (fixed template argument, through automation/job.yml). The job
+# has no survey: integration, approved profile, credential path and snapshot file all follow from the reviewed
+# catalog entry, whose definition_sha256 pins the definition. `python -m netops.api_editor` proposes that entry.
+- name: Fetch one approved API integration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    # Run modules with the interpreter that runs ansible-playbook (the runner venv with the pinned libraries).
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    automation_dir: "{{ playbook_dir }}"
+    root: "{{ playbook_dir | dirname }}"
+    # Semaphore sets these itself; an answer cannot replace them. A schedule has no account.
+    started: "{{ (semaphore_vars | default({})).task_details | default({}) }}"
+  tasks:
+    - name: Require a catalog job without launch answers
+      ansible.builtin.include_tasks: _survey.yml
+      vars:
+        survey_job: "{{ operation }}"
+
+    - name: Load the credential mapping
+      ansible.builtin.include_vars:
+        file: "{{ automation_dir }}/secrets.yml"
+        name: api_secrets
+
+    - name: Require this integration's own enrollment
+      ansible.builtin.assert:
+        that:
+          - operation is match('^api_[a-z][a-z0-9_]{0,47}$')
+          - catalog.jobs[operation].playbook | default('') == 'automation/fetch-api.yml'
+          - catalog.jobs[operation].access == 'read'
+          # Project NetOps automatic only, never the read project that every operator can start.
+          - catalog.jobs[operation].approval | default('') == 'reviewed-policy-file'
+          - catalog.jobs[operation].survey | length == 0
+          - catalog.jobs[operation].api_profile | default('') is match('^[a-z][a-z0-9_]{0,47}$')
+          # Nothing but the login of the bound profile; an empty list for a profile without authentication.
+          - >-
+            api_secrets.jobs[operation] | default(['unmapped'])
+            | difference(['api-' ~ (catalog.jobs[operation].api_profile | default('') | replace('_', '-')) ~ '/read'])
+            | length == 0
+        fail_msg: "{{ operation }} needs its own API enrollment in automation/catalog.yml and automation/secrets.yml"
+
+    # Before any credential: the definition in the settings must be exactly the one reviewed in this release.
+    - name: Require the reviewed definition
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -m
+          - netops.api_job
+          - --preflight
+          - "{{ operation[4:] }}"
+          - --output
+          # The same file as the run below: a suspended profile is refused before its login is read.
+          - "/var/lib/semaphore/netops-api/{{ operation[4:] }}.json"
+      environment: &no_login
+        # Blank: a login that OpenBao does not hold must never come from the runner's own environment, and the process that
+        # reads a provider's answers gets no login to OpenBao, where this project may read more than this profile.
+        NETOPS_API_TOKEN: ''
+        NETOPS_API_USER: ''
+        NETOPS_API_PASSWORD: ''
+        BAO_ROLE_ID: ''
+        BAO_SECRET_ID: ''
+        BAO_TOKEN: ''
+        VAULT_TOKEN: ''
+        # For the trace. Not arguments: after a merge the image has older code for a while, which would refuse the run.
+        NETOPS_API_TASK: "{{ started.id | default('') }}"
+        NETOPS_API_STARTED_BY: "{{ started.username | default('') }}"
+      changed_when: false
+      check_mode: false
+
+    # Ansible's -vvv and debug logs print a task's environment, login included, whatever no_log says.
+    - name: Require a quiet run before any credential
+      ansible.builtin.assert:
+        that:
+          - ansible_verbosity < 3
+          - lookup('ansible.builtin.env', 'ANSIBLE_DEBUG', default='') | length == 0
+        fail_msg: Run this job below -vvv and without ANSIBLE_DEBUG; both would log the login.
+      when: api_secrets.jobs[operation] | length > 0 or lookup('ansible.builtin.env', 'NETOPS_API_ALERT_URL', default='') | length > 0
+
+    - name: Run the integration with its credentials
+      block:
+        # Not even loaded without a credential: it needs the OpenBao collection.
+        - name: Fetch the job credentials from OpenBao
+          ansible.builtin.include_tasks: _secrets.yml
+          vars:
+            secrets_job: "{{ operation }}"
+            secrets_plan: false
+          when: api_secrets.jobs[operation] | length > 0
+
+        - name: Fetch, map and publish the private snapshot
+          ansible.builtin.command:
+            chdir: "{{ root }}"
+            # A volume of the runners, one file per job; never the checkout and never a launch answer.
+            argv: >-
+              {{ job_login | default([])
+                 + [ansible_playbook_python, '-m', 'netops.api_job', operation[4:],
+                    '--output', '/var/lib/semaphore/netops-api/' ~ operation[4:] ~ '.json'] }}
+          # The address for alerts (NETOPS_API_ALERT_URL) comes from the runner's own environment: it is a secret too, and a
+          # value given here would be on a command line.
+          environment: *no_login
+          register: outcome
+          changed_when: outcome.rc == 0
+          failed_when: false
+          no_log: true
+      always:
+        - name: Remove credential files
+          ansible.builtin.include_tasks: _secrets_clean.yml
+
+    # The job's stdout holds only counts, a transaction ID, failure codes and fixed reasons; stderr is never shown.
+    - name: Publish counts and reasons
+      ansible.builtin.debug:
+        var: outcome.stdout_lines
+
+    - name: Hold without a complete snapshot
+      ansible.builtin.fail:
+        msg: No snapshot was written; the previous one, if any, is unchanged.
+      when: outcome.rc != 0

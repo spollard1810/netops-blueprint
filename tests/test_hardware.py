@@ -4,7 +4,7 @@ from pathlib import Path
 
 from netops import catalog
 from netops.hardware import Completion
-from netops_inventory.model import Device
+from netops_inventory.model import PLATFORMS, Device
 
 LIBRARY = Path(__file__).resolve().parents[1] / "catalog"
 TODAY = date(2026, 12, 24)
@@ -18,7 +18,7 @@ class NetBox:
         self.writes = []
 
     def api(self, method, path, params):
-        return {"results": self.rows[path], "next": None}
+        return {"count": len(self.rows[path]), "results": self.rows[path], "next": None}
 
     def write(self, method, path, body):
         self.writes.append((path, body))
@@ -38,6 +38,8 @@ def record(text="Cisco Catalyst 9300", slug="cisco-cisco-catalyst-9300", **value
         "device_type": {"slug": slug, "model": text},
         "custom_fields": {"orion_model": text},
         "tags": [],
+        "site": {"slug": "hq"},
+        "status": {"value": "active"},
     } | values
 
 
@@ -53,6 +55,23 @@ class Complete(unittest.TestCase):
         )
         changed = dict(nb.writes)
         return report, changed.get("dcim/devices/1", {}), changed.get("dcim/interfaces", [])
+
+    def test_a_name_that_exists_twice_is_told_apart_by_its_site(self):
+        for status in "planned", "active":
+            with self.subTest(status):
+                other = record(id=2, site={"slug": "branch"}, status={"value": status})
+                nb = NetBox(record(), other)
+                _, change, _ = self.run_for(nb, said())
+                self.assertEqual(change["serial"], "S1")
+                self.assertNotIn("dcim/devices/2", dict(nb.writes))
+        other["serial"] = "S1"
+        report, change, _ = self.run_for(NetBox(record(), other), said())
+        self.assertEqual(change, {})
+        self.assertEqual(report["differences"][0]["netbox"], "already on access-01 (branch)")
+
+    def test_a_switch_that_is_not_active_is_left_alone(self):
+        _, change, ports = self.run_for(NetBox(record(status={"value": "planned"})), said())
+        self.assertEqual((change, ports), ({}, []))
 
     def test_a_vague_import_becomes_the_exact_model_with_its_real_ports(self):
         report, change, ports = self.run_for(
@@ -123,7 +142,7 @@ class Complete(unittest.TestCase):
         self.assertEqual(self.run_for(nb, said(), ["GigabitEthernet1/0/1"])[2], [])
 
     def test_old_or_missing_answers_wait(self):
-        for facts in (None, said(checked="2026-12-01")):
+        for facts in (None, said(checked="2026-12-01"), said(checked="2026-12-25")):
             nb = NetBox(record())
             self.assertEqual(self.run_for(nb, facts)[0]["not_read_yet"], ["access-01"])
             self.assertEqual(nb.writes, [])
@@ -146,6 +165,12 @@ class Library(unittest.TestCase):
     def test_one_part_number_for_two_models_is_no_answer(self):
         self.assertEqual(len(catalog.models(LIBRARY, "Cisco")["cbs250-24t-4g"]), 2)
         self.assertIsNone(catalog.exact(LIBRARY, "ios", "CBS250-24T-4G"))
+
+    def test_every_platform_finds_the_models_of_its_maker(self):
+        for platform in PLATFORMS:
+            maker = catalog.vendor(platform)
+            rows = [row for rows in catalog.models(LIBRARY, maker).values() for row in rows]
+            self.assertEqual({row["manufacturer"] for row in rows}, {maker}, platform)
 
 
 if __name__ == "__main__":

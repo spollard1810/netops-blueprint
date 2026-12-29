@@ -1,0 +1,23 @@
+---
+# Before the next step of a long job (_firmware.yml): the change window is still open, nobody has changed the switch since its
+# configuration was archived (push_before), and nothing on it is unsaved, for the restart would lose that.
+- name: Capture the device state
+  ansible.builtin.include_tasks: _observe.yml
+- name: Look for what somebody typed since the configuration was archived
+  ansible.builtin.include_tasks: _meanwhile.yml
+- name: Stop if somebody did
+  ansible.builtin.assert:
+    that: push_meanwhile.others == [] and starts == write.started
+    fail_msg: >-
+      the switch was changed during this job, so it was not restarted; plan again, the image is there already:
+      {{ (push_meanwhile.others + (starts | difference(write.started)) + (write.started | difference(starts) | map('regex_replace', '^', 'no '))) | join('; ') }}
+  vars:
+    # The same as netops.firmware.starts.
+    starts: >-
+      {{ write_observation[inventory_hostname].config | regex_findall('(?m)^(?:! )?(boot system .*?)\s*$') | map('replace', 'flash:/', 'flash:') | list }}
+- name: Refuse when running already differs from startup
+  ansible.builtin.include_tasks: _persist.yml
+- name: Stop if the window closed meanwhile
+  ansible.builtin.assert:
+    that: write_result.plan.window.start <= now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%f+00:00') < write_result.plan.window.end
+    fail_msg: "refused: outside change window for {{ write_result.plan.window.ticket }}"

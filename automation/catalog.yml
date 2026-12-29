@@ -17,7 +17,9 @@ surveys:
   asset: {title: Device, description: "Device name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   switches: {title: Switches, description: "Names, separated by commas, in the order they are changed", pattern: '^[a-z0-9][a-z0-9_-]{0,62}(,[a-z0-9][a-z0-9_-]{0,62}){0,199}$', required: true}
   blocks: {title: What to push, description: "Empty: ports and VLANs. Or blocks of the standard, for example ntp,snmp", pattern: '^[a-z][a-z0-9_]{0,30}(,[a-z][a-z0-9_]{0,30}){0,30}$', required: false}
-  passwords: {title: Passwords, description: "again: send lines with a password once more, after changing it", pattern: '^again$', required: false}
+  passwords: {title: Passwords, description: "again: send every line with a password once more, after changing it. Replaces whatever password the switch has", pattern: '^again$', required: false}
+  exact: {title: Exactly the standard, description: "yes: in the chosen blocks, also replace and remove what the switch has differently. Empty: what only the switch has stays and is listed", pattern: '^yes$', required: false}
+  change: {title: NetBox branch, description: "Number of a merged NetBox branch: only the ports and VLANs it changed. Empty: everything that waits", pattern: '^[1-9][0-9]{0,9}$', required: false}
   step: {title: Step, description: "copy: only bring the image. install: restart the switches with it", pattern: '^(copy|install)$', required: true}
   owner: {title: Login name of the new owner, description: "3 to 31 small letters, digits, - and _", pattern: '^[a-z][a-z0-9_-]{2,30}$', required: true}
   ticket: {title: Change ticket, description: "Reviewed change ticket (^CHG-[0-9]+$)", pattern: '^CHG-[0-9]+$', required: true}
@@ -25,19 +27,20 @@ surveys:
   site_id: {title: Site, description: "Site slug (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   recorder: {title: Recorder, description: "Registered recorder name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   branch: {title: Git branch, description: "Try an unmerged change. Empty: what is merged.", pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$', required: false}
+  values_of: {title: Values of one switch, description: "Device name: only its values and where each comes from. Empty: compare all switches", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: false}
   block: {title: Block, description: "Name of the new block, for example ntp", pattern: '^[a-z][a-z0-9_]{0,30}$', required: true}
   starts: {title: Lines start with, description: "For example: ntp server", pattern: '^[A-Za-z][A-Za-z0-9 ._/-]{1,60}$', required: true}
   rule: {title: Rule, description: "same: every switch has these lines. absent: no switch may have them", pattern: '^(same|absent)$', required: true}
   annotation: {title: Camera, description: "Registered camera annotation name (^[a-z0-9][a-z0-9_-]{0,62}$)", pattern: '^[a-z0-9][a-z0-9_-]{0,62}$', required: true}
   interface: {title: Port, description: "As the switch writes it, for example GigabitEthernet1/0/7", pattern: '^[A-Za-z]{2,30}[0-9]{1,3}(?:/[0-9]{1,3}){0,3}$', required: true}
-  text: {title: Description, description: "Up to 200 characters, without ? { }", pattern: '^[!->@-z|~][ ->@-z|~]{0,199}$', required: true}
 
 # Per job:
-#   access/scope/target/output   what the job may touch (read: no device credential; write/archive: reviewed change)
+#   access/scope/target/output   what the job may touch (read: changes nothing, and only port_show gets a switch login, a
+#                                read-only one; write/archive: reviewed change)
 #   approval: plan-sha256        a writer: Semaphore gets `<job> plan` in project NetOps (read-only credentials, no
 #                                approval question) and `<job>` in project NetOps write (approval question required)
 #   approval: reviewed-policy-file   runs without a question in project NetOps automatic: what was merged is approved.
-#                                Its OpenBao login never reaches a switch login (tools/credentials.py `automatic`)
+#                                Its OpenBao login never reaches a switch login (tools/credentials.py `role_paths`)
 #   approval: port-rules         one action on one port, in project NetOps actions. Nobody approves it: the rules in
 #                                netops.actions decide. Its OpenBao login is the only one besides NetOps write that reaches
 #                                a switch login that may change something
@@ -47,10 +50,10 @@ surveys:
 #   playbook                     jobs that have their own playbook (default automation/run.yml). Every Semaphore template
 #                                runs automation/job.yml with `operation=<job>`, which imports this playbook
 #   schedule                     optional cron (UTC); only for jobs without a required survey answer. Shipped disabled,
-#                                see `schedules` in gitops/semaphore/variables.tf
+#                                inventory/schedules.yml in the settings turns it on
 jobs:
   register: {access: write, scope: one-ticket, target: planned-netbox-device, approval: plan-sha256, survey: [ticket, approval], argv: [register, "changes/{{ ticket }}.yml"]}
-  identity: {access: write, scope: one-approved-switch, target: saved-hostname, approval: plan-sha256, survey: [asset, ticket, approval], argv: [identity, "changes/{{ ticket }}.yml"], playbook: automation/write/hostname.yml}
+  identity: {access: write, scope: one-approved-switch, target: saved-hostname, approval: plan-sha256, survey: [asset, ticket, approval], argv: [identity, "changes/{{ ticket }}.yml"], playbook: automation/write/intent.yml}
   solarwinds_add: {access: write, scope: one-active-approved-device, target: orion-node-and-pollers, approval: plan-sha256, survey: [ticket, approval], argv: [solarwinds-add, "changes/{{ ticket }}.yml"]}
   # SolarWinds is the discovery source: what its import account can see is put into NetBox (docs/connectors.md). It
   # creates and links, never deletes. `onboard_check` reports the same without writing. The reviewed files are
@@ -62,8 +65,8 @@ jobs:
   hardware: {access: write, scope: listed-switches, target: netbox-model-serial-firmware-ports, approval: reviewed-policy-file, survey: [], argv: [hardware, --apply], schedule: "40 * * * *"}
   # The configuration standard (docs/standards.md), started from the forms in NetBox. Neither contacts a switch: they use the
   # last backups. `template` opens a pull request, which a person merges.
-  template: {access: read, scope: one-switch-configuration, output: pull-request, survey: [asset, block, starts, rule], argv: [template, "{{ asset }}", "--block={{ block }}", "--lines={{ starts }}", "--rule={{ rule }}"]}
-  template_check: {access: read, scope: standard-against-last-backups, output: differences-per-block, survey: [branch], argv: [template-check, "--branch={{ branch | default('') }}"]}
+  template: {access: read, scope: one-switch-configuration, output: pull-request, survey: [asset, block, starts, rule], argv: [template, "{{ asset }}", "--block={{ block }}", "--lines={{ starts }}", "--rule={{ rule }}", "--by={{ ((semaphore_vars | default({})).task_details | default({})).username | default('', true) }}", "--who={{ ((semaphore_vars | default({})).task_details | default({})).message | default('', true) }}"]}
+  template_check: {access: read, scope: standard-against-last-backups, output: differences-per-block, survey: [branch, values_of], argv: [template-check, "--branch={{ branch | default('') }}", "--values-of={{ values_of | default('') }}"]}
   # The same for ION routers from Prisma SD-WAN, with their interfaces, addresses, LAN networks and WAN circuits.
   onboard_ion_check: {access: read, scope: tenant-service-group, output: import-report, survey: [branch], argv: [onboard, ion, "--branch={{ branch | default('') }}"]}
   onboard_ion: {access: write, scope: tenant-service-group, target: netbox-sites-devices-circuits, approval: reviewed-policy-file, survey: [], argv: [onboard, ion, --apply], schedule: "35 * * * *"}
@@ -71,14 +74,13 @@ jobs:
   onboard_meraki_check: {access: read, scope: readable-organizations, output: import-report, survey: [branch], argv: [onboard, meraki, "--branch={{ branch | default('') }}"]}
   onboard_meraki: {access: write, scope: readable-organizations, target: netbox-sites-and-devices, approval: reviewed-policy-file, survey: [], argv: [onboard, meraki, --apply], schedule: "50 * * * *"}
   ion_status: {access: read, scope: one-ion-router, output: connection-bgp-vpn, survey: [asset], argv: [ion-status, "{{ asset }}"]}
-  bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}"], playbook: automation/write/mac-notification.yml}
+  bootstrap: {access: write, scope: one-approved-wave-member, target: switch-mac-notifications, approval: plan-sha256, survey: [asset, site_id, ticket, approval], argv: [bootstrap, "inventory/sites/{{ site_id }}.yml", --site, "{{ site_id }}", --asset, "{{ asset }}", "--ticket={{ ticket }}"], playbook: automation/write/intent.yml}
   # One port of one switch (docs/actions.md), from the buttons in NetBox or a flow in Node-RED.
   port_show: {access: read, scope: one-port, output: state-mac-power-neighbor, approval: port-rules, survey: [asset, interface], argv: [port, "{{ asset }}", --action=show, "--port={{ interface }}"], playbook: automation/write/port.yml}
-  port_description: {access: write, scope: one-port, target: port-description, approval: port-rules, survey: [asset, interface, text], argv: [port, "{{ asset }}", --action=description, "--port={{ interface }}", "--text={{ text }}"], playbook: automation/write/port.yml}
   port_bounce: {access: write, scope: one-port, target: off-and-on, approval: port-rules, survey: [asset, interface], argv: [port, "{{ asset }}", --action=bounce, "--port={{ interface }}"], playbook: automation/write/port.yml}
   port_poe: {access: write, scope: one-port, target: power-off-and-on, approval: port-rules, survey: [asset, interface], argv: [port, "{{ asset }}", --action=poe, "--port={{ interface }}"], playbook: automation/write/port.yml}
   port_cable: {access: write, scope: one-port, output: cable-test, approval: port-rules, survey: [asset, interface], argv: [port, "{{ asset }}", --action=cable, "--port={{ interface }}"], playbook: automation/write/port.yml}
-  # Read one switch's MAC table now instead of at Netdisco's next round. Started by the Refresh endpoints button in NetBox.
+  # Read one switch's MAC table now instead of at Netdisco's next round. Started by the button Read now in NetBox.
   refresh: {access: read, scope: one-polled-switch, output: netdisco-read-time, survey: [asset], argv: [refresh, "{{ asset }}"]}
   # Have Netdisco start polling the devices NetBox lists and it does not know yet.
   discover: {access: read, scope: netbox-device-list, output: requested-discoveries, survey: [], argv: [discover], schedule: "*/15 * * * *"}
@@ -95,10 +97,11 @@ jobs:
   backup_api: {access: archive, scope: listed-panos-and-ion-devices, output: encrypted-git-commits, approval: reviewed-policy-file, survey: [], argv: [backup-api], schedule: "10 2 * * *"}
   # One firewall into NetBox, from its own API. Switches: `hardware`; SD-WAN routers: `onboard_ion`.
   sync: {access: write, scope: one-firewall, target: netbox, approval: plan-sha256, survey: [asset, approval], argv: [sync, "{{ asset }}"]}
-  # NetBox-owned sections of switches (standards/platforms/<platform>.yml `push`), or chosen blocks of the standard (`offer`),
-  # from what NetBox renders on main. One switch after another; stops at the first that does not work. Launched by the
-  # Plan push / Push forms in NetBox (or here in Semaphore).
-  intent: {access: write, scope: listed-switches-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [switches, blocks, passwords, approval], argv: [intent, "{{ asset }}", "--blocks={{ blocks | default('') }}", "--passwords={{ passwords | default('') }}"], playbook: automation/write/intent.yml}
+  # What was changed in NetBox in the NetBox-owned sections of switches (standards/platforms/<platform>.yml `push`), or chosen
+  # blocks of the standard (`offer`), from what NetBox renders on main. What somebody changed on a switch by hand stays. One
+  # switch after another; stops at the first that does not work. Launched by the Plan push / Push forms in NetBox (or here in
+  # Semaphore).
+  intent: {access: write, scope: listed-switches-netbox-sections, target: running-and-startup-config, approval: plan-sha256, survey: [switches, blocks, passwords, exact, change, approval], argv: [intent, "{{ asset }}", "--blocks={{ blocks | default('') }}", "--passwords={{ passwords | default('') }}", "--exact={{ exact | default('') }}", "--change={{ change | default('') }}"], playbook: automation/write/intent.yml}
   # New firmware (docs/firmware.md): what is old, from the last backups; then the image, and the restart, one switch after another.
   firmware_check: {access: read, scope: chosen-versions-against-last-backups, output: old-firmware, survey: [], argv: [firmware-check]}
   firmware: {access: write, scope: listed-switches, target: image-on-flash-or-restart, approval: plan-sha256, survey: [switches, step, approval], argv: [firmware, "{{ asset }}", "--step={{ step }}"], playbook: automation/write/intent.yml}

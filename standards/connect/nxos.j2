@@ -1,0 +1,32 @@
+{# Nexus (NX-OS). enforcePriv: without it the switch also answers this user unencrypted. #}
+{% if part == 'note' %}
+Stop if the switch has a NETOPS name or the user {{ user }} already. If {{ server }} receives its syslog already, leave that line out.
+A Nexus makes a login of the same name out of every SNMP user, with the SNMP password and the role network-operator: it can look, not change.
+Is mgmt0 the management port? Then the VRF is "management".
+An access-class on line vty must allow {{ server }}, or SSH from here is refused.
+{% elif part == 'look' %}
+show running-config | include "NETOPS|{{ user }}|{{ server }}|access-class"
+show snmp user
+show logging server
+{% elif part == 'add' %}
+configure terminal
+ip access-list NETOPS-SNMP
+  permit udp host {{ server }} any eq 161
+  exit
+snmp-server user {{ user }} auth sha {{ 'snmp-auth' | secret }} priv aes-128 {{ 'snmp-priv' | secret }}
+snmp-server user {{ user }} use-ipv4acl NETOPS-SNMP
+snmp-server user {{ user }} enforcePriv
+snmp-server user {{ user }} network-operator
+logging server {{ server }} 5 use-vrf {{ vrf or 'default' }}
+end
+{% elif part == 'check' %}
+show snmp user
+show user-account {{ user }}
+show logging server
+{% else %}
+configure terminal
+no logging server {{ server }}
+no snmp-server user {{ user }}
+no ip access-list NETOPS-SNMP
+end
+{% endif %}

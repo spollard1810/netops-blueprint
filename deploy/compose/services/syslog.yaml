@@ -9,13 +9,13 @@ services:
     # Root of its own container only, without any capability: it owns the volume and nothing else.
     user: '0:0'
     read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
     tmpfs: ['/var/lib/syslog-ng', '/tmp']
     environment:
-      # A filter; an empty one would mean everybody, so the default is nobody.
+      # Two filters, for the switches and for ClearPass; an empty one would mean everybody, so the default is nobody.
+      SYSLOG_SWITCHES: ${SYSLOG_SWITCHES:-netmask("0.0.0.0/32")}
       SYSLOG_FROM: ${SYSLOG_FROM:-netmask("0.0.0.0/32")}
       FLOWS_TOKEN: ${FLOWS_TOKEN:-none}
+    networks: [default, flows]
     # Only the address people use for the web pages, not every interface. Switches send to the usual port.
     ports:
       - ${EDGE_LAN_ADDRESS:-127.0.0.1}:514:5141/udp
@@ -30,4 +30,5 @@ services:
       test: [CMD, syslog-ng-ctl, healthcheck]
       interval: 15s
       retries: 4
+networks: {flows: {}}
 volumes: {syslog: {}}

@@ -1,25 +1,16 @@
 ---
-# Something was switched off on purpose for a moment (write.restore, port.yml). Bring it back: on IOS with the lines that
-# were there, on EOS by leaving the session, which is not kept. If the job is gone by now, the switch does it by itself.
+# Something was switched off on purpose for a moment (write.restore, port.yml). Bring it back with the lines of that one port. On
+# EOS `configure session X abort` would do it too, but that returns the whole switch to the moment of the commit: seen on vEOS
+# 4.23.2, a description and a VLAN somebody else had typed since then were gone. If the job is gone by now, the countdown of the
+# switch does it.
 - name: Leave it off for a moment
   ansible.builtin.pause:
     seconds: "{{ write.hold }}"
-- name: Bring it back on IOS (ios_config)
+- name: Bring it back on IOS (ios_command)
   when: write.platform == 'ios'
-  cisco.ios.ios_config:
-    parents: "{{ write.changes[0].parents }}"
-    lines: "{{ write.restore }}"
-    match: none
+  cisco.ios.ios_command:
+    commands: "{{ ['configure terminal'] + write.changes[0].parents + write.restore + ['end'] }}"
 - name: Bring it back on EOS (eos_command)
   when: write.platform == 'eos'
   arista.eos.eos_command:
-    commands: ["configure session {{ push_session }} abort"]
-- name: Wait until EOS has put the configuration back (eos_command)
-  when: write.platform == 'eos'
-  arista.eos.eos_command:
-    commands: [show running-config diffs]
-  register: restore_left
-  until: restore_left.stdout[0] | trim == ''
-  retries: 10
-  delay: 3
-  no_log: true
+    commands: "{{ ['configure'] + write.changes[0].parents + write.restore + ['end'] }}"

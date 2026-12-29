@@ -1,0 +1,55 @@
+---
+# One job at a time changes switches, and no other job reads one meanwhile. The first task of every playbook
+# under automation/write/: a launch may name any playbook of this repository, so automation/job.yml is not the only way in.
+# Reads share the lock, a change (secrets_plan is false) needs it for itself. A second time in the same run it does nothing.
+# A run that finds the lock taken is refused. A small process holds it until ansible-playbook has ended, however it
+# ended; it never expires while the run lives, and the kernel drops it with the process, so none is left behind.
+# The file is on the volume all runner containers share (deploy/compose/services/runner.yaml).
+- name: Protect switch sessions until this run has ended
+  when: switch_session is not defined
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -c
+      - |
+        import fcntl, os, sys, time
+
+        def process(pid):
+            """State, parent and start time of a process; None once it is gone."""
+            try:
+                with open(f"/proc/{pid}/stat") as file:
+                    fields = file.read().rpartition(")")[2].split()
+            except (FileNotFoundError, ProcessLookupError):
+                return None
+            return fields[0], int(fields[1]), fields[19]
+
+        run, pid = None, os.getppid()
+        while pid:  # the outermost ansible-playbook above this task; its workers are below it
+            with open(f"/proc/{pid}/cmdline", "rb") as file:
+                args = file.read().split(b"\0", 2)
+                if any(os.path.basename(arg) == b"ansible-playbook" for arg in args[:2]):
+                    run = pid
+            pid = process(pid)[1]
+        if not run:
+            sys.exit("refused: no ansible-playbook run to hold the writer lock for")
+        born = process(run)[2]
+        lock = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            mode = fcntl.LOCK_EX if sys.argv[2] == 'write' else fcntl.LOCK_SH
+            fcntl.flock(lock, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("refused: another job holds the switch session lock; retry when it has ended")
+        if os.fork():
+            sys.exit()
+        # The child keeps the lock. Own session: stopping the task must not release it before the run is gone.
+        os.setsid()
+        null = os.open(os.devnull, os.O_RDWR)
+        for stream in (0, 1, 2):
+            os.dup2(null, stream)
+        while (now := process(run)) and now[0] != "Z" and now[2] == born:
+            time.sleep(0.2)
+      - /var/lib/semaphore/netops-writer.lock
+      - "{{ 'read' if secrets_plan | bool else 'write' }}"
+  check_mode: false
+  changed_when: false
+  register: switch_session

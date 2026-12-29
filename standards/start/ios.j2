@@ -13,10 +13,9 @@ archive
  maximum 5
 ip domain name {{ start.domain }}
 username {{ start.user }} privilege 15 secret {{ 'local-admin' | secret }}
-username netops-ro privilege 15 secret {{ 'netops-ro' | secret }}
 aaa new-model
-aaa authentication login default {% if aaa.tacacs | default([]) %}group tacacs+ {% endif %}local
-aaa authorization exec default {% if aaa.tacacs | default([]) %}group tacacs+ {% endif %}local
+aaa authentication login default {% if (aaa | default({})).tacacs | default([]) %}group tacacs+ {% endif %}local
+aaa authorization exec default {% if (aaa | default({})).tacacs | default([]) %}group tacacs+ {% endif %}local
 interface {{ port.name }}
  ip address {{ address.ip }} {{ address.netmask }}
  no shutdown
@@ -31,7 +30,7 @@ snmp-server view NETOPS iso included
 snmp-server group NETOPS v3 priv read NETOPS access NETOPS-SNMP
 snmp-server group NETOPS v3 priv context vlan- match prefix read NETOPS access NETOPS-SNMP
 snmp-server user netops-snmp NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes 128 {{ 'snmp-priv' | secret }}
-logging host {{ start.server }}
+logging host {{ start.server }}{% if not port.name.startswith('Vlan') %} vrf Mgmt-vrf{% endif %}
 line vty 0 15
  transport input ssh
 crypto key generate rsa modulus 3072

@@ -1,5 +1,8 @@
-{% if banner is defined and banner.login is defined %}
-banner login ^C
+{# IOS shows the end of a banner as ^C, whatever somebody typed there. Typed into a console, though, ^C is two characters: the
+   first would be the end, and the C part of the text. So lines for typing (`for_push`) get a sign the text does not have. #}
+{% if (banner | default({})).login %}
+{% set end = '#~|%@+=' | reject('in', banner.login) | first if for_push is defined else '^C' %}
+banner login {{ end }}
 {{ banner.login }}
-^C
+{{ end }}
 {% endif %}

@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:netops:canonical:1.0",
+  "title": "Canonical network record 1.0",
+  "description": "One record between a source mapping and destination mappings. Closed: unknown properties are rejected, so credentials have no field; text values are not scanned for secrets. Absent means not supplied; null is never valid. One address per record. Every change needs a new schema_version: a minor version only adds optional fields, a major version removes, renames or changes meaning.",
+  "$comment": "x-contract records field ownership from docs/connectors.md for review. It grants no access and adds no writer; no installed job emits or consumes this record yet. Enable format assertion: format is only an annotation by default (https://json-schema.org/draft/2020-12/json-schema-validation#name-vocabularies-for-semantic-c). Interface states follow https://www.rfc-editor.org/rfc/rfc8343.html; times are a UTC subset of https://www.rfc-editor.org/rfc/rfc3339.html.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "composite", "transaction_id", "source", "mapping", "observation", "collected_at"],
+  "anyOf": [
+    {"required": ["device"]},
+    {"required": ["endpoint"]},
+    {"required": ["vlan"]},
+    {"required": ["site"]},
+    {"required": ["circuit"]}
+  ],
+  "dependentRequired": {"interface": ["device"]},
+  "if": {"required": ["composite"], "properties": {"composite": {"const": true}}},
+  "then": {"required": ["provenance"], "allOf": [{"$ref": "#/$defs/provenance_coverage"}]},
+  "else": {"properties": {"provenance": false}},
+  "properties": {
+    "schema_version": {
+      "description": "Version of this contract, independent of any source API.",
+      "const": "1.0",
+      "x-contract": {"authority": "This schema", "writer": "Record producer", "freshness": "Fixed for the record", "required": "always", "since": "1.0"}
+    },
+    "composite": {
+      "description": "True when fields come from more than one source record, mapping or observation; then every field needs provenance.",
+      "type": "boolean",
+      "x-contract": {"authority": "Record producer", "writer": "Record producer", "freshness": "Fixed for the record", "required": "always", "since": "1.0"}
+    },
+    "transaction_id": {
+      "description": "Links one collection through validation, outputs and replay; stage history records carry it unchanged. Lowercase hyphenated UUID. Not an idempotency key.",
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "allOf": [{"$ref": "#/$defs/single_line"}],
+      "x-contract": {"authority": "Run that collects the record", "writer": "Record producer", "freshness": "Fixed for the record, kept on replay", "required": "always", "since": "1.0"}
+    },
+    "source": {"description": "Source record this record is anchored to.", "$ref": "#/$defs/source"},
+    "mapping": {"description": "Input mapping that produced the record.", "$ref": "#/$defs/mapping"},
+    "observation": {"description": "When the state was seen. In a composite record, the oldest field observation.", "$ref": "#/$defs/observation"},
+    "collected_at": {"$ref": "#/$defs/collected_at"},
+    "provenance": {
+      "description": "Origin of each field, keyed by its JSON Pointer in this record.",
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "/device/name", "/device/serial", "/device/manufacturer", "/device/model", "/device/management_ip", "/device/platform", "/device/software_version", "/device/availability",
+          "/interface/name", "/interface/description", "/interface/admin_status", "/interface/oper_status", "/interface/ip/addr",
+          "/endpoint/mac/addr", "/endpoint/ip/addr", "/endpoint/hostname", "/endpoint/authentication_status",
+          "/vlan/id", "/vlan/name", "/site/id", "/site/name", "/circuit/id", "/circuit/provider"
+        ]
+      },
+      "additionalProperties": {"$ref": "#/$defs/provenance_entry"},
+      "x-contract": {"authority": "Each field's own source", "writer": "Record producer that combines sources", "freshness": "Per entry", "required": "when composite", "since": "1.0"}
+    },
+    "device": {
+      "description": "A managed network device. Its management address is never a learned endpoint address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "Device name in inventory.",
+          "$ref": "#/$defs/text",
+          "maxLength": 64,
+          "x-contract": {"authority": "SolarWinds (NetBox with site_owner: netbox); SD-WAN and Meraki devices: their cloud", "writer": "NetBox import: onboard, onboard ion, onboard meraki", "freshness": "Last complete import; no approved age limit", "required": "with parent", "since": "1.0"}
+        },
+        "serial": {
+          "description": "Chassis serial number.",
+          "$ref": "#/$defs/text",
+          "maxLength": 50,
+          "x-contract": {"authority": "NetBox, first filled by a person or sync; differences are reported, not overwritten", "writer": "Person, sync, or hardware job filling an empty value", "freshness": "Stable until replacement; verify on replacement", "required": "optional", "since": "1.0"}
+        },
+        "manufacturer": {
+          "description": "Maker of the device.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "Device source; refined by the switch's own model report", "writer": "NetBox import and hardware job, via the device type", "freshness": "Last complete import; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "model": {
+          "description": "Model or part number as the source states it.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "SolarWinds or device cloud; exact part number from the switch", "writer": "NetBox import and hardware job; never changes an entered model", "freshness": "Last complete import or switch backup; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "management_ip": {
+          "description": "Address the device is managed at. Never taken from an endpoint sighting.",
+          "$ref": "#/$defs/unicast_ip",
+          "x-contract": {"authority": "SolarWinds; SD-WAN and Meraki devices: their cloud", "writer": "NetBox import: onboard, onboard ion, onboard meraki", "freshness": "Last complete import; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "platform": {
+          "description": "Platform key of netops_inventory.model.PLATFORMS.",
+          "enum": ["ios", "nxos", "aoscx", "aos", "aruba-wlc", "aruba-ap", "eos", "panos", "ion", "meraki"],
+          "x-contract": {"authority": "Device source through its input mapping", "writer": "NetBox import: onboard, onboard ion, onboard meraki", "freshness": "Last complete import; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "software_version": {
+          "description": "Running software or firmware version.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "The device (switch backup); ION: its cloud", "writer": "hardware job; onboard ion", "freshness": "Last successful backup or import; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "availability": {
+          "description": "Monitoring reachability, not proof that a service works.",
+          "enum": ["up", "down", "degraded", "unknown"],
+          "x-contract": {"authority": "SolarWinds monitoring", "writer": "None installed; stays in SolarWinds", "freshness": "Monitoring poll; no approved age limit, stale is unknown", "required": "optional", "since": "1.0"}
+        }
+      }
+    },
+    "interface": {
+      "description": "A port or logical interface of the record's device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "Interface name as the device writes it.",
+          "$ref": "#/$defs/text",
+          "maxLength": 64,
+          "x-contract": {"authority": "The device; ION: its cloud", "writer": "hardware job; onboard ion", "freshness": "Last successful read or import; no approved age limit", "required": "with parent", "since": "1.0"}
+        },
+        "description": {
+          "description": "Port description. Intended and observed values are not merged; provenance says which source.",
+          "$ref": "#/$defs/text",
+          "maxLength": 200,
+          "x-contract": {"authority": "NetBox for a switch with a baseline, otherwise the device; ION: its cloud", "writer": "Merged NetBox branch; onboard ion", "freshness": "Intent: merged revision; observation: last read", "required": "optional", "since": "1.0"}
+        },
+        "admin_status": {
+          "description": "Configured administrative state.",
+          "enum": ["up", "down", "testing"],
+          "x-contract": {"authority": "NetBox for a switch with a baseline, otherwise the device; ION: its cloud", "writer": "Merged NetBox branch; onboard ion", "freshness": "Intent: merged revision; observation: last read", "required": "optional", "since": "1.0"}
+        },
+        "oper_status": {
+          "description": "Observed operational state; says nothing about intent.",
+          "enum": ["up", "down", "testing", "unknown", "dormant", "not-present", "lower-layer-down"],
+          "x-contract": {"authority": "The device", "writer": "None installed", "freshness": "Changes at any time; no approved age limit, stale is unknown", "required": "optional", "since": "1.0"}
+        },
+        "ip": {
+          "description": "Address configured on the interface.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["addr"],
+          "properties": {
+            "addr": {
+              "description": "Interface address, without prefix length.",
+              "$ref": "#/$defs/unicast_ip",
+              "x-contract": {"authority": "The device; ION: its cloud", "writer": "onboard ion; none installed for switch interfaces", "freshness": "Last successful read or import; no approved age limit", "required": "with parent", "since": "1.0"}
+            }
+          }
+        }
+      }
+    },
+    "endpoint": {
+      "description": "Something learned on the network. A learned MAC is not proof of a cable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mac"],
+      "properties": {
+        "mac": {
+          "description": "Hardware identity of the endpoint.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["addr"],
+          "properties": {
+            "addr": {
+              "description": "Unicast MAC, lowercase, colon separated.",
+              "$ref": "#/$defs/mac",
+              "x-contract": {"authority": "Netdisco; ClearPass only adds to a MAC Netdisco found", "writer": "Endpoint sync", "freshness": "40 minutes (NETDISCO_MAX_AGE), then the location is unknown", "required": "with parent", "since": "1.0"}
+            }
+          }
+        },
+        "ip": {
+          "description": "Address learned for the endpoint; never a device management address.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["addr"],
+          "properties": {
+            "addr": {
+              "description": "Newest known endpoint address.",
+              "$ref": "#/$defs/unicast_ip",
+              "x-contract": {"authority": "Netdisco", "writer": "Endpoint sync", "freshness": "40 minutes (NETDISCO_MAX_AGE), then unknown", "required": "with parent", "since": "1.0"}
+            }
+          }
+        },
+        "hostname": {
+          "description": "Newest known name of the endpoint; not an identity.",
+          "$ref": "#/$defs/text",
+          "maxLength": 253,
+          "not": {"pattern": "[\\s/@]"},
+          "x-contract": {"authority": "Netdisco", "writer": "Endpoint sync", "freshness": "40 minutes (NETDISCO_MAX_AGE), then unknown", "required": "optional", "since": "1.0"}
+        },
+        "authentication_status": {
+          "description": "State of an authentication session; a classification or account status is not one.",
+          "enum": ["authenticated", "rejected", "unknown"],
+          "x-contract": {"authority": "ClearPass", "writer": "None installed; ClearPass syslog supplies classification and access status, not session state", "freshness": "Session events; no approved age limit, stale is unknown", "required": "optional", "since": "1.0"}
+        }
+      }
+    },
+    "vlan": {
+      "description": "A VLAN. Beside an endpoint it is the observed VLAN; an observation never rewrites intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "IEEE 802.1Q VLAN ID, not a destination's database key.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4094,
+          "x-contract": {"authority": "Intended: NetBox; observed: Netdisco", "writer": "Intended: merged NetBox branch; observed: Endpoint sync", "freshness": "Intent: merged revision; observation: 40 minutes (NETDISCO_MAX_AGE)", "required": "with parent", "since": "1.0"}
+        },
+        "name": {
+          "description": "VLAN name.",
+          "$ref": "#/$defs/text",
+          "maxLength": 64,
+          "x-contract": {"authority": "NetBox for a switch with a baseline, otherwise the switch", "writer": "Merged NetBox branch", "freshness": "Intent: merged revision; observation: last read", "required": "optional", "since": "1.0"}
+        }
+      }
+    },
+    "site": {
+      "description": "Site of the record's device or observation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "id": {
+          "description": "The source's own site identifier. Destinations resolve their keys themselves.",
+          "$ref": "#/$defs/text",
+          "maxLength": 128,
+          "x-contract": {"authority": "Originating source", "writer": "None; never written as a destination key", "freshness": "Last complete import; no approved age limit", "required": "optional", "since": "1.0"}
+        },
+        "name": {
+          "description": "Site name in inventory, after the input mapping's spelling rules.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "SolarWinds; NetBox with site_owner: netbox or for a switch it pushes to; SD-WAN and Meraki: their cloud", "writer": "NetBox import: onboard, onboard ion, onboard meraki", "freshness": "Last complete import; no approved age limit", "required": "with parent", "since": "1.0"}
+        }
+      }
+    },
+    "circuit": {
+      "description": "A provider circuit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "provider"],
+      "properties": {
+        "id": {
+          "description": "Circuit identifier, unique within its provider.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "Prisma SD-WAN cloud", "writer": "onboard ion", "freshness": "Last complete import; no approved age limit", "required": "with parent", "since": "1.0"}
+        },
+        "provider": {
+          "description": "Provider of the circuit.",
+          "$ref": "#/$defs/text",
+          "maxLength": 100,
+          "x-contract": {"authority": "Prisma SD-WAN cloud", "writer": "onboard ion", "freshness": "Last complete import; no approved age limit", "required": "with parent", "since": "1.0"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "single_line": {"not": {"pattern": "[\\u0000-\\u001F\\u007F]"}},
+    "text": {"type": "string", "pattern": "\\S", "allOf": [{"$ref": "#/$defs/single_line"}]},
+    "reference": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "allOf": [{"$ref": "#/$defs/single_line"}]},
+    "utc_time": {
+      "$comment": "The pattern enforces UTC and calendar dates for validators that do not assert date-time.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+      "allOf": [{"$ref": "#/$defs/single_line"}]
+    },
+    "unicast_ip": {
+      "$comment": "Needs format assertion for address syntax. Lowercase, no prefix length or zone; not unspecified, loopback, multicast or reserved.",
+      "type": "string",
+      "maxLength": 45,
+      "pattern": "^[0-9a-f.:]+$",
+      "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}],
+      "not": {"pattern": "^(0\\.|127\\.|2(2[4-9]|[34][0-9]|5[0-5])\\.|::1?$|ff[0-9a-f]{2}:)|\\s"}
+    },
+    "mac": {
+      "type": "string",
+      "maxLength": 17,
+      "pattern": "^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$",
+      "not": {"const": "00:00:00:00:00:00"}
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "record_id", "origin"],
+      "properties": {
+        "id": {
+          "description": "Stable identity of the connection the record was read from; no address or login.",
+          "$ref": "#/$defs/reference",
+          "x-contract": {"authority": "Reviewed connection settings", "writer": "Record producer", "freshness": "Fixed for the record", "required": "with parent", "since": "1.0"}
+        },
+        "record_id": {
+          "description": "The source's own key for the record.",
+          "$ref": "#/$defs/text",
+          "maxLength": 128,
+          "x-contract": {"authority": "The source", "writer": "Record producer", "freshness": "Fixed for the record", "required": "with parent", "since": "1.0"}
+        },
+        "origin": {
+          "description": "Underlying system that made the observation. Two views with one origin and time are one observation.",
+          "type": "string",
+          "pattern": "^urn:[a-z0-9][a-z0-9-]{0,31}:[A-Za-z0-9._:-]{1,128}$",
+          "allOf": [{"$ref": "#/$defs/single_line"}],
+          "x-contract": {"authority": "The source", "writer": "Record producer", "freshness": "Fixed for the record", "required": "with parent", "since": "1.0"}
+        }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": {
+          "description": "Input mapping definition.",
+          "$ref": "#/$defs/reference",
+          "x-contract": {"authority": "Reviewed mapping", "writer": "Record producer", "freshness": "Fixed for the record", "required": "with parent", "since": "1.0"}
+        },
+        "version": {
+          "description": "Published version or Git revision of that mapping.",
+          "$ref": "#/$defs/reference",
+          "x-contract": {"authority": "Reviewed mapping", "writer": "Record producer", "freshness": "Fixed for the record", "required": "with parent", "since": "1.0"}
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamp"],
+      "properties": {
+        "timestamp": {
+          "description": "UTC time the source saw the state. Never filled in from processing time; without one, quarantine the record.",
+          "$ref": "#/$defs/utc_time",
+          "x-contract": {"authority": "Observing source", "writer": "Record producer copies it", "freshness": "Basis for each field's age", "required": "with parent", "since": "1.0"}
+        }
+      }
+    },
+    "collected_at": {
+      "description": "UTC time the record was read from the source.",
+      "$ref": "#/$defs/utc_time",
+      "x-contract": {"authority": "Collecting run", "writer": "Record producer", "freshness": "Fixed for the record", "required": "always", "since": "1.0"}
+    },
+    "provenance_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "mapping", "observation", "collected_at"],
+      "properties": {
+        "source": {"description": "Source record of the field.", "$ref": "#/$defs/source"},
+        "mapping": {"description": "Mapping of the field.", "$ref": "#/$defs/mapping"},
+        "observation": {"description": "Observation of the field.", "$ref": "#/$defs/observation"},
+        "collected_at": {"$ref": "#/$defs/collected_at"}
+      }
+    },
+    "provenance_coverage": {
+      "allOf": [
+        {"if": {"required": ["device"]}, "then": {"properties": {"provenance": {"required": ["/device/name"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["serial"]}}}, "then": {"properties": {"provenance": {"required": ["/device/serial"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["manufacturer"]}}}, "then": {"properties": {"provenance": {"required": ["/device/manufacturer"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["model"]}}}, "then": {"properties": {"provenance": {"required": ["/device/model"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["management_ip"]}}}, "then": {"properties": {"provenance": {"required": ["/device/management_ip"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["platform"]}}}, "then": {"properties": {"provenance": {"required": ["/device/platform"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["software_version"]}}}, "then": {"properties": {"provenance": {"required": ["/device/software_version"]}}}},
+        {"if": {"required": ["device"], "properties": {"device": {"required": ["availability"]}}}, "then": {"properties": {"provenance": {"required": ["/device/availability"]}}}},
+        {"if": {"required": ["interface"]}, "then": {"properties": {"provenance": {"required": ["/interface/name"]}}}},
+        {"if": {"required": ["interface"], "properties": {"interface": {"required": ["description"]}}}, "then": {"properties": {"provenance": {"required": ["/interface/description"]}}}},
+        {"if": {"required": ["interface"], "properties": {"interface": {"required": ["admin_status"]}}}, "then": {"properties": {"provenance": {"required": ["/interface/admin_status"]}}}},
+        {"if": {"required": ["interface"], "properties": {"interface": {"required": ["oper_status"]}}}, "then": {"properties": {"provenance": {"required": ["/interface/oper_status"]}}}},
+        {"if": {"required": ["interface"], "properties": {"interface": {"required": ["ip"]}}}, "then": {"properties": {"provenance": {"required": ["/interface/ip/addr"]}}}},
+        {"if": {"required": ["endpoint"]}, "then": {"properties": {"provenance": {"required": ["/endpoint/mac/addr"]}}}},
+        {"if": {"required": ["endpoint"], "properties": {"endpoint": {"required": ["ip"]}}}, "then": {"properties": {"provenance": {"required": ["/endpoint/ip/addr"]}}}},
+        {"if": {"required": ["endpoint"], "properties": {"endpoint": {"required": ["hostname"]}}}, "then": {"properties": {"provenance": {"required": ["/endpoint/hostname"]}}}},
+        {"if": {"required": ["endpoint"], "properties": {"endpoint": {"required": ["authentication_status"]}}}, "then": {"properties": {"provenance": {"required": ["/endpoint/authentication_status"]}}}},
+        {"if": {"required": ["vlan"]}, "then": {"properties": {"provenance": {"required": ["/vlan/id"]}}}},
+        {"if": {"required": ["vlan"], "properties": {"vlan": {"required": ["name"]}}}, "then": {"properties": {"provenance": {"required": ["/vlan/name"]}}}},
+        {"if": {"required": ["site"]}, "then": {"properties": {"provenance": {"required": ["/site/name"]}}}},
+        {"if": {"required": ["site"], "properties": {"site": {"required": ["id"]}}}, "then": {"properties": {"provenance": {"required": ["/site/id"]}}}},
+        {"if": {"required": ["circuit"]}, "then": {"properties": {"provenance": {"required": ["/circuit/id", "/circuit/provider"]}}}}
+      ]
+    }
+  }
+}

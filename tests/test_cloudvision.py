@@ -3,7 +3,6 @@ import io
 import os
 import tempfile
 import unittest
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -137,13 +136,11 @@ class Choice(unittest.TestCase):
         for old, new in changed:
             self.assertEqual(new, old.replace(",eos,", ",eoscloudvision,"))
 
-    def test_reading_through_cloudvision_allows_no_push(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder, "onboarding.yml")
-            path.write_text(
-                "management_networks: [192.0.2.0/24]\nread_from_cloudvision: true\n", encoding="utf-8"
-            )
-            self.assertFalse(onboard.cloudvision_exception(path, "leaf-01", date(2026, 1, 1)))
+    def test_an_old_push_exception_does_not_stop_the_settings_from_being_read(self):
+        chosen = self.chosen(
+            "read_from_cloudvision: true\ncloudvision_exceptions: {leaf-01: 2026-01-31}"
+        )
+        self.assertTrue(chosen("leaf-01", "harbor"))
 
 
 if __name__ == "__main__":

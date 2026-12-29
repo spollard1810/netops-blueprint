@@ -1,0 +1,185 @@
+[
+  {
+    "id": "f200000000000001",
+    "type": "tab",
+    "label": "Isolated mapping: outbound (lab only)",
+    "disabled": false
+  },
+  {
+    "id": "f2a0000000000001",
+    "type": "http in",
+    "z": "f200000000000001",
+    "name": "Asset",
+    "method": "post",
+    "url": "/asset",
+    "x": 120,
+    "y": 120,
+    "wires": [
+      [
+        "f2a0000000000002"
+      ]
+    ]
+  },
+  {
+    "id": "f2a0000000000002",
+    "type": "change",
+    "z": "f200000000000001",
+    "name": "Reviewed site lookup",
+    "rules": [
+      {
+        "t": "set",
+        "p": "site_id",
+        "pt": "msg",
+        "to": "payload.site.name = 'synthetic-site' ? 42",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 320,
+    "y": 120,
+    "wires": [
+      [
+        "f2a0000000000003"
+      ]
+    ]
+  },
+  {
+    "id": "f2a0000000000003",
+    "type": "switch",
+    "z": "f200000000000001",
+    "name": "Site known",
+    "property": "site_id",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "nnull"
+      },
+      {
+        "t": "else"
+      }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 2,
+    "x": 520,
+    "y": 120,
+    "wires": [
+      [
+        "f2a0000000000004"
+      ],
+      [
+        "f2a0000000000006"
+      ]
+    ]
+  },
+  {
+    "id": "f2a0000000000004",
+    "type": "change",
+    "z": "f200000000000001",
+    "name": "Asset layout",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"name\":payload.device.name,\"address\":payload.device.management_ip,\"site_id\":site_id}",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 720,
+    "y": 100,
+    "wires": [
+      [
+        "f2a0000000000005"
+      ]
+    ]
+  },
+  {
+    "id": "f2a0000000000005",
+    "type": "http response",
+    "z": "f200000000000001",
+    "name": "Asset result",
+    "statusCode": "200",
+    "x": 920,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "f2a0000000000006",
+    "type": "change",
+    "z": "f200000000000001",
+    "name": "Unknown site",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"error\":\"unknown_site\"}",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 720,
+    "y": 160,
+    "wires": [
+      [
+        "f2a0000000000007"
+      ]
+    ]
+  },
+  {
+    "id": "f2a0000000000007",
+    "type": "http response",
+    "z": "f200000000000001",
+    "name": "Reject site",
+    "statusCode": "422",
+    "x": 920,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "f2b0000000000001",
+    "type": "http in",
+    "z": "f200000000000001",
+    "name": "Report",
+    "method": "post",
+    "url": "/report",
+    "x": 120,
+    "y": 260,
+    "wires": [
+      [
+        "f2b0000000000002"
+      ]
+    ]
+  },
+  {
+    "id": "f2b0000000000002",
+    "type": "change",
+    "z": "f200000000000001",
+    "name": "Report layout",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"hostname\":payload.device.name,\"vlan\":payload.vlan.id}",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 320,
+    "y": 260,
+    "wires": [
+      [
+        "f2b0000000000003"
+      ]
+    ]
+  },
+  {
+    "id": "f2b0000000000003",
+    "type": "http response",
+    "z": "f200000000000001",
+    "name": "Report result",
+    "statusCode": "200",
+    "x": 520,
+    "y": 260,
+    "wires": []
+  }
+]

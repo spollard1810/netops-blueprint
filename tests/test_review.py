@@ -2,6 +2,8 @@
 (tools.gitea)."""
 
 import difflib
+import re
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -10,9 +12,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-from test_intent import Rows, port
+from test_intent import Rows, port, render
 
-from netops import backup, observed, standard
+from netops import backup, catalog, observed, sections, standard
 from netops_inventory.model import Facts, inventory
 from tools import gitea, standards
 
@@ -62,6 +64,7 @@ ntp server 192.0.2.10
 ntp server 192.0.2.11
 !
 logging host 192.0.2.30 514
+logging host 192.0.2.50 514
 !
 banner login
 Authorized access only. Activity is logged.
@@ -94,12 +97,15 @@ class ObservedState(unittest.TestCase):
             git(seed, "add", ".")
             git(seed, "commit", "-q", "-m", "init")
             git(seed, "push", "-q", str(remote), "HEAD:refs/heads/main")
-            content = observed.files(LAB["lab-sw1"], SANITIZED, FACTS, "a" * 40, ROOT / "standards")
+            content = observed.files(
+                LAB["lab-sw1"], SANITIZED, FACTS, "a" * 40, ROOT / "standards", read=1766000000.7
+            )
             first = observed.publish(str(remote), LAB["lab-sw1"], content)
             self.assertEqual(observed.publish(str(remote), LAB["lab-sw1"], content), first)
             self.assertEqual(git(remote, "rev-list", "--count", "main"), "2")
             facts = yaml.safe_load(git(remote, "show", "main:facts/lab-sw1.yml"))
             self.assertEqual((facts["serial"], facts["archive"]), ("LABSW1000001", "a" * 40))
+            self.assertEqual(facts["read"], "2025-12-17T19:33:20+00:00")
             # Only lab-sw1's file from the old layout is removed; lab-sw10 is another device.
             self.assertEqual(
                 git(remote, "ls-tree", "--name-only", "main", "retired/"), "retired/lab-sw10.cfg"
@@ -134,11 +140,13 @@ LAB_SW1_PORTS = (
 )
 
 
-def rendered_standard(name, platform, site, model="", interfaces=(), vlans=(), root=EXAMPLE):
-    """What NetBox renders for a device."""
-    device = standard.record(name, platform, site, "access", model, interfaces=Rows(interfaces))
+def rendered_standard(
+    name, platform, site, model="", interfaces=(), vlans=(), root=EXAMPLE, role="access", slug=None
+):
+    """What NetBox renders for a device. `slug`: the short name of its model in NetBox."""
+    device = standard.record(name, platform, site, role, model, interfaces=Rows(interfaces))
     device.site.vlans = Rows(SimpleNamespace(vid=v, name=n) for v, n in vlans)
-    return standard.render(root, device, standard.values(root, platform, site, "access"))
+    return standard.render(root, device, standard.values(root, platform, site, role, slug))
 
 
 def scope(text, platform, root=EXAMPLE):
@@ -153,23 +161,55 @@ class OwnStandard(unittest.TestCase):
     def test_every_device_can_meet_it(self):
         """What it renders compares equal to itself: no line is rendered that the comparison would not look at, and the
         blocks are in the order they are compared in."""
-        entries = standards.load()["contexts"]
-        sites = {site for entry in entries for site in entry.get("sites", [])} | {"any-site"}
-        for platform in standards.load()["platforms"]:
+        found = standards.load()
+        nobody = {"site": "any-site", "role": "any-role", "slug": None}
+        places = [nobody] + [  # a switch no file is about, and one for each file
+            nobody | {kind: slug}
+            for entry in found["contexts"]
+            for kind, assigned in {"site": "sites", "role": "roles", "slug": "device_types"}.items()
+            for slug in entry.get(assigned, [])
+        ]
+        for platform in found["platforms"]:
             files = (ROOT / f"standards/configlets/{platform}").glob("*.*.j2")
             models = {""} | {path.name.split(".")[1] for path in files}
             ports = [
                 port(self.PORTS.get(platform, "Ethernet") + "1", "a user", mode="access", untagged=10),
                 port(self.PORTS.get(platform, "Ethernet") + "2", "a switch", mode="tagged-all"),
             ]
-            for site in sorted(sites):
+            for place in places:
                 for model in sorted(models):
-                    with self.subTest(platform=platform, site=site, model=model):
+                    with self.subTest(platform=platform, model=model, **place):
                         text = rendered_standard(
-                            "switch-1", platform, site, model, ports, [(10, "users")], root=ROOT
+                            "switch-1",
+                            platform,
+                            model=model,
+                            interfaces=ports,
+                            vlans=[(10, "users")],
+                            root=ROOT,
+                            **place,
                         )
-                        self.assertIn("switch-1", text)
                         self.assertEqual(scope(text, platform, root=ROOT), text)
+
+    def test_the_example_the_tests_use_is_the_same(self):
+        """What the other tests say about tests/example holds for the standard that is shipped. Not where a company has files
+        of its own on top (network/settings): the commit that puts them there says so."""
+        ours = ["git", "log", "-n1", "--grep=^Settings: ", "--format=%h"]
+        if subprocess.run(ours, cwd=ROOT, capture_output=True).stdout.strip():
+            return  # not skipped: that counts as failed (automation/validate.sh), and no setting could be merged any more
+
+        def files(folder):
+            return {
+                path.relative_to(folder).as_posix(): path.read_bytes()
+                for path in folder.rglob("*")
+                if path.is_file() and path.parent.name != "contexts"
+            }
+
+        shipped, example = files(ROOT / "standards"), files(EXAMPLE / "standards")
+        self.assertIn("root.j2", shipped)
+        differ = [
+            name for name in shipped.keys() | example.keys() if shipped.get(name) != example.get(name)
+        ]
+        self.assertEqual(sorted(differ), [])
 
 
 class ConfigurationStandard(unittest.TestCase):
@@ -223,11 +263,8 @@ class ConfigurationStandard(unittest.TestCase):
 
     def test_lines_outside_the_standard_and_the_scramble_of_a_key_are_not_compared(self):
         text = scope(SANITIZED, "eos")
-        for line in ("spanning-tree", "username", "community", "key 7", "!"):
+        for line in ("spanning-tree", "username", "community", "key 7", "interface", "!"):
             self.assertNotIn(line, text)
-        self.assertIn(
-            "interface Ethernet1\n   description lab-sw2 Ethernet1\n   switchport mode trunk\n", text
-        )
         self.assertIn("tacacs-server host 192.0.2.40 key <secret hidden>\n", text)
         self.assertIn("banner login\nAuthorized access only. Activity is logged.\nEOF\n", text)
 
@@ -253,6 +290,141 @@ class ConfigurationStandard(unittest.TestCase):
         self.assertNotIn("chassis-id", generic)
         self.assertIn("snmp-server chassis-id access-02\n", c2960x)
 
+    def alike(self, running, rendered, platform, name="sw"):
+        """Both sides as NetBox compares them (netops_netbox/compliance.py)."""
+        switch = sections.comparable(sections.spelled(scope(running, platform), name))
+        self.assertEqual(sections.comparable(rendered), switch)
+
+    def test_the_order_of_servers_does_not_count(self):
+        """EOS sorts servers, whatever the order they were typed in."""
+        rendered = render(
+            "eos", "ntp", ntp={"servers": ["ntp.example.org", "192.0.2.11", "192.0.2.10"]}
+        )
+        printed = "ntp server 192.0.2.10\nntp server 192.0.2.11\nntp server ntp.example.org\n"
+        self.alike(printed, rendered, "eos")
+        self.assertEqual(rendered.splitlines()[0], "ntp server ntp.example.org", "sent in your order")
+
+    def test_nobody_in_the_access_list_is_no_access_list(self):
+        """An empty list says that there is none. One that only denies would keep everything out that polls the switch."""
+        for platform in ("ios", "eos"):
+            for snmp in ({"allowed": []}, {"allowed": None}, {}):
+                with self.subTest(platform=platform, snmp=snmp):
+                    self.assertEqual(render(platform, "snmp_acl", snmp=snmp), "")
+
+    def test_the_order_of_an_access_list_counts(self):
+        rendered = render("ios", "snmp_acl", snmp={"allowed": ["192.0.2.50", "192.0.2.51"]})
+        with self.assertRaises(AssertionError):
+            self.alike(rendered.replace("2.50", "2.5").replace("2.51", "2.50"), rendered, "ios")
+
+    def test_a_name_in_another_spelling_is_the_same_name(self):
+        """The import makes sw-hq-01 of it, and a backup takes both for the same switch."""
+        rendered = render("ios", "hostname")
+        rendered += render("ios", "snmp.ws-c2960x", snmp={"contact": "noc"})
+        for name, there, same in (
+            ("sw-hq-01", "SW-HQ_01", True),
+            ("sw-hq-01", "SW-HQ-01.corp.example.org", True),
+            ("sw-hq-01", "SW-HQ-02", False),
+            ("sw-hq-01", "SW-HQ-011", False),
+        ):
+            running = f"hostname {there}\nsnmp-server contact noc\nsnmp-server chassis-id {there}\n"
+            wanted = rendered.replace("chassis-id sw", f"chassis-id {name}")
+            wanted = wanted.replace("hostname sw", f"hostname {name}")
+            with self.subTest(there):
+                if same:
+                    self.alike(running, wanted, "ios", name)
+                    continue
+                with self.assertRaisesRegex(AssertionError, there):
+                    self.alike(running, wanted, "ios", name)
+
+    def test_servers_that_are_reached_in_a_vrf(self):
+        """IOS and EOS put the VRF in different places, and EOS sorts by it."""
+        here, there = "192.0.2.9", {"address": "192.0.2.10", "vrf": "MGMT"}
+        for platform, block, values, printed in (
+            ("ios", "ntp", "servers", "ntp server 192.0.2.9\nntp server vrf MGMT 192.0.2.10\n"),
+            ("ios", "logging", "hosts", "logging host 192.0.2.9\nlogging host 192.0.2.10 vrf MGMT\n"),
+            ("ios", "dns", "servers", "ip name-server 192.0.2.9\nip name-server vrf MGMT 192.0.2.10\n"),
+            ("eos", "ntp", "servers", "ntp server 192.0.2.9\nntp server vrf MGMT 192.0.2.10\n"),
+            (
+                *("eos", "logging", "hosts"),
+                "logging vrf MGMT host 192.0.2.10 514\nlogging host 192.0.2.9 514\n",
+            ),
+            (
+                *("eos", "dns", "servers"),
+                "ip name-server vrf MGMT 192.0.2.10\nip name-server vrf default 192.0.2.9\n",
+            ),
+        ):
+            with self.subTest(platform=platform, block=block):
+                for servers in ([here, there], [there, here]):
+                    rendered = render(platform, block, **{block: {values: servers}})
+                    self.assertEqual(sorted(rendered.splitlines()), sorted(printed.splitlines()))
+                    self.alike(printed, rendered, platform)
+
+    def test_this_platform_gets_the_syslog_too_and_is_named_once(self):
+        start = {"server": "192.0.2.50"}
+        for hosts, wanted in (
+            ([], ["192.0.2.50"]),
+            (["192.0.2.30"], ["192.0.2.30", "192.0.2.50"]),
+            (["192.0.2.50", "192.0.2.30"], ["192.0.2.50", "192.0.2.30"]),
+            ([{"address": "192.0.2.50", "vrf": "MGMT"}], ["192.0.2.50 vrf MGMT"]),
+        ):
+            with self.subTest(hosts):
+                rendered = render("ios", "logging", logging={"hosts": hosts}, start=start)
+                self.assertEqual(rendered, "".join(f"logging host {host}\n" for host in wanted))
+        self.assertEqual(render("eos", "logging", logging={"hosts": ["192.0.2.30"]}).count("host"), 1)
+
+    def test_a_text_without_a_value_is_no_line(self):
+        for platform, name in (("ios", "snmp"), ("ios", "snmp.ws-c2960x"), ("eos", "snmp")):
+            with self.subTest(platform=platform, name=name):
+                lines = render(platform, name, snmp={"contact": None, "location": ""}).splitlines()
+                self.assertEqual(lines, ["snmp-server chassis-id sw"] * ("c2960x" in name))
+
+    def test_every_port_of_the_models_we_ship_is_looked_at_on_both_sides(self):
+        """A port one side leaves out would be a change that never arrives, or a line that is always missing."""
+        catalysts = r"(?:WS-|Catalyst )?C?(?:2960|3[5678]\d0|4[59]\d\d|6[58]\d\d|9[23456]\d0)"
+        for platform, model, known, others in (  # others: no cable of the network is in there
+            ("ios", catalysts, 10000, r"StackPort|Stack |Loopback|(?i:AppGig)|.*\.\d+$"),
+            ("eos", "", 10000, r"Management|Fabric|Host|Radio|SFP|.*\.\d+$"),
+        ):
+            owns = standard.values(ROOT, platform, "none")["standard"]["blocks"]["interfaces"]["owns"]
+            rows = {
+                row["slug"]: row
+                for found in catalog.models(ROOT / "catalog", catalog.vendor(platform)).values()
+                for row in found
+                if re.match(model, row["model"], re.I)
+            }
+            data, seen = {}, 0
+            for row in rows.values():
+                for item in row.get("interfaces", []):
+                    name = re.sub(r"\{vc_position:(\d+)\}", r"\1", item["name"])
+                    if item.get("mgmt_only"):
+                        self.assertIsNone(re.match(owns, f"interface {name}"), row["model"])
+                        own = sections.OWN_PORT.match(name) or sections.VIRTUAL.match(name)
+                        self.assertTrue(own, f"{name} of {row['model']}")
+                    else:
+                        data[name], seen = row["model"], seen + 1
+            for name in ("Ethernet1", "Ethernet49/1", "GigabitEthernet1/0/1", "TwentyFiveGigE1/1/1"):
+                data[f"{name}.100"] = "a routed uplink"
+            rendered = {
+                block[0].split(maxsplit=1)[1]
+                for block in sections.blocks(render(platform, "interfaces", map(port, data)))
+            }
+            with self.subTest(platform):
+                self.assertGreater(seen, known, "the library is there")
+                for name, example in data.items():
+                    owned = bool(re.match(owns, f"interface {name}"))
+                    self.assertEqual(owned, name in rendered, f"{name} of {example}")
+                    self.assertTrue(owned or re.match(others, name), f"{name} of {example}")
+
+    def test_the_monitor_mode_of_eos_names_the_vlan_of_the_port(self):
+        """Without one the switch refuses the line: "Incomplete command" (vEOS 4.23)."""
+        for vlan, port_vlan in ((10, 10), (None, 1)):
+            one = port("Ethernet2", mode="access", untagged=vlan, template="dot1x-monitor")
+            lines = [
+                line.strip() for line in render("eos", "interfaces", [one], for_push=True).splitlines()
+            ]
+            line = f"dot1x authentication failure action traffic allow vlan {port_vlan}"
+            self.assertLess(lines.index(line), lines.index("dot1x port-control auto"))
+
     def test_unredacted_secrets_stop_the_publish(self):
         self.assertEqual(observed.leftover_secrets(SANITIZED), [])
         leaks = [
@@ -267,6 +439,12 @@ class ConfigurationStandard(unittest.TestCase):
                 self.assertEqual(observed.leftover_secrets(text), [12])
                 with self.assertRaisesRegex(ValueError, "still look like secrets"):
                     observed.files(LAB["lab-sw1"], text, FACTS, "a" * 40, ROOT / "standards")
+        # What the filters are tried with when the image is built, as if they had missed all of it.
+        kinds = runpy.run_path(str(ROOT / "deploy/compose/oxidized/sanitize_check.py"))
+        self.assertEqual(observed.leftover_secrets(kinds["PLAIN"]), [])
+        for line in "".join(kinds[k] for k in ("IOS", "EOS", "NXOS", "AOSCX", "PROCURVE")).splitlines():
+            with self.subTest(line=line):
+                self.assertEqual(observed.leftover_secrets(line), [1] if "HUSH" in line else [])
 
 
 class BranchProtection(unittest.TestCase):

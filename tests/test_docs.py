@@ -1,9 +1,12 @@
 import re
 import subprocess
 import unittest
+from importlib import import_module
 from pathlib import Path
 
 import yaml
+
+from netops import cli
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
@@ -25,6 +28,7 @@ OWN = (
     "state/",
     "lab/generated/",
     "automation/access.yml",
+    "gitops/migrations.private.yml",
     "standards/contexts/site-",
 )
 
@@ -39,10 +43,11 @@ def anchors(text):
     return names
 
 
-def commands(script, pattern=r"^  ([a-z][a-z|-]*)\)"):
-    """The words a script takes, from its `case`."""
+def words(script):
+    """What a script takes as its first word, from its `case`. Empty when it takes none."""
     text = (ROOT / script).read_text(encoding="utf-8")
-    return {word for found in re.findall(pattern, text, re.M) for word in found.split("|")}
+    found = re.findall(r"(?:^ *|\bin |;; +)([a-z][a-z|-]*)\)", text, re.M)
+    return {word for some in found for word in some.split("|")}
 
 
 class Documents(unittest.TestCase):
@@ -60,9 +65,9 @@ class Documents(unittest.TestCase):
                     if anchor:
                         self.assertIn(anchor, anchors(page.read_text(encoding="utf-8")))
 
-    def test_pages_named_in_code_exist(self):
+    def test_pages_named_elsewhere_exist(self):
         for name in FILES:
-            if name.endswith((".md", ".lock", ".png")):
+            if name.endswith((".lock", ".png")):
                 continue
             text = (ROOT / name).read_text(encoding="utf-8", errors="ignore")
             for page, anchor in re.findall(r"\b(docs/[a-z-]+\.md)(?:#([a-z0-9-]+))?", text):
@@ -72,18 +77,33 @@ class Documents(unittest.TestCase):
                         self.assertIn(anchor, anchors(DOCS[page]))
 
     def test_commands_exist(self):
-        setup = (ROOT / "setup.sh").read_text(encoding="utf-8")
-        known = {
-            "setup.sh": set(re.search(r"case \$action in ([a-z|-]+)\)", setup)[1].split("|"))
-            | {"restore", "template-password", "starting-config"},
-            "automation/foundation.sh": commands("automation/foundation.sh"),
-            "automation/openbao.sh": commands("automation/openbao.sh"),
-        }
         for name, text in DOCS.items():
-            for script, words in known.items():
-                for word in re.findall(rf"sh {re.escape(script)} ([a-z][a-z-]*)", text):
+            for script, word in re.findall(r"\bsh ([\w./-]+\.sh) ([a-z][a-z-]*)", text):
+                if script in FILES and (known := words(script)):
                     with self.subTest(page=name, command=f"{script} {word}"):
-                        self.assertIn(word, words)
+                        self.assertIn(word, known)
+
+    def test_python_commands_exist(self):
+        tops = [ROOT, ROOT / "apps/automation", ROOT / "packages/inventory"]
+        jobs = {name for part in cli.MODULES for name in import_module(f"netops.commands.{part}").NAMES}
+        for name, text in DOCS.items():
+            for module in re.findall(r"python3? -m ([\w.]+)", text):
+                path = module.replace(".", "/")
+                if not any((top / path.split("/")[0]).is_dir() for top in tops):
+                    continue  # not ours
+                files = [top / file for top in tops for file in (f"{path}.py", f"{path}/__main__.py")]
+                with self.subTest(page=name, module=module):
+                    self.assertTrue(any(file.is_file() for file in files))
+            for word in re.findall(r"(?:^|`)netops (?:--inventory \S+ )?([a-z][a-z-]*)", text, re.M):
+                with self.subTest(page=name, command=f"netops {word}"):
+                    self.assertIn(word, jobs)
+
+    def test_every_tool_can_be_loaded(self):
+        """Some run only by hand or in the installer: there a name that moved elsewhere would show too late."""
+        for name in FILES:
+            if name.startswith("tools/") and name.endswith(".py"):
+                with self.subTest(file=name):
+                    import_module(name.removesuffix(".py").replace("/", "."))
 
     def test_files_and_scripts_exist(self):
         tops = {name.split("/")[0] for name in FILES if "/" in name}
@@ -116,6 +136,17 @@ class Documents(unittest.TestCase):
         self.assertLessEqual(listed, jobs)
         everything = "\n".join(DOCS.values())
         self.assertEqual({job for job in jobs if f"`{job}`" not in everything}, set())
+
+    def test_each_kind_of_job_has_a_level(self):
+        """The constitution gives an operation nobody assessed no authority of its own."""
+        jobs = yaml.safe_load((ROOT / "automation/catalog.yml").read_text(encoding="utf-8"))["jobs"]
+        levels = DOCS["docs/acceptance.md"].split("### How far each job may go")[1].split("\n## ")[0]
+        for name, job in jobs.items():
+            kind = (
+                "access: archive" if job["access"] == "archive" else f"approval: {job.get('approval')}"
+            )
+            with self.subTest(job=name):
+                self.assertIn(f"`{kind}`" if "None" not in kind else "without `approval`", levels)
 
 
 if __name__ == "__main__":

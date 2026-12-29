@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "outputs": {
+    "asset": {
+      "key": "name",
+      "fields": {"name": "device.name", "address": "device.management_ip", "mac": "endpoint.mac.addr"},
+      "lookup": {"source": "vlan.id", "field": "segment_id", "table": {"10": 510, "20": 520}}
+    },
+    "report": {
+      "key": "hostname",
+      "fields": {"hostname": "device.name", "vlan": "vlan.id"}
+    }
+  },
+  "replacement": {
+    "replaces": "report",
+    "id": "report_v2",
+    "output": {
+      "key": "host",
+      "fields": {"host": "device.name", "vlan_id": "vlan.id", "management": "device.management_ip"}
+    }
+  }
+}

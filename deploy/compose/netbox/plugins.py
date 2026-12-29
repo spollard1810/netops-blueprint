@@ -3,8 +3,8 @@
 # netbox-config-diff: Config Diff Plugin > Config Compliances shows, per device, the rendered configuration standard
 # (config template "Configuration standard", standards/) against standard/<device>.cfg in the "Observed state" data
 # source, with missing/extra lines and a hier_config "patch" preview (docs/standards.md). It is used read-only:
-#   * USERNAME and PASSWORD are required keys and stay empty: the plugin holds no device login, and NetBox is not
-#     on the device management network, so it can neither read nor push a device;
+#   * USERNAME and PASSWORD are required keys and stay empty: the plugin holds no device login, so it can neither read
+#     nor push a device;
 #   * nobody is granted netbox_config_diff.approve_configurationrequest, so Configuration Requests can never be
 #     approved or scheduled. Device writes happen only through Semaphore (automation/write/).
 #
@@ -17,6 +17,14 @@ import sys
 from os import environ
 
 from netbox_branching.utilities import DynamicSchemaDict
+
+# What every account may do without being given it: NetBox's own list (its own bookmarks, messages and subscriptions) without
+# API tokens. People may make those by their group (gitops/netbox/access.yml), the accounts of the jobs may not.
+DEFAULT_PERMISSIONS = {
+    f"extras.{action}_{kind}": ({"user": "$user"},)
+    for kind in ("bookmark", "notification", "subscription")
+    for action in ("view", "add", "change", "delete")
+}
 
 PLUGINS = ["netbox_config_diff", "netops_netbox", "netbox_branching"]
 PLUGINS_CONFIG = {
@@ -37,6 +45,10 @@ PLUGINS_CONFIG = {
         "exempt_models": ["netops_netbox.endpoint"],
     },
 }
+
+# An export is sent while it is made. Made whole first, one of 60,000 endpoints takes more memory than the web server has, and
+# that ends the process and everybody's pages in it.
+STREAMING_EXPORTS = True
 
 # Scripts wait for jobs, some for many minutes. They have a worker of their own (services/netbox.yaml `scripts`), so that
 # imports, endpoints and compliance go on meanwhile.

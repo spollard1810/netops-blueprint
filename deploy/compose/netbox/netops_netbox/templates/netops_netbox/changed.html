@@ -1,0 +1,68 @@
+{% extends 'base/layout.html' %}
+{% load helpers %}
+{% block title %}Changed on switches{% endblock %}
+{% block content %}
+<p>Ports and VLANs that somebody changed on a switch by hand. They stay as they are on the switch: a push never takes them back.
+Accept what is right, then NetBox says the same. If it is wrong, correct it on the switch, or accept it and change it in NetBox afterwards.</p>
+{% if branches %}
+<div class="alert alert-info" role="alert"><div>Wait for a colleague to merge them, or delete one that is not wanted any more:
+  {% for branch in branches %}<a href="{{ branch.get_absolute_url }}">{{ branch }}</a>{% if branch.owner %} by {{ branch.owner }}{% endif %}{% if not branch.ready %} ({{ branch.get_status_display|lower }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+</div></div>
+{% endif %}
+{% if only %}<p><a href="{% url 'plugins:netops_netbox:changed_on_switches' %}">Show every switch</a></p>{% endif %}
+{% for row in unread %}
+<div class="alert alert-warning" role="alert"><div>{{ row.device }}: its newest backup could not be looked at, so what was changed on it since is
+not listed: {{ row.problem }}</div></div>
+{% endfor %}
+{% if without and only %}
+<div class="alert alert-info" role="alert"><div>This switch has no baseline yet, so what was changed on it is not compared with NetBox and not
+listed here. Open the switch and press Baseline. After its merge every later change shows here.</div></div>
+{% elif without %}
+<p class="text-secondary">{{ without }} switch{{ without|pluralize:"es" }} without a baseline {{ without|pluralize:"is,are" }} not compared yet: open the switch and press Baseline.</p>
+{% endif %}
+<form method="post">
+{% csrf_token %}
+{% for device, changes in found %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <div><a href="{{ device.get_absolute_url }}"><strong>{{ device }}</strong></a> <span class="text-secondary">{{ device.site }}</span></div>
+    <a class="btn btn-sm btn-secondary" href="{% url 'dcim:device_netops_planned' pk=device.pk %}">Whole configuration</a>
+  </div>
+  <div class="table-responsive"><table class="table table-hover mb-0">
+    <thead><tr>
+      <th class="w-1">{% if may_decide %}<input type="checkbox" class="toggle form-check-input" title="All of {{ device }}" aria-label="All of {{ device }}">{% endif %}</th>
+      <th>Port or VLAN</th><th>On the switch</th><th>In NetBox</th><th>Seen</th></tr></thead>
+    <tbody>
+    {% for row in changes %}
+    <tr>
+      <td>{% if may_decide and not row.branch and not row.gone %}<input type="checkbox" name="pk" value="{{ row.value }}" class="form-check-input" aria-label="{{ device }} {{ row.name }}">{% endif %}</td>
+      <td>{{ row.name }}{% if row.both %} <span class="badge text-bg-orange">changed in NetBox too</span>{% endif %}
+        {% if row.branch %}<div class="text-secondary">in the branch <a href="{{ row.branch.get_absolute_url }}">{{ row.branch }}</a></div>{% endif %}
+        {% if row.gone %}<div class="text-secondary">not on the switch: if it is gone for good, delete it in a branch</div>{% endif %}</td>
+      <td class="font-monospace">{% for line in row.switch %}<div>{{ line }}</div>{% empty %}<span class="text-secondary">nothing</span>{% endfor %}</td>
+      <td class="font-monospace">{% for line in row.netbox %}<div>{{ line }}</div>{% empty %}<span class="text-secondary">nothing</span>{% endfor %}</td>
+      <td class="text-nowrap">{% if row.since %}{{ row.since|isodatetime:"minutes" }}{% else %}<span class="text-secondary">from the start</span>{% endif %}{% if row.by %}<div class="text-secondary">{{ row.by|join:", " }}</div>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% empty %}
+{% if not only or not without %}<div class="card"><div class="card-body">Nothing, as of the last backup of each switch: with a baseline its ports and VLANs are as NetBox says, or wait for a push. Was one changed just now? Press Read now on its page.</div></div>{% endif %}
+{% endfor %}
+{% if found and may_decide %}
+<div class="btn-list mb-3">
+  <button class="btn btn-primary" type="submit" name="switch" value="1">Accept what the switches have</button>
+  <button class="btn btn-secondary" type="submit" name="netbox" value="1" title="Only where NetBox was changed too, or has a description or a VLAN name the switch has not">Send NetBox's with the next push</button>
+</div>
+{% elif found %}
+<p class="text-secondary">You may look at this list. An account that may change ports in NetBox can accept them.</p>
+{% endif %}
+</form>
+{% if page.has_other_pages %}
+<div class="btn-list">
+  {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,6 +1,10 @@
 """Offline contract tests for gitops/ and the job catalog: NetBox objects, Semaphore templates and job secrets."""
 
+import json
+import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -186,6 +190,26 @@ class JobCatalog(unittest.TestCase):
                 self.assertFalse([s for s in meta["survey"] if SURVEYS[s]["required"]], job)
                 self.assertEqual(len(meta["schedule"].split()), 5, job)
 
+    def test_jobs_come_only_from_main_of_the_own_gitea(self):
+        source = re.search(r'can\(regex\("(.+?)", var\.repository_url', TERRAFORM)[1]
+        for url in (
+            "http://gitea:3000/network/blueprint.git",
+            "https://gitea.netops.internal:8443/network/blueprint.git",
+        ):
+            self.assertRegex(url, source)
+        for url in (
+            "https://github.com/network/blueprint.git",
+            "http://gitea:3000/network/flows.git",
+            "http://gitea:3000/network/blueprint.git/other",
+            "https://gitea.netops.internal.example.org/network/blueprint.git",
+        ):
+            self.assertNotRegex(url, source)
+        self.assertRegex(TERRAFORM, r'condition\s*= var\.repository_branch == "main"')
+
+    def test_without_the_list_of_accounts_no_plan_takes_everybody_out(self):
+        accounts = re.search(r'variable "accounts" \{.*?\n\}', TERRAFORM, re.S)[0]
+        self.assertNotRegex(accounts, r"(?m)^\s*default\s*=")
+
     def test_semaphore_reads_the_catalog_instead_of_listing_jobs(self):
         self.assertIn('yamldecode(file("${path.module}/../../automation/catalog.yml"))', TERRAFORM)
         for job in CATALOG:
@@ -196,6 +220,42 @@ class JobCatalog(unittest.TestCase):
             )
         self.assertIn("allow_override_args_in_task = false", TERRAFORM)
         self.assertIn("ignore_changes = [secrets]", TERRAFORM)
+
+
+class Answers(unittest.TestCase):
+    """An answer in a launch form is data. Ansible would run an expression in it, on the runner, before any check of ours."""
+
+    def test_no_question_takes_an_expression(self):
+        for name, survey in SURVEYS.items():
+            for answer in ("{{ 1 }}", "{% if 1 %}", "{# 1 #}"):
+                self.assertNotRegex(answer, survey["pattern"], name)
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "needs the locked ansible-core")
+    def test_an_expression_is_refused_and_never_run(self):
+        """Semaphore writes the answers to a file and marks text like this as `!unsafe` (services/tasks/extra_vars_file.go).
+        A controller that does not do that cannot run these jobs: the second case shows what would happen."""
+        for mark, runs in (("!unsafe ", False), ("", True)):
+            with self.subTest(marked=not runs), tempfile.TemporaryDirectory() as folder:
+                ran = Path(folder, "ran")
+                answer = "{{ lookup('ansible.builtin.pipe', 'touch " + str(ran) + "') }}"
+                Path(folder, "answers.yml").write_text(f"asset: {mark}{json.dumps(answer)}\n")
+                done = subprocess.run(
+                    [
+                        "ansible-playbook",
+                        "automation/job.yml",
+                        "-i",
+                        "localhost ansible_connection=local,",
+                    ]
+                    + ["-e", f"@{folder}/answers.yml", "-e", '{"operation": "refresh"}'],
+                    cwd=ROOT,
+                    env=os.environ | {"ANSIBLE_HOME": folder, "ANSIBLE_NOCOLOR": "1"},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ran.exists(), runs)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("refused: Device:", done.stdout)
+                self.assertNotIn("OpenBao", done.stdout, "nothing comes before the check")
 
 
 class JobSecrets(unittest.TestCase):
@@ -238,6 +298,8 @@ class JobSecrets(unittest.TestCase):
             set(re.findall(r'data/([^"]+)"', credentials.policy(SECRETS, "act"))),
             {"devices/read", "devices/write", "netbox/journal", "netdisco/read"},
         )
+        for several in ("Gi1/0/1-5", "Gi1/0/1,Gi1/0/2", "range Gi1/0/1", "Gi1/0/1 - 2"):
+            self.assertNotRegex(several, SURVEYS["interface"]["pattern"])
         self.assertEqual({CATALOG[job]["playbook"] for job in ACTIONS}, {"automation/write/port.yml"})
         self.assertFalse([job for job in ACTIONS if "schedule" in CATALOG[job]])
 
@@ -252,6 +314,34 @@ class JobSecrets(unittest.TestCase):
         wrong = {**SECRETS, "jobs": {**SECRETS["jobs"], "onboard": ["devices/write"]}}
         with self.assertRaisesRegex(ValueError, "may not log in to switches"):
             credentials.policy(wrong, "auto")
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "needs the locked ansible-core")
+    def test_a_switch_that_repeats_a_refused_password_does_not_bring_it_into_the_log(self):
+        """Semaphore keeps what a job prints, and everybody in the project reads it."""
+        send = read(ROOT / "automation" / "write" / "_send.yml")
+        block = next(task["block"] for task in send if task.get("name") == "Send on EOS")
+        check = next(
+            t for t in block if t.get("name", "").startswith("Require that the switch took every")
+        )
+        login = {"job_env": {"TEMPLATE_SECRETS": json.dumps({"tacacs": "made up"})}}
+        answers = ["the configuration", "", "% Bad key: made up", "the configuration"]
+        play = {
+            "hosts": "localhost",
+            "gather_facts": False,
+            "vars": {"write": {"secrets": ["tacacs"]}, "push_sent": {"stdout": answers}},
+            "tasks": [{"ansible.builtin.set_fact": login, "no_log": True}, check],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "play.yml").write_text(json.dumps([play]))
+            done = subprocess.run(
+                ["ansible-playbook", "-vv", "-i", "localhost ansible_connection=local,", "play.yml"],
+                cwd=folder,
+                env=os.environ | {"ANSIBLE_HOME": folder, "ANSIBLE_NOCOLOR": "1"},
+                capture_output=True,
+                text=True,
+            )
+        self.assertIn("did not take the change: % Bad key: <secret tacacs>", done.stdout)
+        self.assertNotIn("made up", done.stdout + done.stderr)
 
 
 class AccessAsCode(unittest.TestCase):

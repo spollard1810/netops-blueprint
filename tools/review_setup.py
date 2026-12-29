@@ -5,7 +5,7 @@ Gitea (NETOPS_GITEA, GITEA_TOKEN = site administrator):
   2. Oxidized's write deploy key for it: state/oxidized/secrets/observed-key, and OBSERVED_REMOTE in compose.env
   3. read access for `netops-observer` (created with its token, state/foundation/admin/gitea-token-observed, by
      automation/review-setup.sh through the Gitea CLI) on that repository and on network/blueprint, nothing else;
-     NetBox's data sources and automation/intent-baseline.sh read with it
+     NetBox's data sources read with it
 NetBox (NETBOX_INTERNAL, NETBOX_TOKEN), both read with that token:
   4. data source "Observed state" (network/observed-state: running configs, standard scope, facts)
   5. data source "Standards" (network/blueprint, main: standards/ configlets and contexts)
@@ -25,6 +25,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from tools.setup.services import settings
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "state"
 OBSERVED = "network/observed-state"
@@ -38,6 +40,9 @@ SOURCES = {
     ),
     "Standards": (BLUEPRINT, "Configuration standard: standards/ configlets and contexts (main)"),
 }
+# NetBox reads every file of a source again for each switch it renders (docs/scale.md). Of the blueprint it needs standards/:
+# without what lies in folders that begin with another letter, 50 files are left of 600.
+IGNORE = {"Standards": "[!s]*/*\nuv.lock"}
 
 
 def call(base, auth, method, path, body=None):
@@ -99,17 +104,15 @@ def deploy_key():
     public = key.with_suffix(".pub").read_text(encoding="utf-8").strip()
     keys = gitea("GET", f"/repos/{OBSERVED}/keys") or []
     if not any(k["key"].split()[:2] == public.split()[:2] for k in keys):
+        for old in (k for k in keys if k["title"] == "oxidized"):  # the one this replaces
+            gitea("DELETE", f"/repos/{OBSERVED}/keys/{old['id']}")
         gitea(
             "POST", f"/repos/{OBSERVED}/keys", {"title": "oxidized", "key": public, "read_only": False}
         )
         print("added the Oxidized deploy key (write) to", OBSERVED)
-    env = STATE / "foundation" / "compose.env"
-    settings = env.read_text(encoding="utf-8")
-    if "\nOBSERVED_REMOTE=" not in "\n" + settings:
-        remote = settings.split("BACKUP_REMOTE=", 1)[1].splitlines()[0].rsplit("/", 2)[0]
-        env.write_text(
-            settings.rstrip("\n") + f"\nOBSERVED_REMOTE={remote}/{OBSERVED}.git\n", encoding="utf-8"
-        )
+    if "\nOBSERVED_REMOTE=" not in "\n" + settings.path.read_text(encoding="utf-8"):  # empty: off
+        remote = settings.get("BACKUP_REMOTE").rsplit("/", 2)[0]
+        settings.set(OBSERVED_REMOTE=f"{remote}/{OBSERVED}.git")
         print("added OBSERVED_REMOTE to compose.env")
 
 
@@ -135,19 +138,23 @@ def data_sources(token):
             "name": name,
             "type": "git",
             "source_url": f"{os.environ['NETOPS_GITEA']}/{repo}.git",
-            "enabled": True,
             "sync_interval": None,
             "parameters": {"username": READER, "password": token, "branch": "main"},
             "description": description,
         }
         found = netbox("GET", "/core/data-sources/?name=" + urllib.request.quote(name))["results"]
+        if name in IGNORE and not (found and found[0].get("ignore_rules")):  # rules of your own stay
+            body["ignore_rules"] = IGNORE[name]
         source = (
             netbox("PATCH", f"/core/data-sources/{found[0]['id']}/", body)
             if found
             else netbox("POST", "/core/data-sources/", body)
         )
-        netbox("POST", f"/core/data-sources/{source['id']}/sync/")
         ids[name] = source["id"]
+        if not source["enabled"]:
+            print(f"note: The NetBox data source {name!r} is switched off and stays off")
+            continue
+        netbox("POST", f"/core/data-sources/{source['id']}/sync/")
         print(f"data source {name!r} ready (id {source['id']}), sync queued")
     return ids
 
@@ -167,11 +174,12 @@ def sync_login():
         "object_types": ["core.datasource"],
         "actions": ["view", "sync"],
         "users": [user["id"]],
-        "enabled": True,
     }
     found = netbox("GET", f"/users/permissions/?name={SYNC_USER}")["results"]
     if found:
         netbox("PATCH", f"/users/permissions/{found[0]['id']}/", grant)
+        if not found[0]["enabled"]:
+            print(f"note: The NetBox permission {SYNC_USER!r} is switched off and stays off")
     else:
         netbox("POST", "/users/permissions/", grant)
     for old in netbox("GET", f"/users/tokens/?user_id={user['id']}")["results"]:
@@ -193,15 +201,17 @@ def webhooks(ids, auth):
     """One push webhook per repository: a merge to main makes NetBox sync that repository's data source."""
     prefix = os.environ["NETBOX_INTERNAL"].rstrip("/") + "/api/core/data-sources/"
     for name, (repo, _) in SOURCES.items():
-        for hook in gitea("GET", f"/repos/{repo}/hooks") or []:
-            if hook["config"].get("url", "").startswith(prefix):
-                gitea("DELETE", f"/repos/{repo}/hooks/{hook['id']}")
+        hooks = gitea("GET", f"/repos/{repo}/hooks") or []
+        old = [hook for hook in hooks if hook["config"].get("url", "").startswith(prefix)]
+        active = all(hook["active"] for hook in old)
+        for hook in old:
+            gitea("DELETE", f"/repos/{repo}/hooks/{hook['id']}")
         gitea(
             "POST",
             f"/repos/{repo}/hooks",
             {
                 "type": "gitea",
-                "active": True,
+                "active": active,
                 "events": ["push"],
                 "branch_filter": "main",
                 "authorization_header": auth,
@@ -212,7 +222,10 @@ def webhooks(ids, auth):
                 },
             },
         )
-        print(f"{repo}: a push to main syncs NetBox data source {name!r}")
+        if active:
+            print(f"{repo}: a push to main syncs NetBox data source {name!r}")
+        else:
+            print(f"note: The webhook of {repo} in Gitea is switched off and stays off")
 
 
 def main():

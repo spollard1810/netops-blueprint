@@ -9,10 +9,11 @@
       802.1Q Mode: Tagged All switchport trunk native vlan <untagged VLAN>, switchport mode trunk
       no mode                 no switchport lines (routed ports, unused ports)
       Enabled (off)           shutdown
-    Lines are in the order IOS prints them (the compliance view compares in order).
-    Every physical port on the switch must exist in NetBox and the reverse, or a push refuses. -#}
-{% set physical = ('FastEthernet', 'GigabitEthernet', 'TenGigabitEthernet', 'TwentyFiveGigE', 'FortyGigabitEthernet', 'HundredGigE') %}
-{% for iface in device.interfaces.all() if iface.name.startswith(physical) and not iface.mgmt_only %}
+    The lines of a port are in the order IOS prints them (the compliance view compares in order).
+    A push never adds or removes a port. One that only the switch or only NetBox has is listed on NetOps > Changed on
+    switches. -#}
+{% for iface in device.interfaces.all() if iface.name.rstrip('0123456789/').endswith(('Ethernet', 'GigE'))
+       and not iface.name.startswith(('App', 'app')) and not iface.mgmt_only %}
 interface {{ iface.name }}
 {% if iface.description %}
  description {{ iface.description }}

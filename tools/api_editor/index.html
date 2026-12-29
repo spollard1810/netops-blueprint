@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>API template editor</title>
+  <link rel="stylesheet" href="/editor.css">
+  <script src="/editor.js" defer></script>
+</head>
+<body>
+  <main id="locked">
+    <section class="card">
+      <h1>Editor locked</h1>
+      <p id="lock-reason" role="alert">This page has no editor session.</p>
+      <ol>
+        <li>Sign in to the managed host with your own named account.</li>
+        <li>From the release checkout, start the editor: <code>python -m netops.api_editor</code></li>
+        <li>Open the complete printed address, including <code>#session=…</code>, in a new browser tab. Reloading, bookmarking or copying the address of a loaded page does not work.</li>
+      </ol>
+      <p class="muted">Still refused? Your account needs an explicit grant, made by the host administrator in <code>/etc/netops/api-editors.json</code>. This page cannot grant access.</p>
+    </section>
+  </main>
+
+  <template id="app">
+  <header class="top">
+    <div>
+      <h1>API template editor</h1>
+      <p class="muted">Map an API response to canonical records. Nothing is saved until you download it.</p>
+    </div>
+    <div class="actions">
+      <span id="status" class="pill" role="status">Loading…</span>
+      <button type="button" id="load-demo">Load sample-only demo</button>
+      <label class="button file">Reopen saved template<input type="file" id="open-template" accept=".json,application/json"></label>
+      <button type="button" id="lock">Lock</button>
+    </div>
+  </header>
+
+  <nav class="sections" aria-label="Editor sections">
+    <a href="#import-section">1. Import</a>
+    <a href="#settings-section">2. Template</a>
+    <a href="#mapping-section">3. Map fields</a>
+    <a href="#preview-section">4. Preview</a>
+    <a href="#export-section">5. Export</a>
+  </nav>
+
+  <main>
+    <p id="demo-banner" class="banner" hidden>Sample-only demo: preview and export work offline from a redacted sample. No source system is contacted. <button type="button" id="own-spec" class="small">Start from your own spec</button></p>
+    <p id="notice" class="banner" role="alert" hidden></p>
+
+    <details class="card" id="import-section" open>
+      <summary><h2>1. Import a spec or sample</h2><span id="import-summary" class="summary-info muted">Upload or paste an OpenAPI spec or redacted sample</span></summary>
+      <div class="grid two">
+        <div class="stack">
+          <label>Upload spec or sample file
+            <input type="file" id="spec-file" accept=".json,.yaml,.yml,application/json">
+          </label>
+          <label>Spec or redacted sample
+            <textarea id="spec-text" rows="8" spellcheck="false" autocomplete="off" placeholder="Paste an OpenAPI spec, or a redacted JSON response"></textarea>
+          </label>
+          <label class="check"><input type="checkbox" id="spec-sample"> This is a redacted sample (infer fields)</label>
+          <div class="actions"><button type="button" id="discover" class="primary">Find operations</button></div>
+        </div>
+        <div class="stack">
+          <label>Operation / collection
+            <select id="operation" disabled></select>
+          </label>
+          <div class="actions">
+            <button type="button" id="use-operation" disabled>Start new template</button>
+            <button type="button" id="compare-operation" disabled>Compare with current template</button>
+          </div>
+          <p class="muted">“Compare” reimports a newer spec: you review what changed and choose where each mapped field goes.</p>
+        </div>
+      </div>
+      <section id="drift" class="drift" hidden>
+        <h3>Reimport review</h3>
+        <ul id="drift-changes"></ul>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Field in current template</th><th>In new spec</th><th>Use instead</th></tr></thead>
+            <tbody id="drift-body"></tbody>
+          </table>
+        </div>
+        <p id="drift-problem" class="warn"></p>
+        <div class="actions">
+          <button type="button" id="apply-remap" class="primary">Apply remap</button>
+          <button type="button" id="cancel-remap">Cancel</button>
+        </div>
+      </section>
+    </details>
+
+    <details class="card" id="settings-section" open>
+      <summary><h2>2. Template and request</h2><span id="settings-summary" class="summary-info muted">No template yet: import a spec and start one</span></summary>
+      <p id="operation-summary" class="muted"></p>
+      <div class="grid four">
+        <label>Template ID<input id="template-id" autocomplete="off" spellcheck="false" maxlength="48"></label>
+        <label>Version<input id="template-version" autocomplete="off" spellcheck="false" placeholder="1.0.0"></label>
+        <label>Identity field<select id="identity"></select></label>
+        <label>Approved profile<select id="profile"></select></label>
+        <label>Polling owner (set by the approved profile)<select id="polling-owner" disabled></select></label>
+        <label id="profile-custom-label" hidden>Proposed profile ID<input id="profile-custom" autocomplete="off" spellcheck="false" maxlength="48"></label>
+        <label id="operation-path-label" hidden>Operation path (inferred from a sample)<input id="operation-path" autocomplete="off" spellcheck="false" placeholder="/devices"></label>
+      </div>
+      <p id="profile-info" class="muted"></p>
+      <ul id="profile-notes" class="warn"></ul>
+      <h3>Request limits and paging</h3>
+      <div class="grid four">
+        <label>Timeout (seconds, 1–60)<input type="number" id="timeout" min="1" max="60" step="1"></label>
+        <label>Rate (requests per second, 1–20)<input type="number" id="rate" min="1" max="20" step="1"></label>
+        <label>Paging
+          <select id="page-mode">
+            <option value="none">None (single response)</option>
+            <option value="link">Next link</option>
+            <option value="page">Page number</option>
+            <option value="cursor">Cursor</option>
+          </select>
+        </label>
+        <label>Max pages (1–100)<input type="number" id="max-pages" min="1" max="100" step="1"></label>
+        <label id="page-param-label">Page / cursor query key<input id="page-param" autocomplete="off" spellcheck="false"></label>
+        <label id="page-next-label">Next cursor path in response<input id="page-next" autocomplete="off" spellcheck="false" placeholder="meta.next"></label>
+      </div>
+      <p class="muted">A next-cursor path must be on <strong>every</strong> page: <code>null</code> or <code>""</code> ends the collection, a page without it fails the run. A record list that is missing or <code>null</code>, in any parent item, also fails it; <code>[]</code> is accepted. Paging not set here is not detected, and a drop in the record count is not detected either.</p>
+      <h3>Query and headers</h3>
+      <p class="muted">Only non-secret literals. Choosing an approved profile fills these, and live reads need them exactly. Credentials are never entered here.</p>
+      <div class="grid two">
+        <fieldset><legend>Query parameters</legend><div id="query" class="stack"></div></fieldset>
+        <fieldset><legend>Headers</legend><div id="headers" class="stack"></div></fieldset>
+      </div>
+    </details>
+
+    <section class="card" id="mapping-section">
+      <div class="heading">
+        <h2>3. Map fields</h2>
+        <span id="mapping-count" class="muted"></span>
+      </div>
+      <p class="banner" id="timestamp-rule"><strong>Required: map the source's observation time to <code>observation.timestamp</code>.</strong> Example: <code>ObservedAt</code> (<code>2026-01-02T03:04:05Z</code>, UTC) → <code>observation.timestamp</code>. Every row needs a valid value. There is no processing-time fallback: the collection, run or download time is never used instead.</p>
+      <p class="muted">Sample values show for mapped fields only; reveal any other one when you need it.</p>
+      <div class="toolbar">
+        <label class="grow">Search fields<input type="search" id="field-search" autocomplete="off" placeholder="Name, label or destination"></label>
+        <label>Show
+          <select id="field-filter">
+            <option value="all">All fields</option>
+            <option value="mapped">Mapped</option>
+            <option value="unmapped">Unmapped</option>
+            <option value="required">Required</option>
+            <option value="problem">With row errors</option>
+            <option value="excluded">Excluded</option>
+          </select>
+        </label>
+      </div>
+      <table class="mapping">
+        <thead>
+          <tr><th>Source field</th><th>Sample value</th><th>Destination</th><th>Transforms (applied top to bottom)</th><th>Canonical result</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="mapping-body"></tbody>
+      </table>
+      <p id="mapping-empty" class="muted" hidden>No fields match.</p>
+    </section>
+
+    <section class="card" id="preview-section">
+      <h2>4. Preview and validate</h2>
+      <div class="grid two">
+        <div class="stack">
+          <label>Redacted sample (offline preview)
+            <textarea id="sample" rows="12" spellcheck="false" autocomplete="off" placeholder="Paste a redacted JSON response. It is not stored in the template."></textarea>
+          </label>
+          <p id="sample-info" class="muted"></p>
+          <div aria-live="polite">
+            <ul id="issues" class="bad"></ul>
+            <ul id="warnings" class="warn"></ul>
+            <div id="row-errors" class="scroll"></div>
+          </div>
+        </div>
+        <div class="stack">
+          <label>Record<select id="record-index"></select></label>
+          <h3>Canonical preview</h3>
+          <pre id="preview-output" tabindex="0"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="export-section">
+      <h2>5. Test and export</h2>
+      <div class="grid two">
+        <div class="stack">
+          <div class="actions"><button type="button" id="test-fetch">Test fetch (counts only)</button></div>
+          <p id="test-note" class="muted"></p>
+          <div id="test-result" aria-live="polite"></div>
+        </div>
+        <div class="stack">
+          <div class="actions">
+            <button type="button" id="export" class="primary">Export template</button>
+            <button type="button" id="download-definition" disabled>Download definition</button>
+            <button type="button" id="download-job" disabled>Download job proposal</button>
+          </div>
+          <p id="export-note" class="muted"></p>
+          <p class="muted">Exporting grants no rights. Submit the definition as <code>inventory/integrations/&lt;id&gt;.json</code> in a Gitea pull request for network/settings review. An independent release owner then approves the digest in the existing Semaphore catalog.</p>
+          <pre id="job-text" tabindex="0" hidden></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="field-dialog" aria-labelledby="field-title">
+    <form id="field-form" autocomplete="off">
+      <h2 id="field-title">Edit field</h2>
+      <p id="field-source" class="muted"></p>
+      <div class="grid two">
+        <label>Label<input id="f-label" maxlength="64"></label>
+        <label>Type<select id="f-type"></select></label>
+        <label>Required
+          <select id="f-required">
+            <option value="">Same as source</option>
+            <option value="true">Required</option>
+            <option value="false">Optional</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="f-exclude"> Exclude this field</label>
+      </div>
+      <label>Description<textarea id="f-description" rows="2" maxlength="200"></textarea></label>
+      <label>Allowed values (one per line)<textarea id="f-enum" rows="3" spellcheck="false"></textarea></label>
+      <label class="check"><input type="checkbox" id="f-has-default"> Use a default when the field is absent</label>
+      <label>Default value<input id="f-default" spellcheck="false"></label>
+      <div class="grid two">
+        <label>Minimum<input id="f-min" inputmode="decimal"></label>
+        <label>Maximum<input id="f-max" inputmode="decimal"></label>
+      </div>
+      <label>Pattern (regular expression)<input id="f-pattern" maxlength="128" spellcheck="false"></label>
+      <p id="f-error" class="bad" role="alert"></p>
+      <div class="actions">
+        <button type="submit" id="f-save" class="primary">Save field</button>
+        <button type="button" id="f-clear">Clear field settings</button>
+        <button type="button" id="f-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  </template>
+</body>
+</html>

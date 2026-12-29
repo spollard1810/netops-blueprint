@@ -8,7 +8,7 @@
 # regenerate plugin-requirements.txt (its header has the command), rebuild.
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-FROM netboxcommunity/netbox:v4.7-5.1.2@sha256:7d19f1abc91d3819b110b387a6610614274d90bfa106ef33c9f30ec46e52bb43
+FROM netboxcommunity/netbox:v4.7-5.1.2@sha256:47211a3e66519a48262ad8260457cc9b873d1d64bbf841922c5d77296c75e716
 COPY --from=uv /uv /usr/local/bin/uv
 COPY deploy/compose/netbox/plugin-requirements.txt /tmp/plugin-requirements.txt
 COPY deploy/compose/netbox/plugins.py /etc/netbox/config/plugins.py

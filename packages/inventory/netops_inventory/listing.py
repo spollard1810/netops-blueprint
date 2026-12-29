@@ -13,24 +13,25 @@ from .model import PLATFORMS, Device
 def entry(row, allowed):
     """(device as in model.inventory, None) or (None, why it is left out).
 
-    `row`: name, status, address, platform, site, role, model, source, element_id, transit_ports as NetBox has them.
+    `row`: name, status, address, platform, site, role, model, source, element_id, transit_ports, ap_ports as NetBox has them.
     """
     if row["status"] != "active":
         return None, f"status is {row['status']}"
     if row["platform"] not in PLATFORMS:
         return None, f"platform {row['platform'] or 'missing'} is not supported"
-    if not PLATFORMS[row["platform"]].cloud:
-        if not row["address"]:
-            return None, "no primary IP"
-        if not any(ip_address(row["address"]) in network for network in allowed):
-            return None, "primary IP outside management_networks"
+    address = row["address"] or ""
+    inside = address and any(ip_address(address) in network for network in allowed)
+    if not inside:
+        if not PLATFORMS[row["platform"]].cloud:
+            return None, "primary IP outside management_networks" if address else "no primary IP"
+        address = ""  # listed for the jobs that ask its cloud; nothing here may contact it
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", row["name"] or ""):
         return None, "name must be lowercase letters, digits, - or _"
     number = (row["source"] or "").rpartition(":")[2]
     try:
         device = Device(
             name=row["name"],
-            address=row["address"] or "",
+            address=address,
             platform=row["platform"],
             site=row["site"],
             role=row["role"],
@@ -38,6 +39,7 @@ def entry(row, allowed):
             source_id=number if number.isdigit() else None,
             element_id=row["element_id"] or "",
             transit_ports=sorted(row["transit_ports"]),
+            ap_ports=sorted(row["ap_ports"]),
         )
     except ValueError as error:
         return None, str(error)

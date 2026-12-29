@@ -2,12 +2,10 @@ services:
   health:
     extends: {file: services/base.yaml, service: outbound}
     profiles: [health]
-    image: twinproduction/gatus:v5.31.0@sha256:3a432fcc2826b8eb2b38caceb83e7777fda139b8058b1d022c73a82be7342682
+    image: twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
     mem_limit: 128m
     cpus: 0.20
     read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
     ports: ['127.0.0.1:8083:8080']
     environment:
       HEALTH_TOKEN: ${HEALTH_TOKEN:?}

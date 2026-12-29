@@ -1,0 +1,227 @@
+---
+# A push did not work: take this job's lines back. Included by _push.yml, which then reports push_undone, what became of the switch.
+# As long as the switch answers, what somebody else typed meanwhile stays on it. It is named, and nothing is saved.
+#   Nobody typed anything  the vendor's undo, `configure session X abort` (EOS) or `configure revert now` (IOS). It is exact, and
+#                          it stops the countdown.
+#   Somebody did           that undo would take their lines too, for it returns the whole switch. So the job takes back its own
+#                          lines one by one and then confirms, only to stop the countdown.
+# On EOS others can configure while the timer of a session runs. Its `commit` then keeps what they typed and does not apply the
+# session a second time (seen on vEOS 4.23.2). On IOS `configure confirm` leaves the running configuration alone (Cisco's
+# documentation; not yet seen on a real switch).
+# When the job cannot do that (a handover), or the switch does not answer, the switch itself puts everything back: that is what its
+# countdown is for. What somebody else typed is lost then, and named as far as the job has seen it.
+- name: Nothing is undone yet
+  ansible.builtin.set_fact:
+    push_settled: false
+    push_pending: false
+    # A line that was never sent cannot be this job's. EOS applies all of a session or nothing.
+    push_reached: >-
+      {{ {'reached': write.changes | length if push_counting is defined else 0,
+          'took': write.changes | length if push_applied is defined else 0} if write.platform == 'eos'
+         else {'reached': push_sent.results | default(write.changes) | length if push_sending is defined else 0,
+               'took': push_sent.results | default([]) | selectattr('stdout', 'defined') | list | length if push_sending is defined else 0} }}
+
+# The failed session may still sit in a configuration mode.
+- name: Open a new session
+  ansible.builtin.meta: reset_connection
+
+- name: Look at the switch, and take back only this job's lines if somebody else typed something
+  when: write.login is not defined  # nobody knows which login works in the middle of a handover
+  block:
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Look for what somebody else typed meanwhile
+      ansible.builtin.include_tasks: _meanwhile.yml
+    - name: Ask the switch whether it still counts down (cli_command)
+      when: push_counting is defined or push_session is defined
+      ansible.netcommon.cli_command:
+        command: "{{ 'show configuration sessions detail' if write.platform == 'eos' else 'show archive config rollback timer' }}"
+      changed_when: false
+      register: push_timer
+    - name: Keep the answer
+      when: push_counting is defined
+      ansible.builtin.set_fact:
+        push_pending: >-
+          {{ push_timer.stdout is search(push_session ~ '\s+pendingCommitTimer') if write.platform == 'eos'
+             else push_timer.stdout is not search('(?i)no rollback confirmed change') }}
+    # The job had no way to the switch until its countdown had ended.
+    - name: Note whether the switch has put everything back by itself already
+      when: push_counting is defined
+      ansible.builtin.set_fact:
+        push_late: "{{ not push_pending and push_meanwhile.ours | length == 0 and now().timestamp() | int >= push_until | int }}"
+    - name: Take this job's lines back one by one
+      when: push_meanwhile.ours | length > 0 and (push_meanwhile.others | length > 0 or not push_pending)
+      block:
+        - name: Require that they can go back like that
+          ansible.builtin.assert:
+            that: push_meanwhile.undo is not none
+            fail_msg: "no job can take these lines back{{ ', only the switch itself' if write.platform in ['eos', 'ios'] else ' on this kind of switch' }}: {{ push_meanwhile.ours | join('; ') }}"
+        - name: Note which lines go, so that the next look does not take that for somebody else's work
+          ansible.builtin.set_fact:
+            push_reached: "{{ push_reached | combine({'back': push_meanwhile.ours}) }}"
+        # What a switch refuses it may repeat, a password too. So these two say nothing; the look after them does.
+        - name: Take them back on EOS (eos_command)
+          when: write.platform == 'eos' and push_meanwhile.undo | length > 0
+          arista.eos.eos_command:
+            commands: "{{ ['configure'] + push_meanwhile.undo + ['end'] }}"
+          failed_when: false
+          no_log: true
+        - name: Take them back on IOS (ios_command)
+          when: write.platform == 'ios' and push_meanwhile.undo | length > 0
+          cisco.ios.ios_command:
+            commands: "{{ ['configure terminal'] + push_meanwhile.undo + ['end'] }}"
+          failed_when: false
+          no_log: true
+        - name: Capture the device state
+          ansible.builtin.include_tasks: _observe.yml
+        - name: Look for what is left of this job
+          ansible.builtin.include_tasks: _meanwhile.yml
+        # A line that cannot be typed as the switch prints it, with an umlaut or a `?`, is for a person. To have the switch put
+        # everything back because of it would cost what somebody else typed.
+        - name: Require that nothing is, except what only a person can type
+          ansible.builtin.assert:
+            that: push_meanwhile.ours | difference(push_meanwhile.stuck) | length == 0
+            fail_msg: "the switch still has {{ push_meanwhile.ours | join('; ') }}"
+    - name: Stop the countdown, so that what somebody else typed stays
+      when: push_pending and push_meanwhile.others | length > 0
+      ansible.builtin.include_tasks: _confirm.yml
+    - name: Drop a session that was never applied (eos_command)
+      when: push_session is defined and push_timer.stdout is search(push_session ~ '\s+pending\s')
+      arista.eos.eos_command:
+        commands: ["configure session {{ push_session }} abort"]
+      failed_when: false  # as long as nobody commits it, it changes nothing
+    - name: Note whether that was all
+      ansible.builtin.set_fact:
+        push_settled: "{{ not push_pending or push_meanwhile.others | length > 0 }}"
+  rescue:
+    - name: Say why the switch has to put everything back
+      ansible.builtin.debug:
+        msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+
+- name: Note that none of this job's lines is there for sure any more
+  when: not push_settled
+  ansible.builtin.set_fact:
+    push_reached: "{{ push_reached | combine({'took': 0}) }}"
+- name: Have the switch put everything back now (cli_command)
+  when: not push_settled and push_counting is defined and write.login is not defined
+  ansible.netcommon.cli_command:
+    command: "{{ 'configure session ' ~ push_session ~ ' abort' if write.platform == 'eos' else 'configure revert now' }}"
+  ignore_unreachable: true
+  failed_when: false
+  register: push_reverted
+- name: Wait until the switch has done it by itself
+  when: not push_settled and push_counting is defined and push_reverted.stdout is not defined
+  ansible.builtin.pause:
+    seconds: "{{ [push_until | int - now().timestamp() | int + 60, 1] | max }}"
+  register: push_waited
+- name: Take the old login
+  when: write.login is defined
+  ansible.builtin.set_fact:
+    ansible_user: "{{ hostvars['localhost'].device_login.DEVICE_USER }}"
+    ansible_password: "{{ hostvars['localhost'].device_login.DEVICE_PASSWORD }}"
+  no_log: true
+- name: Open a new session
+  ansible.builtin.meta: reset_connection
+- name: See what the switch has now
+  when: not push_settled
+  block:
+    - name: Wait until it answers
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        search_regex: SSH
+        timeout: 300
+      delegate_to: localhost
+      vars:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    - name: Wait until EOS has put the configuration back (eos_command)
+      when: write.platform == 'eos'
+      arista.eos.eos_command:
+        commands: [show running-config diffs]
+      register: push_left
+      until: push_left.stdout[0] | default('x') | trim == ''
+      retries: 20
+      delay: 3
+      failed_when: false  # what somebody saved or typed before the push stays different; the comparison decides
+      no_log: true
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Look for what is left of this job
+      ansible.builtin.include_tasks: _meanwhile.yml
+    - name: Note whether anything is
+      ansible.builtin.set_fact:
+        push_settled: "{{ push_meanwhile.ours | length == 0 }}"
+  rescue:
+    - name: Note that nobody can see it
+      ansible.builtin.set_fact:
+        push_unseen: true
+
+# Who saves while a push is at work saves its lines too. After a restart they would be back.
+- name: Look whether somebody saved this job's lines meanwhile
+  when: push_unseen is not defined and push_meanwhile.others | default([]) | length > 0
+  block:
+    - name: Read the startup configuration (cli_command)
+      ansible.netcommon.cli_command:
+        command: show startup-config
+      check_mode: false
+      changed_when: false
+      no_log: true
+      register: push_startup
+    - name: Let netops tell this job's lines in it
+      ansible.builtin.command:
+        chdir: "{{ write_root }}"
+        argv: "{{ write_argv[:3] + ['meanwhile', inventory_hostname] }}"
+        stdin: "{{ {'before': push_before, 'now': push_startup.stdout, 'write': write | combine(push_reached, {'took': 0})} | to_json }}"
+      delegate_to: localhost
+      check_mode: false
+      changed_when: false
+      no_log: true
+      register: push_startup_told
+    - name: Keep those that are not on the switch any more
+      ansible.builtin.set_fact:
+        push_saved: "{{ ((push_startup_told.stdout | from_json).ours + (push_startup_told.stdout | from_json).needed) | difference(push_meanwhile.ours + push_meanwhile.needed) }}"
+  rescue:
+    - name: Note that nobody knows
+      ansible.builtin.set_fact:
+        push_saved: [nobody could read it]
+
+- name: Say what became of the switch
+  vars:
+    saved: "{{ push_saved | default([]) }}"
+    others: "{{ push_meanwhile.others | default([]) }}"
+    lost: "{{ push_seen | default([]) | difference(others) }}"
+    left: "{{ push_meanwhile.by_hand | default([]) }}"
+  block:
+    - name: Require the switch to be as it was before the push
+      # Before a restart of a port nobody has compared the two, because it saves nothing.
+      when: push_settled and push_unseen is not defined and others + lost + left == [] and write.restore is not defined
+      ansible.builtin.include_tasks: _persist.yml
+      vars:
+        persist_rollback: true
+    - name: Put it into words
+      ansible.builtin.set_fact:
+        push_undone: >-
+          {%- if push_unseen is defined -%}
+          Push failed, and the switch does not answer{{ ' although its countdown has ended' if push_counting is defined else '' }}: look at
+          it on its console.{{ ' Somebody else had typed there: ' ~ push_seen | join('; ') ~ '.' if push_seen | default([]) else '' }}
+          {%- elif not push_settled -%}
+          Push failed and could not be undone; nothing was saved. Still on the switch: {{ push_meanwhile.ours | join('; ') }}.{{
+          ' Typed by somebody else: ' ~ others | join('; ') ~ '.' if others else '' }}
+          {%- elif lost -%}
+          Push failed, and the switch put back everything it had before; nothing was saved. What somebody else typed meanwhile is
+          gone too, type it again if it is still wanted: {{ lost | join('; ') }}.{{
+          ' Still there: ' ~ others | join('; ') ~ '.' if others else '' }}
+          {%- elif others or left -%}
+          Push failed and {{ 'its lines were taken back' if left or push_meanwhile.needed else 'nothing of this job is left on the switch' }};
+          this job saved nothing.{{ ' What somebody else typed meanwhile is still there: ' ~ others | join('; ') ~ '.' if others else '' }}{{
+          ' Of this job stays what belongs to that: ' ~ push_meanwhile.needed | join('; ') ~ '.' if push_meanwhile.needed else '' }}{{
+          ' No job can type these lines the switch had before, so type them again yourself: ' ~ left | join('; ') ~ '.' if left else '' }}{{
+          ' Somebody saved while the push was at work, so the startup configuration still has lines of it: ' ~ saved | join('; ')
+          ~ '. Look at the switch, then save it again, or they are back after a restart.' if saved else '' }}
+          {%- else -%}
+          Push failed and was rolled back; {{ 'the switch is as it was before' if write.restore is defined else 'running equals startup' }} and
+          nothing was saved.{{
+          ' The switch did it by itself after ' ~ push_wait ~ ' minutes: whatever else was typed on it until then is gone too.'
+          if push_late | default(false) or (push_waited is defined and push_waited is not skipped) else '' }}
+          {%- endif -%}

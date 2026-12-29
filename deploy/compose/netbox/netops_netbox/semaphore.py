@@ -1,11 +1,12 @@
 """Start the push job (catalog job `intent`) in Semaphore and wait for it; used by the Plan and Push scripts.
 
 NetBox signs in to Semaphore as the service account `netbox` (automation/access.yml `services`), a task runner
-in both projects; the token is a file mounted into the NetBox containers (PLUGINS_CONFIG semaphore_token_file).
+in both projects; the token is a file mounted into the container `scripts` (PLUGINS_CONFIG semaphore_token_file).
 Who pressed the button is decided by NetBox permissions on the scripts (gitops/netbox/access.yml) and recorded
 in the task message and the NetBox job. Semaphore keeps the run history.
 """
 
+import http.client
 import json
 import re
 import time
@@ -17,7 +18,13 @@ from django.conf import settings
 
 QUEUED = ("waiting", "starting", "waiting_confirmation")
 RUNNING = (*QUEUED, "running")
+UNKNOWN = "started, but Semaphore does not answer, so nobody knows how it went"
+PATIENCE = (5, 10, 20, 30)  # seconds to wait before asking again
 COLOR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class NoAnswer(RuntimeError):
+    """Nobody knows whether Semaphore did what it was asked."""
 
 
 def _config():
@@ -42,12 +49,16 @@ def _call(method, path, body=None):
             raw = response.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"Semaphore {method} {path}: HTTP {error.code}") from None
+        problem = NoAnswer if error.code >= 500 else RuntimeError
+        raise problem(f"Semaphore {method} {path}: HTTP {error.code}") from None
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        raise NoAnswer(f"Semaphore does not answer: {error or type(error).__name__}") from None
 
 
 def run(project, template, answers, message, timeout=900):
-    """Run one task template with survey answers; return {status, output lines, url}. A task that did not start in time
-    is cancelled; one that is already at work is left alone and its status is `running`."""
+    """Run one task template with survey answers; return {status, output lines, url, task}. A task that did not start in time
+    is cancelled; one that is already at work is left alone and its status is `running`. It is `UNKNOWN` when Semaphore stopped
+    answering after the start: the task goes on without us."""
     pid = next((p["id"] for p in _call("GET", "/projects") if p["name"] == project), None)
     if pid is None:
         raise RuntimeError(f"Semaphore project {project!r} is not visible to the netbox account")
@@ -56,36 +67,49 @@ def run(project, template, answers, message, timeout=900):
     )
     if tid is None:
         raise RuntimeError(f"Semaphore template {template!r} not found in {project!r}")
-    task = _call(
-        "POST",
-        f"/project/{pid}/tasks",
-        {"template_id": tid, "environment": json.dumps(answers), "message": message[:250]},
-    )
+    url = f"{_config()['semaphore_url'].rstrip('/')}/project/{pid}/history"
+    try:
+        task = _call(
+            "POST",
+            f"/project/{pid}/tasks",
+            {"template_id": tid, "environment": json.dumps(answers), "message": message[:250]},
+        )
+    except NoAnswer as error:
+        raise NoAnswer(
+            f"{error}. The job may run all the same: look at {url} before you try again"
+        ) from None
+    found = {"output": [], "url": url, "task": task["id"]}
+    try:
+        return found | _follow(f"/project/{pid}/tasks/{task['id']}", task["status"], timeout)
+    except RuntimeError:
+        return found | {"status": UNKNOWN}
+
+
+def _patiently(path):
+    for wait in PATIENCE:
+        try:
+            return _call("GET", path)
+        except RuntimeError:
+            time.sleep(wait)
+    return _call("GET", path)
+
+
+def _follow(task, status, timeout):
     deadline = time.monotonic() + timeout
-    status = task["status"]
     while status in RUNNING and time.monotonic() < deadline:
         time.sleep(3)
-        status = _call("GET", f"/project/{pid}/tasks/{task['id']}")["status"]
+        status = _patiently(task)["status"]
     if status in QUEUED:
         # Nobody waits for it any more, so it must not start later.
-        _call("POST", f"/project/{pid}/tasks/{task['id']}/stop", {"force": True})
+        _call("POST", f"{task}/stop", {"force": True})
         status = f"cancelled: not started within {timeout} s, other jobs were running"
     # Semaphore writes the last lines a moment after it has called the task finished.
     for _ in range(10):
-        output = [
-            COLOR.sub("", line["output"])
-            for line in _call("GET", f"/project/{pid}/tasks/{task['id']}/output") or []
-        ]
+        output = [COLOR.sub("", line["output"]) for line in _patiently(f"{task}/output") or []]
         if status in RUNNING or any("PLAY RECAP" in line for line in output):
             break
         time.sleep(1)
-    public = _config()["semaphore_url"].rstrip("/")
-    return {
-        "status": status,
-        "output": output,
-        "url": f"{public}/project/{pid}/history",
-        "task": task["id"],
-    }
+    return {"status": status, "output": output}
 
 
 def result(output):
@@ -117,3 +141,8 @@ def reason(output):
     """Why a `netops` job refused, in its own words, or ""."""
     found = re.search(r"refused: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)
     return found[1] if found else ""
+
+
+def unsaved(output):
+    """The switches a push changed and did not save, each with what somebody else typed there meanwhile (_persist.yml)."""
+    return re.findall(r"not saved: (.*?)(?:\"|\\n|$)", "\n".join(output), re.M)

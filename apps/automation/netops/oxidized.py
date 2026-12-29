@@ -22,11 +22,12 @@ from netops_inventory import changes
 from netops_inventory.model import PLATFORMS, Device, Facts
 from netops_inventory.onboard import slug
 
-from . import backup, collectors, observed
+from . import Refused, backup, collectors, observed, sections
 from .catalog import exact, same
 
 MAX_BYTES = 16 * 1024 * 1024
 BODY_START = re.compile(r"! Command: show running-config")
+LAYOUT = 2  # one more whenever the copies say something else about the same switch, or hide more: then all are written anew
 REARCHIVE = timedelta(hours=23)
 # First line of a switch read through CloudVision (`netops cloudvision-config`); the rest is its configuration.
 CLOUDVISION = "! CloudVision: "
@@ -132,20 +133,25 @@ def column(text: str, heading: str, index: int) -> str:
 def store(device: Device, path: Path, library: Path) -> str:
     """Archive one Oxidized output file through the single encrypted-archive writer."""
     if not collectors.switch(device):
-        raise ValueError("endpoint is not eligible for switch archives")
+        raise Refused(f"{device.name}: endpoint is not eligible for switch archives")
     if not path.is_file() or path.stat().st_size > MAX_BYTES:
-        raise ValueError("expected one bounded Oxidized output file")
-    text = path.read_bytes().decode("utf-8")
+        raise Refused(f"{device.name}: expected one bounded Oxidized output file")
+    # Older switches keep an umlaut in one byte. Those bytes go into the archive as they are, else a restore would change them.
+    raw = path.read_bytes()
+    try:
+        text, coding = raw.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        text, coding = raw.decode("latin-1"), "latin-1"
     header, body = split(text)
     facts = parse(device.platform, header, body)
     hostname = re.search(r"(?im)^(?:hostname|switchname)\s+\"?([^\s\"]+)", body)
     known = exact(library, device.platform, device.model)
     named = hostname and slug(hostname[1].split(".")[0]) == slug(device.name)
     if hostname and not named and not (known and same(known, device.platform, facts.model)):
-        raise ValueError("the switch at this address has another hostname")
-    if not hostname or re.search(r"(?im)^(?:%|invalid input|access denied)|--more--", body):
-        raise ValueError("running configuration missing, paged or rejected")
-    revision = archive(device, body, facts, os.environ.get("NETOPS_ARCHIVE_STATE"))
+        raise Refused(f"{device.name}: the switch at this address has another hostname")
+    if not hostname or not sections.answered(body):
+        raise Refused(f"{device.name}: running configuration missing, paged or rejected")
+    revision = archive(device, body, facts, os.environ.get("NETOPS_ARCHIVE_STATE"), coding)
     if os.environ.get("OBSERVED_REMOTE"):
         state = os.environ.get("NETOPS_ARCHIVE_STATE")
         publish(device, body, facts, revision, state, path.stat().st_mtime)
@@ -155,13 +161,15 @@ def store(device: Device, path: Path, library: Path) -> str:
 def publish(
     device: Device, body: str, facts: Facts, revision: str, state: str | None, read: float
 ) -> None:
-    """The readable copies, once per archive commit, day and version of the standard: those are all they depend on.
+    """The readable copies, once per archive commit, day and version of the standard and of the copies (LAYOUT): those are all they
+    depend on.
 
     `read`: when Oxidized read the switch. Whoever changed it between the read before and this one is named with it.
     """
     standards = Path(os.environ.get("NETOPS_STANDARDS_DIR", "standards"))
     standard = standards / "platforms" / f"{device.platform}.yml"
     now = [
+        LAYOUT,
         revision,
         datetime.now(UTC).date().isoformat(),
         sha256(standard.read_bytes()).hexdigest() if standard.is_file() else "",
@@ -169,20 +177,34 @@ def publish(
     ]
     marker = Path(state, f"{device.name}.observed") if state else None
     by = []
-    if marker and marker.is_file():
-        last = json.loads(marker.read_text(encoding="utf-8"))
+    if last := _noted(marker):
         if last == now:
             os.utime(marker, (read, read))
             return
         if len(last) == len(now) and last[-1] != now[-1]:
             by = changes.who(device.address, marker.stat().st_mtime, read)
-    observed.save(device, sanitize(device, body), facts, revision, standards, by)
+    observed.save(device, sanitize(device, body), facts, revision, standards, by, read=read)
     if marker:
-        marker.write_text(json.dumps(now), encoding="utf-8")
+        _note(marker, now)
         os.utime(marker, (read, read))
 
 
-def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:
+def _noted(marker):
+    """What was noted about a switch, or None: also when a full disk left half of it. It is then only archived once more."""
+    try:
+        return json.loads(marker.read_text(encoding="utf-8")) if marker else None
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def _note(marker, what):
+    """A full disk or a stop in between leaves the old note or the new one, never half."""
+    new = marker.with_name(f"{marker.name}.new")  # not *.json: others list those
+    new.write_text(json.dumps(what), encoding="utf-8")
+    os.replace(new, marker)
+
+
+def archive(device: Device, body: str, facts: Facts, state: str | None, coding: str = "utf-8") -> str:
     """One encrypted archive commit per change of the config, the switch's identity or its inventory entry (both
     are in the receipt), and a new receipt once a day. `state` remembers the last commit per switch; without it every
     fetch is archived."""
@@ -198,17 +220,13 @@ def archive(device: Device, body: str, facts: Facts, state: str | None) -> str:
     digest = sha256(json.dumps([body, *receipt]).encode()).hexdigest()
     marker = Path(state, f"{device.name}.json") if state else None
     now, unchanged = datetime.now(UTC), False
-    if marker and marker.is_file():
-        last = json.loads(marker.read_text(encoding="utf-8"))
+    if last := _noted(marker):
         unchanged = last["digest"] == digest
         if unchanged and now - datetime.fromisoformat(last["archived"]) < REARCHIVE:
             return last["revision"]
-    revision = backup.save(device, body.encode(), facts=facts, unchanged=unchanged)
+    revision = backup.save(device, body.encode(coding), facts=facts, unchanged=unchanged)
     if marker:
-        marker.write_text(
-            json.dumps({"digest": digest, "revision": revision, "archived": now.isoformat()}),
-            encoding="utf-8",
-        )
+        _note(marker, {"digest": digest, "revision": revision, "archived": now.isoformat()})
     return revision
 
 

@@ -5,7 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from netops_inventory.model import identifier, label
 
-from . import camera_sync, change
+from . import Refused, camera_sync, change
 
 TITLE = "Network Diagnostics"
 DEVICE = "dcim.device"
@@ -400,5 +400,15 @@ def plan(api, cfg, section):
 
 def apply(api, document, approval):
     change.authorize(document, approval)
+    written = []
     for action in document["actions"]:
-        api.api(action["method"], action["path"], json=action["body"])
+        what = action["body"].get("name") or action["path"]
+        try:
+            api.api(action["method"], action["path"], json=action["body"])
+        except Exception as error:
+            # What is written is right and stays; nothing is taken back.
+            raise Refused(
+                f"stopped at {what} ({type(error).__name__}). Written before it: {', '.join(written) or 'nothing'}. "
+                "Make a new plan: it holds only what is still missing"
+            ) from error
+        written.append(what)

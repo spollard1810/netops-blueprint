@@ -21,6 +21,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 CODES, TOKENS = {}, {}
+SCOPES = ("openid", "email", "profile", "address", "phone", "offline_access", "groups")
+# An ID token that comes with an access token is thin: the rest is only at /userinfo (Okta, "Scope-dependent claims").
+THIN = {"openid": ("sub",), "email": ("email",), "profile": ("name", "preferred_username")}
 
 
 def b64(raw):
@@ -80,15 +83,7 @@ class Okta(BaseHTTPRequestHandler):
                     "token_endpoint": base + "/token",
                     "userinfo_endpoint": base + "/userinfo",
                     "jwks_uri": base + "/keys",
-                    "scopes_supported": [
-                        "openid",
-                        "email",
-                        "profile",
-                        "address",
-                        "phone",
-                        "offline_access",
-                        "groups",
-                    ],
+                    "scopes_supported": SCOPES,
                     "response_types_supported": ["code"],
                     "subject_types_supported": ["public"],
                     "id_token_signing_alg_values_supported": ["RS256"],
@@ -131,7 +126,18 @@ class Okta(BaseHTTPRequestHandler):
                     "the client app settings.</html>",
                 )
             back = {"state": query.get("state", "")}
-            if (self.folder / "login").read_text().strip() in client.get("refuse", []):
+            scopes = query.get("scope", "").split()
+            if query.get("response_type") != "code":
+                back |= {
+                    "error": "unsupported_response_type",
+                    "error_description": "The response type is not supported by the authorization server.",
+                }
+            elif not scopes or set(scopes) - set(SCOPES):
+                back |= {
+                    "error": "invalid_scope",
+                    "error_description": "One or more scopes are not configured for the authorization server resource.",
+                }
+            elif (self.folder / "login").read_text().strip() in client.get("refuse", []):
                 back |= {
                     "error": "access_denied",
                     "error_description": "User is not assigned to the client application.",
@@ -143,6 +149,7 @@ class Okta(BaseHTTPRequestHandler):
                     query["redirect_uri"],
                     query.get("nonce"),
                     self.person(),
+                    scopes,
                 )
             return self.answer(302, "", Location=f"{query['redirect_uri']}?{urlencode(back)}")
         self.answer(404, {"errorCode": "E0000007"})
@@ -166,6 +173,14 @@ class Okta(BaseHTTPRequestHandler):
                     "error_description": "The client secret supplied is invalid.",
                 },
             )
+        if form.get("grant_type") != "authorization_code":
+            return self.answer(
+                400,
+                {
+                    "error": "unsupported_grant_type",
+                    "error_description": "The authorization grant type is not supported by the authorization server.",
+                },
+            )
         code = CODES.pop(form.get("code"), None)
         if not code or code[:2] != (client, form.get("redirect_uri")):
             return self.answer(
@@ -175,19 +190,20 @@ class Okta(BaseHTTPRequestHandler):
                     "error_description": "The authorization code is invalid or has expired.",
                 },
             )
-        now, who, token = int(time.time()), code[3], secrets.token_urlsafe(24)
+        now, token = int(time.time()), secrets.token_urlsafe(24)
+        nonce, who, scopes = code[2:]
         TOKENS[token] = who
-        claims = who | {"iss": self.config["issuer"], "aud": client, "iat": now, "exp": now + 3600}
-        self.answer(
-            200,
-            {
-                "token_type": "Bearer",
-                "expires_in": 3600,
-                "access_token": token,
-                "scope": "openid profile email",
-                "id_token": signed(claims | ({"nonce": code[2]} if code[2] else {})),
-            },
-        )
+        claims = {name: who[name] for scope in scopes for name in THIN.get(scope, ())}
+        claims |= {"iss": self.config["issuer"], "aud": client, "iat": now, "exp": now + 3600}
+        given = {
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "access_token": token,
+            "scope": " ".join(scopes),
+        }
+        if "openid" in scopes:
+            given["id_token"] = signed(claims | ({"nonce": nonce} if nonce else {}))
+        self.answer(200, given)
 
 
 if __name__ == "__main__":

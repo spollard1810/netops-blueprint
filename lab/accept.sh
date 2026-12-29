@@ -6,7 +6,8 @@ case "$LAB_PROJECT" in netops-lab-?*) ;; *) exit 1 ;; esac
 dc() { docker compose -p "$LAB_PROJECT" -f deploy/compose/compose.yaml -f lab/isolated.yaml --profile '*' "$@"; }
 python3 lab/routers.py collect
 root=/tmp/netops-acceptance
-dc exec -T netbox mkdir -p "$root"
+dc exec -T netbox mkdir -p "$root/gitops/netbox"
+dc cp gitops/netbox/custom-fields.yml "netbox:$root/gitops/netbox/"
 for path in apps/automation/netops packages/inventory/netops_inventory connectors catalog examples tests/netbox_acceptance.py lab/generated/observed.json; do
     dc cp "$path" "netbox:$root/"
 done

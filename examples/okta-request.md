@@ -14,8 +14,9 @@ gives them a role.
 | Application type | Web Application |
 | Grant type | Authorization Code only (no refresh token, no implicit) |
 | Client authentication | Client secret |
-| Require PKCE | off |
+| Require PKCE | off: most of these applications cannot send it. Each proves itself with its client secret instead, and a code goes only to the exact address below |
 | Scopes used | `openid`, `profile`, `email` |
+| In the ID token itself | `preferred_username`, `name` and `email`: one of the applications reads them only there, not at `/userinfo` |
 | Sign-out redirect, SCIM, API scopes | none |
 | Assignments | the network team group you choose |
 
@@ -25,7 +26,8 @@ gives them a role.
 
 ## Accounts
 
-- The platform names people by `preferred_username`, normally their Okta login. Please tell us if you changed that claim.
+- The platform names people by `preferred_username`, normally their Okta login, and gives rights to that name. Please tell us if
+  you changed that claim, and who can change a login name: nobody may be able to change their own.
 - People who change switches use a **second, privileged identity** (for example `jdoe-adm`). Please assign those too, and
   give them your stricter sign-in policy: phishing-resistant MFA, short sessions, no "keep me signed in".
 - The normal accounts need MFA as your policy says.

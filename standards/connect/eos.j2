@@ -1,0 +1,32 @@
+{# Arista (EOS). It has one access list for all of SNMP, which may be somebody's: so none is set here. #}
+{% set logging = 'logging ' ~ ('vrf ' ~ vrf ~ ' ' if vrf else '') ~ 'host ' ~ server %}
+{% if part == 'note' %}
+Stop if the switch has a NETOPS name already. If {{ server }} receives its syslog already, leave that line out.
+No snmp-server line at all? Then these lines turn SNMP on. Add two before them: "ip access-list standard NETOPS-SNMP" with "permit host {{ server }}", and "snmp-server ipv4 access-list NETOPS-SNMP". Never where somebody else uses SNMP: the list holds for all of it.
+Without that list SNMP answers every address that reaches the switch and knows the passwords: let only {{ server }} reach UDP 161 at the firewall.
+{% if vrf %}
+SNMP answers in VRF {{ vrf }} only with a line "snmp-server vrf {{ vrf }}". Is it missing? Its owner decides: it opens SNMP there for others too.
+{% endif %}
+Does CloudVision manage it (daemon TerminAttr)? Then put these lines into its configlet instead.
+{% elif part == 'look' %}
+show running-config | include NETOPS|{{ server }}|snmp-server|logging|TerminAttr|access-group
+show snmp user
+{% elif part == 'add' %}
+configure
+snmp-server view NETOPS iso included
+snmp-server group NETOPS v3 priv read NETOPS
+snmp-server user {{ user }} NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes {{ 'snmp-priv' | secret }}
+{{ logging }}
+end
+{% elif part == 'check' %}
+show snmp user
+show snmp group
+show logging
+{% else %}
+configure
+no {{ logging }}
+no snmp-server user {{ user }} NETOPS v3
+no snmp-server group NETOPS v3 priv
+no snmp-server view NETOPS
+end
+{% endif %}

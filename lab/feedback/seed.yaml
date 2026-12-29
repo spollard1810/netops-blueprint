@@ -1,0 +1,25 @@
+---
+version: 1
+credentials:
+  items:
+    - name: rte
+      credential_type: rte
+      url: http://rte:8000
+      password: ${RTE_TOKEN}
+runners:
+  items:
+    - name: rte
+      type: rte
+      rte_mode: inbound
+      credential: rte
+      is_default: true
+groups:
+  items:
+    - name: endpoint-lab
+      users: [engineer, feedback]
+users:
+  items:
+    - username: engineer
+      password: ${ENGINEER_PASSWORD}
+    - username: feedback
+      password: ${EVENT_PASSWORD}

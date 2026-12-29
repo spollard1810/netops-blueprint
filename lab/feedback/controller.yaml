@@ -1,0 +1,147 @@
+---
+# Only inside the empty disposable guest created by lab/vm.sh. No published ports.
+services:
+  sightings-db:
+    image: ${POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_DB: feedback_nd
+      POSTGRES_USER: netdisco
+      POSTGRES_PASSWORD: ${ND_PASSWORD:?}
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, netdisco, -d, feedback_nd]
+      interval: 2s
+      retries: 30
+    networks: [sightings]
+  # One-shot schema deployment and simulated collection. No worker, scheduler or SNMP credentials.
+  netdisco:
+    image: ${NETDISCO_IMAGE:?}
+    depends_on:
+      sightings-db: {condition: service_healthy}
+    entrypoint: [/home/netdisco/bin/localenv]
+    command: [/home/netdisco/bin/netdisco-db-deploy]
+    environment:
+      # Perl fixtures arrive on stdin, so Netdisco cannot infer home from the script owner.
+      NETDISCO_HOME: /home/netdisco
+      NETDISCO_DB_HOST: sightings-db
+      NETDISCO_DB_NAME: feedback_nd
+      NETDISCO_DB_PORT: '5432'
+      NETDISCO_DB_USER: netdisco
+      NETDISCO_DB_PASS: ${ND_PASSWORD:?}
+      NETDISCO_DB_DEPLOY_CONTAINER: '1'
+    networks: [sightings]
+  inventory-db:
+    image: ${POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_DB: feedback
+      POSTGRES_PASSWORD: ${INVENTORY_PASSWORD:?}
+    tmpfs: [/var/lib/postgresql]
+    networks: [inventory]
+  cache:
+    image: ${CACHE_IMAGE:?}
+    networks: [inventory]
+  netbox:
+    image: feedback/netbox:lab
+    user: netbox:root
+    depends_on: [inventory-db, cache]
+    environment:
+      DB_HOST: inventory-db
+      DB_NAME: feedback
+      DB_USER: postgres
+      DB_PASSWORD: ${INVENTORY_PASSWORD:?}
+      SECRET_KEY: ${INVENTORY_SECRET:?}
+      API_TOKEN_PEPPER_1: ${INVENTORY_PEPPER:?}
+      REDIS_HOST: cache
+      REDIS_CACHE_HOST: cache
+      REDIS_DATABASE: '0'
+      REDIS_CACHE_DATABASE: '1'
+      SKIP_SUPERUSER: 'true'
+      GRANIAN_WORKERS: '2'
+    networks: [inventory, sightings]
+  mysql:
+    image: mysql:9.7@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+    environment:
+      MYSQL_DATABASE: AnsibleForms
+      MYSQL_USER: forms
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${ROOT_PASSWORD:?}
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, --silent]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+    networks: [database]
+  controller:
+    image: ghcr.io/ansibleforms/ansibleforms:7.13.0@sha256:669279c0334321bee618b70fc70dab0be601a314f4883b15717a960ef58583ac
+    depends_on:
+      mysql: {condition: service_healthy}
+      rte: {condition: service_started}
+    environment:
+      DB_HOST: mysql
+      DB_USER: forms
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      DB_PORT: 3306
+      HTTPS: '0'
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?}
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?}
+      CONFIG_SEED_PATH: /lab/seed.yaml
+      RTE_TOKEN: ${RTE_TOKEN:?}
+      ENGINEER_PASSWORD: ${ENGINEER_PASSWORD:?}
+      EVENT_PASSWORD: ${EVENT_PASSWORD:?}
+      LAUNCH_VALIDATION: enforce
+    volumes:
+      - ./seed.yaml:/lab/seed.yaml:ro
+      - ./roles.yaml:/app/dist/persistent/roles/roles.yaml:ro
+      - ./form.yml:/app/dist/persistent/forms/endpoint.yaml:ro
+      - ./validate_vlan.yml:/app/dist/persistent/playbooks/validate_vlan.yml:ro
+      - ./netbox.yml:/app/dist/persistent/playbooks/source.yml:ro
+    networks: [database, execution, events]
+  rte:
+    image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.13.0@sha256:ede64a7e83674b1b9545d2d7c4e862259cdf200c9d3e204c614de21030621c2c
+    hostname: feedback-rte
+    group_add: ['${SOCKET_GID:?}']
+    environment:
+      RTE_TOKEN: ${RTE_TOKEN:?}
+      RTE_MODE: inbound
+      RTE_FILES: transfer
+      RTE_MAX_JOBS: 1
+      HTTPS: '0'
+      RTE_IMAGE: &image ghcr.io/ansibleforms/ansibleforms-rte-full@sha256:cc48d937a7da4dd075e462fc12fde7bb6ccd2e6955cc3db1d403f243b40e638a
+      RTE_IMAGES_ALLOWED: *image
+      RTE_JOB_MOUNTS: /run/feedback:/run/feedback:ro
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${JOB_SCOPE:?}:/run/feedback:ro
+    networks: [execution]
+  receipts:
+    image: ${POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_PASSWORD: ${RECEIPTS_PASSWORD:?}
+    network_mode: none
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  events:
+    image: ${NODE_IMAGE:?}
+    profiles: [event]
+    entrypoint: [node, node_modules/node-red/red.js, --userDir, /tmp/feedback, --settings, /lab/settings.js, /lab/flows.json]
+    read_only: true
+    tmpfs: ['/tmp:mode=1777']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      HOME: /tmp
+      EVENT_AUTH: ${EVENT_AUTH:-}
+    volumes:
+      - ./settings.js:/lab/settings.js:ro
+      - ${FLOW_FILE:?}:/lab/flows.json:ro
+    networks: [events]
+networks:
+  inventory: {internal: true}
+  sightings: {internal: true}
+  database: {internal: true}
+  execution: {internal: true}
+  events: {internal: true}

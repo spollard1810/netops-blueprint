@@ -1,0 +1,8 @@
+{#- What a switch that is in use needs so that this platform can read it, to paste into it (docs/start.md, step 3). NetBox: the script
+    "Connect a switch"; with the passwords filled in: sh setup.sh connect-config PLATFORM.
+    `kind` is the platform; `part` one of note, look, add, check, remove; `server` this platform's address; `vrf` where the switch reaches it,
+    or empty; `user` the SNMPv3 user. A file in standards/connect/ only adds lines with names of its own (NETOPS). It changes no login,
+    no aaa line, no port and no value the switch has already: engineers and other systems own those. -#}
+{%- set out -%}{% include 'standards/connect/' ~ kind ~ '.j2' %}{%- endset -%}
+{%- for line in out.splitlines() if line.strip() %}{{ line }}
+{% endfor %}

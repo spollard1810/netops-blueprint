@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tarfile
+from urllib.parse import urlsplit
 
 from netops_inventory.source import Refusal, endpoint, request
 
@@ -44,10 +45,33 @@ def unpack(path, folder):
         archive.extractall(folder, filter="data")
 
 
-def propose(files, branch, title, body):
+def work_host(url):
+    """Reject public GitHub and ambiguous host names. Workplace approval is still required."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        bool(re.fullmatch(r"[a-z0-9.-]+", host))
+        and port != 0
+        and not any(char.isspace() for char in url)
+        and not ("." + host).endswith((".github.com", ".githubusercontent.com", ".github.io"))
+    )
+
+
+def propose(files, branch, title, body, made_from=None, started_by=""):
     """(number, web address) of a new pull request with these {path: text}, where the settings live (automation/secrets.yml
-    `settings/propose`): network/settings in Gitea, or a repository on GitHub."""
-    base = endpoint("SETTINGS_API") + f"/repos/{os.environ['SETTINGS_REPOSITORY']}"
+    `settings/propose`): network/settings in Gitea, or a private GitHub Enterprise server.
+
+    `made_from`: {path: text} the change was made from. When main says something else by now, the proposal would take that
+    back, so there is none. `started_by`: who asked for it, and so is not the one to approve it. The pull request comes from an
+    account of the platform; the name is the last line of its text and, where nobody can edit it, of its commits."""
+    api = endpoint("SETTINGS_API")
+    if not work_host(api):
+        raise Refused("Settings proposals require a work Git server, not public GitHub")
+    base = api + f"/repos/{os.environ['SETTINGS_REPOSITORY']}"
     github = os.environ["SETTINGS_KIND"] == "github"
     headers = {"Authorization": ("Bearer " if github else "token ") + os.environ["SETTINGS_TOKEN"]}
 
@@ -63,9 +87,16 @@ def propose(files, branch, title, body):
                 ) from None
             raise
 
+    by = f"\n\nStarted by: {started_by}" if started_by else ""
     changes = []
     for path, content in files.items():
         now = call("GET", f"/contents/{path}", params={"ref": "main"})
+        if now and made_from is not None:
+            if base64.b64decode(now["content"]).decode() != made_from.get(path):
+                raise Refused(
+                    f"{path} was changed in {os.environ['SETTINGS_REPOSITORY']}, and that is not in force yet: the pull request "
+                    "settings/main in network/blueprint waits for an approval. Try again once it is merged"
+                )
         change = {"path": path, "content": base64.b64encode(content.encode()).decode()}
         changes.append(change | ({"sha": now["sha"]} if now else {}))
     if github:  # one commit per file is all its API does without more ado
@@ -73,14 +104,24 @@ def propose(files, branch, title, body):
         call("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": head})
         for change in changes:
             path = change.pop("path")
-            call("PUT", f"/contents/{path}", json=change | {"message": title, "branch": branch})
+            last = call(
+                "PUT", f"/contents/{path}", json=change | {"message": title + by, "branch": branch}
+            )
     else:
         for change in changes:
             change["operation"] = "update" if "sha" in change else "create"
-        call(
+        last = call(
             "POST",
             "/contents",
-            json={"branch": "main", "new_branch": branch, "message": title, "files": changes},
+            json={"branch": "main", "new_branch": branch, "message": title + by, "files": changes},
         )
-    made = call("POST", "/pulls", json={"base": "main", "head": branch, "title": title, "body": body})
+    made = call(
+        "POST", "/pulls", json={"base": "main", "head": branch, "title": title, "body": body + by}
+    )
+    # The same rule as tools/setup/services.py, new_pull: nobody would know who pushed to it before it was open.
+    if made["head"]["sha"] != last["commit"]["sha"]:
+        call("PATCH", f"/pulls/{made['number']}", json={"state": "closed"})
+        raise Refused(
+            f"somebody changed the branch {branch} at that moment, so its proposal was closed again"
+        )
     return made["number"], made["html_url"] if github else ""

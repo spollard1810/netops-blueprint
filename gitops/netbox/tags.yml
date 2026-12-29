@@ -7,8 +7,9 @@ netbox_tags:
   - {name: mac-notify-approved, slug: mac-notify-approved}
   - {name: solarwinds-approved, slug: solarwinds-approved}
   - {name: identity-approved, slug: identity-approved}  # job `identity` may set this switch's hostname
-  # A VLAN taken over from a switch (netops_netbox/follow.py). Remove the tag to have it on every switch of the site.
+  # A VLAN NetBox took over from a switch (a baseline, or an accepted change: netops_netbox/proposals.py). It belongs to the
+  # switches that have or use it. Remove the tag to have it on every switch of the site.
   - {name: found-on-switch, slug: found-on-switch}
-  # Set by a merged baseline (automation/intent-baseline.sh): NetBox knows the ports and VLANs of this switch, so Plan
-  # and Push work on it. Remove it to stop pushes to a switch.
+  # Set by a merged baseline (the button Baseline on the page of a switch): NetBox knows the ports and VLANs of this switch,
+  # so Plan and Push work on it. Remove it to stop pushes to a switch.
   - {name: netbox-managed, slug: netbox-managed}

@@ -6,8 +6,8 @@ netops-inventory = { workspace = true }
 netops-connectors = { workspace = true }
 
 # Tool pins that are not container images (images are pinned by digest in their Dockerfile or compose file):
-#   uv            required-version below. CI (setup-uv) reads it from here; automation/validate.sh fails if a
-#                 `FROM ghcr.io/astral-sh/uv:<tag>` under deploy/ uses another tag.
+#   uv            required-version below. The images take uv from `FROM ghcr.io/astral-sh/uv:<tag>`;
+#                 automation/validate.sh fails if a Dockerfile under deploy/ has another tag.
 #   dev linters   dependency group below, locked in uv.lock; validate.sh and pre-commit both run these.
 #   ansible       collections: automation/collections.yml.   OpenTofu: TOFU_IMAGE in automation/semaphore-objects.sh.
 [tool.uv]

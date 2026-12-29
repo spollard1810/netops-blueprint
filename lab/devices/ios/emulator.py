@@ -10,6 +10,10 @@ contains no Cisco code, image or text dump, and it is not a switch: no ports, no
   * IOS's own way of printing: defaults hidden, unnamed VLANs grouped (`vlan 20,30`), long trunk lists split over
     `switchport trunk allowed vlan add` lines, VLANs absent from the configuration unless VTP is transparent or off
   * `configure terminal revert timer`: without `configure confirm` in time, the configuration from before comes back
+  * lines that differ between running and startup without anybody's change: `ntp clock-period`, and a certificate, which the
+    startup configuration only names; both only when the configuration it starts with has them
+  * firmware: files on flash that come over SCP, `boot system`, `reload`, and on a version with install mode `install add`,
+    `activate` and `commit` with its own way back. An image is a text file that begins with `emulated VERSION`
   * read-only accounts whose configuration commands fail authorization (like TACACS+ command authorization)
 
 A command that is not in the rules below is refused with IOS's error, never silently accepted: a test that passes
@@ -20,6 +24,7 @@ here only used commands somebody wrote down. ASSUMED marks output to compare wit
 """
 
 import copy
+import hashlib
 import hmac
 import os
 import re
@@ -43,6 +48,7 @@ VIRTUAL = ("Loopback", "Port-channel", "Vlan")
 GLOBAL_ORDER = (
     "version",
     "hostname",
+    "boot system",
     "archive",
     "username",
     "aaa",
@@ -60,6 +66,14 @@ GLOBAL_ORDER = (
     "line",
     "ntp",
 )
+REBOOT = 20  # seconds without an answer
+FREE = 4 * 10**9  # bytes free on flash
+# ASSUMED: any certificate; only the form of the lines counts.
+CERTIFICATE = [
+    "  30820330 30820218 A0030201 02020101 300D0609 2A864886 F70D0101",
+    "  0B0500",
+    "  \tquit",
+]
 PORT_ORDER = (
     "description",
     "no switchport",
@@ -127,8 +141,18 @@ class Switch:
     """One device: configuration, saved configuration and identity. `store` is where `write memory` goes."""
 
     def __init__(
-        self, startup, *, model="C9300-24T", serial="EMU00000001", version="17.12.04", store=None
+        self,
+        startup,
+        *,
+        model="C9300-24T",
+        serial="EMU00000001",
+        version="17.12.04",
+        store=None,
+        flash=None,
     ):
+        self.flash = flash  # the folder with the files
+        self.restarts = False  # it is on its way down
+        self.trial = None  # (when, the version to go back to) until `install commit`
         self.model, self.serial, self.version, self.store = model, serial, version, store
         self.booted = time.time()
         self.changed = self.saved = None
@@ -136,7 +160,7 @@ class Switch:
         self.vlans = {}  # vid -> name, or None for the default name
         self.revert = None  # (when, blocks, VLANs) while a change waits for `configure confirm`
         self.load(startup)
-        self.startup = self.text()
+        self.startup = self.stored()
 
     # Configuration text ------------------------------------------------------------------------------------------
     def load(self, text):
@@ -167,6 +191,10 @@ class Switch:
                 self.vlans.update(dict.fromkeys(self._vlans, line.split(None, 1)[1]))
             return
         block = self.blocks[-1]
+        certificate = re.fullmatch(r"( certificate .+) nvram:\S+", line)
+        if certificate:
+            block += [certificate[1], *CERTIFICATE]
+            return
         more = re.fullmatch(r" switchport trunk allowed vlan add (\S+)", line)
         if more:
             block[-1] += "," + more[1]
@@ -212,6 +240,27 @@ class Switch:
             previous = kind
         return "".join(line + "\n" for line in [*out[1:], "!", "end"])
 
+    def stored(self):
+        """What `write memory` writes: a certificate goes to a file of its own, and the configuration only names that."""
+        return re.sub(
+            r"(?m)^( certificate .+)\n(?:  .*\n)+", r"\1 nvram:IOS-Self-Sig#1.cer\n", self.text()
+        )
+
+    def same(self):
+        """Whether nothing is unsaved."""
+
+        def lines(text):
+            return [one for one in text.splitlines() if not one.startswith(("!", "ntp clock-period"))]
+
+        return lines(self.stored()) == lines(self.startup)
+
+    def correct_clock(self):
+        """An older Catalyst with a time server writes `ntp clock-period` into the running configuration by itself, every now
+        and then with another number."""
+        for block in self.blocks:
+            if found := re.fullmatch(r"ntp clock-period (\d+)", block[0]):
+                block[0] = f"ntp clock-period {int(found[1]) + 1}"
+
     def _print_vlans(self):
         """Named VLANs one by one; neighbouring VLANs with the default name share a line."""
         if not self.vlans_in_config:
@@ -256,13 +305,51 @@ class Switch:
         self.revert = None
         self.touch("rollback")
 
+    def image(self, name):
+        """The bytes of a file on flash."""
+        path = self.flash and self.flash / re.sub(r"^flash:/?", "", name)
+        if not path or not path.is_file():
+            raise Rejected(f"%Error opening {name} (No such file or directory)\n")
+        return path.read_bytes()
+
+    def starts(self, name):
+        """The version that image has."""
+        found = re.match(rb"emulated (\S+)", self.image(name))
+        return found and found[1].decode()
+
+    def restart(self):
+        """What it has not saved is gone. A version without install mode starts the first image of `boot system` it finds."""
+        if "(" in self.version:
+            for block in self.blocks:
+                for name in (
+                    block[0].removeprefix("boot system ").split(";")
+                    if "boot system" in block[0]
+                    else ()
+                ):
+                    try:
+                        version = self.starts(name.split()[-1])
+                    except Rejected:
+                        continue
+                    if version:
+                        self.version = version
+                        break
+                else:
+                    continue
+                break
+        self.blocks, self.vlans, self.revert = [], {}, None
+        self.load(self.startup)
+        self.booted, self.restarts = time.time(), True
+
     def expire(self):
+        if self.trial and time.monotonic() >= self.trial[0]:
+            self.version, self.trial = self.trial[1], None
+            self.restart()
         if self.revert and time.monotonic() >= self.revert[0]:
             self.undo()
 
     def save(self, user):
         self.saved = f"{self.clock()} by {user}"
-        self.startup = self.header() + self.text()
+        self.startup = self.header() + self.stored()
         if self.store:
             temporary = self.store.with_suffix(".new")
             temporary.write_text(self.startup, encoding="utf-8")
@@ -648,6 +735,7 @@ def _(shell):
 
 @rule("exec", "show running-config")
 def _(shell):
+    shell.switch.correct_clock()
     text = shell.switch.header() + shell.switch.text()
     return f"Building configuration...\n\nCurrent configuration : {len(text)} bytes\n{text}\n"
 
@@ -670,8 +758,10 @@ def _(shell):
 def _(shell):
     s = shell.switch
     minutes = int(time.time() - s.booted) // 60
+    old = "(" in s.version  # 15.2(7)E8: IOS, not IOS XE
+    software = "IOS Software, C2960X Software (C2960X-UNIVERSALK9-M)" if old else "IOS XE Software"
     return (
-        f"Cisco IOS XE Software, Version {s.version}\n"
+        f"Cisco {software}, Version {s.version}\n"
         "netops IOS-XE CLI emulator (lab/devices/ios); this is not Cisco software and not a switch\n\n"
         f"{s.hostname} uptime is {minutes // 60} hours, {minutes % 60} minutes\n"
         'System image file is "emulator:netops"\n\n'
@@ -679,8 +769,94 @@ def _(shell):
         f"Processor board ID {s.serial}\n\n"
         f"Model Number                       : {s.model}\n"
         f"System Serial Number               : {s.serial}\n\n"
-        "Configuration register is 0x102\n\n"
+        "Switch Ports Model              SW Version        SW Image              Mode\n"
+        "------ ----- -----              ----------        ----------            ----\n"
+        f"*    1 24    {s.model:<18} {s.version:<17} "
+        + ("C2960X-UNIVERSALK9-M\n\n" if old else "CAT9K_IOSXE           INSTALL\n\n")
+        + "Configuration register is 0x102\n\n"
     )
+
+
+# Firmware ----------------------------------------------------------------------------------------------------------
+@rule("exec", "dir flash:")
+def _(shell):
+    files = sorted(shell.switch.flash.iterdir()) if shell.switch.flash else []
+    rows = [
+        f"{n:5}  -rw- {path.stat().st_size:16}  Jan 1 2026 00:00:00 +00:00  {path.name}\n"
+        for n, path in enumerate(files, 1)
+    ]
+    return f"Directory of flash:/\n\n{''.join(rows)}\n11353194496 bytes total ({FREE} bytes free)\n"
+
+
+@rule("exec", "verify /sha512 <word>")
+@authorized
+def _(shell, name):
+    found = hashlib.sha512(shell.switch.image(name)).hexdigest()
+    return f"....Done!\nverify /sha512 ({name}) = {found}\n"
+
+
+@rule("exec", "reload")
+@authorized
+def _(shell):
+    """ASSUMED: the wording and the order of the two questions."""
+
+    def confirmed(key):
+        shell.answer, shell.asking = None, False
+        if key.lower() in ("y", "\r"):
+            shell.switch.restart()
+            shell.closed = True
+        return "\n"
+
+    def ask():
+        shell.answer, shell.asking = confirmed, True
+        return "Proceed with reload? [confirm]"
+
+    def save(word):
+        if word.lower() in ("y", "yes"):
+            shell.switch.save(shell.user)
+        return ask()
+
+    if shell.switch.same():
+        return ask()
+    shell.answer = save
+    return "System configuration has been modified. Save? [yes/no]: "
+
+
+def _install_mode(shell):
+    if "(" in shell.switch.version:
+        raise invalid(0)
+
+
+@rule("exec", "install add file <word>")
+@authorized
+def _(shell, name):
+    _install_mode(shell)
+    shell.switch.added = shell.switch.starts(name)
+    if not shell.switch.added:
+        return "FAILED: install_add : the file is no image\n"
+    return f"install_add: Adding PACKAGE\nSUCCESS: install_add {name}\n"
+
+
+@rule("exec", "install activate auto-abort-timer <number> prompt-level none")
+@authorized
+def _(shell, minutes):
+    _install_mode(shell)
+    s = shell.switch
+    if not getattr(s, "added", None):
+        return "FAILED: install_activate : nothing to activate\n"
+    s.trial = time.monotonic() + minutes * 60, s.version
+    s.version, s.added = s.added, None
+    s.restart()
+    shell.closed = True
+    return "SUCCESS: install_activate\n"
+
+
+@rule("exec", "install commit")
+@authorized
+def _(shell):
+    _install_mode(shell)
+    shell.switch.trial = None
+    return "SUCCESS: install_commit\n"
 
 
 @rule("exec", "show inventory")
@@ -759,6 +935,25 @@ def _(shell):
 
 
 # Global configuration ----------------------------------------------------------------------------------------------
+@rule("config", "boot system <line>", no=True)
+def _(shell, negated, text=""):
+    """ASSUMED: printed as typed. A Catalyst 2960-X keeps one line, with `;` between the images; others keep one for each."""
+    blocks = shell.switch.blocks
+    if negated or "C2960" in shell.switch.model:
+        blocks[:] = [
+            block
+            for block in blocks
+            if not block[0].startswith(f"boot system {text if negated else ''}".rstrip())
+        ]
+    if not negated and not shell.switch.exact(f"boot system {text}"):
+        shell.switch.insert(f"boot system {text}")
+
+
+@rule("config", "ip scp server enable", no=True)
+def _(shell, negated):
+    shell._global(negated, "ip scp server enable")
+
+
 @rule("config", "hostname <word>")
 def _(shell, negated, name):
     shell._global(False, f"hostname {name}", replaces="hostname ")
@@ -830,9 +1025,19 @@ for _words, _parameter in (("path", "<line>"), ("maximum", "<number>"), ("write-
     _archive(_words, _parameter)
 
 
-@rule("config", "ip name-server <ip>", no=True)
-def _(shell, negated, server):
-    shell._global(negated, f"ip name-server {server}")
+@rule(
+    "config",
+    *("ip name-server <ip>", "ip name-server <ip> <ip>", "ip name-server <ip> <ip> <ip>"),
+    no=True,
+)
+def _(shell, negated, *servers):
+    """IOS XE prints them on one line, in the order they were typed; IOS 15 has a line for each."""
+    have = (shell.switch.find("ip name-server ") or [""])[0].split()[2:]
+    if negated:
+        have = [server for server in have if server not in servers]
+    else:
+        have += [server for server in servers if server not in have]
+    shell._global(not have, " ".join(["ip name-server", *have]), replaces="ip name-server ")
 
 
 @rule("config", "ntp server <ip>", no=True)
@@ -903,7 +1108,9 @@ def _banner(kind):
             shell.switch.blocks.remove(have)
         if negated:
             return ""
-        delimiter = "^C" if text.startswith("^C") else text[0]
+        delimiter = text[
+            0
+        ]  # also of `^C`: only the key Ctrl-C is one character, typed or pasted it is two
         body = []
 
         def answer(line):
@@ -1309,7 +1516,9 @@ class Terminal:
 
 
 async def serve(switch, accounts, key, port=22):
-    """Listen forever. `accounts`: {user: (password, may write)}."""
+    """Listen until it restarts. `accounts`: {user: (password, may write)}."""
+    import asyncio
+
     import asyncssh
 
     class Server(asyncssh.SSHServer):
@@ -1322,6 +1531,13 @@ async def serve(switch, accounts, key, port=22):
         def validate_password(self, username, password):
             expected = accounts.get(username, ("", False))[0]
             return bool(expected) and hmac.compare_digest(expected.encode(), password.encode())
+
+    class Flash(asyncssh.SFTPServer):
+        """`scp FILE switch:flash:/NAME`"""
+
+        def map_path(self, path):
+            name = os.fsdecode(path).removeprefix("flash:").strip("/")
+            return os.fsencode(switch.flash / Path(name).name if name else switch.flash)
 
     async def session(process):
         user = process.get_extra_info("username")
@@ -1344,13 +1560,22 @@ async def serve(switch, accounts, key, port=22):
         process.exit(0)
 
     server = await asyncssh.create_server(
-        Server, "", port, server_host_keys=[key], process_factory=session, line_editor=False
+        *(Server, "", port),
+        reuse_address=True,  # it comes back while the old sessions are still ending
+        server_host_keys=[key],
+        process_factory=session,
+        line_editor=False,
+        sftp_factory=Flash if switch.flash else None,
+        allow_scp=bool(switch.flash),
     )
     print(
         f"{switch.hostname}: {switch.model} {switch.version} emulator listening on port {port}",
         flush=True,
     )
-    await server.wait_closed()
+    while not switch.restarts:
+        await asyncio.sleep(0.2)
+        switch.expire()
+    server.close()
 
 
 def main():
@@ -1361,6 +1586,8 @@ def main():
 
     state = Path("/var/lib/ios")
     startup, key = state / "startup-config", state / "ssh_host_rsa_key"
+    flash = state / "flash"
+    flash.mkdir(exist_ok=True)
     if not startup.exists():
         startup.write_text(
             Path("/etc/ios/startup-config").read_text(encoding="utf-8"), encoding="utf-8"
@@ -1383,8 +1610,12 @@ def main():
         serial=os.environ["SERIAL"],
         version=os.environ["VERSION"],
         store=startup,
+        flash=flash,
     )
-    asyncio.run(serve(switch, accounts, str(key)))
+    while True:
+        asyncio.run(serve(switch, accounts, str(key)))  # its end also ends the open sessions
+        time.sleep(REBOOT)
+        switch.restarts = False
 
 
 if __name__ == "__main__":

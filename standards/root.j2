@@ -3,12 +3,12 @@
     for the device's part number: C9300-48P takes snmp.c9300-48p.j2, else snmp.c9300.j2, else snmp.j2. The values come
     from standards/contexts/. netbox-config-diff compares the result with standard/<device>.cfg from the "Observed state"
     data source. netops.standard renders the same files outside NetBox. `for_push` is set where the lines a push sends
-    are worked out: only then passwords have their names (else <secret hidden>, as in the copies of the switches) and ports the
+    are worked out: only then ports and VLANs are in it, passwords have their names (else <secret hidden>, as in the copies of the switches) and ports the
     lines of their port template (standards/ports/). -#}
 {%- set parts = (device.device_type.part_number or device.device_type.model) | lower | replace(' ', '-') -%}
 {%- set parts = parts.split('-') -%}
 {%- set out -%}
-{%- for name in standard.order %}
+{%- for name in standard.order if for_push is defined or name not in standard.push | default([]) %}
 {%- set block = 'standards/configlets/' ~ device.platform.slug ~ '/' ~ name -%}
 {%- set files = namespace(names=[block ~ '.j2']) -%}
 {%- for _ in parts -%}
@@ -19,3 +19,12 @@
 {%- endset -%}
 {%- for line in out.splitlines() if line.strip() %}{{ line if for_push is defined else line | hide_secrets }}
 {% endfor %}
+{#- VLANs NetBox only knows because some switch had them: another switch that has not got them is no difference. -#}
+{%- if for_push is defined and device.site.vlans is defined %}
+{%- set found = namespace(vids=[]) %}
+{%- for vlan in device | site_vlans if vlan.tags is defined %}
+{%- if 'found-on-switch' in vlan.tags.all() | map(attribute='slug') %}{% set found.vids = found.vids + [vlan.vid] %}{% endif %}
+{%- endfor %}
+{%- if found.vids %}! found on switches: vlan {{ found.vids | vlan_list(device.platform.slug) }}
+{% endif %}
+{%- endif %}

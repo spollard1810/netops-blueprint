@@ -1,4 +1,5 @@
-{#- Port template `dot1x-monitor`: like `dot1x`, but whoever fails gets in as before. Start with this one. #}
+{#- Port template `dot1x-monitor`: like `dot1x`, but whoever fails gets into the VLAN of the port as before. Start with this one.
+    That line is the first, so the port is open also while the others come in. #}
+{% set vlan = (iface | default({})).untagged_vlan or {} %}
+   dot1x authentication failure action traffic allow vlan {{ vlan.vid | default(1) }}
 {% include 'standards/ports/eos/dot1x.j2' %}
-
-   dot1x authentication failure action traffic allow

@@ -1,7 +1,9 @@
 ---
 # Entry point of every Semaphore template (gitops/semaphore): runs the playbook that automation/catalog.yml names
 # for `operation` (default automation/run.yml, which refuses an unknown or missing operation). Semaphore passes
-# `operation=<job>` as a fixed template argument. Semaphore checks out main, so a job only ever runs merged changes.
+# `operation=<job>` as a fixed template argument. Semaphore checks out main, so these playbooks are always merged ones; the
+# netops code they call is in the runner image (automation/_secrets.yml compares the two).
+# Nothing is protected here: whoever may start a job may also name another playbook of this repository.
 - name: Run the catalog job's playbook
   ansible.builtin.import_playbook: >-
     {{ (lookup('ansible.builtin.file', 'catalog.yml') | from_yaml).jobs.get(operation | default(''), {}).playbook

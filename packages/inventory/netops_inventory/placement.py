@@ -1,5 +1,7 @@
 """Camera admission policy. Inventory ownership is independent of observed connectivity."""
 
+from .endpoints import SHARED
+
 
 class Hold(ValueError):
     """A fixed, operator-facing reason to hold one recorder. Never include source payloads."""
@@ -33,6 +35,7 @@ def state(row):
             "no verified MAC mapping",
             "no recent MAC observation",
             "wireless association, not a switch port",
+            SHARED,  # it is on this port, behind a small switch for example
         )
         for issue in row["issues"]
     ):

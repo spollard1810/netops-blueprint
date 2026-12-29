@@ -8,8 +8,6 @@ services:
     profiles: [secrets]
     entrypoint: [bao, server, -config=/openbao/config/config.hcl]
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
     tmpfs: [/tmp]
     environment:
       BAO_ADDR: http://127.0.0.1:8200

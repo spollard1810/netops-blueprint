@@ -42,12 +42,16 @@ class UniqueLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
     def construct_mapping(self, node, deep=False):
         result = super().construct_mapping(node, deep)
         if len(result) != len(node.value):
-            raise ValueError("duplicate YAML key or unsupported merge")
+            mark = node.start_mark
+            raise ValueError(
+                f"{mark.name}, from line {mark.line + 1}: duplicate YAML key or unsupported merge"
+            )
         return result
 
 
 def load(path: Path):
-    return yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
+    with path.open(encoding="utf-8") as file:  # a mistake is reported with the name of the file
+        return yaml.load(file, Loader=UniqueLoader)
 
 
 def identifier(value: str) -> str:
@@ -72,7 +76,8 @@ class Device:
     model: str
     source_id: str | None  # SolarWinds NodeID; None for a device SolarWinds does not know
     element_id: str = ""
-    transit_ports: tuple[str, ...] = ()
+    transit_ports: tuple[str, ...] = ()  # to other network devices, as far as the cables are documented
+    ap_ports: tuple[str, ...] = ()  # those of them that lead to an access point
 
     def __post_init__(self):
         for value in (self.name, self.site, self.role):
@@ -90,9 +95,11 @@ class Device:
             {"wlc"} if self.platform == "aruba-wlc" else {"ap", "mesh-portal", "mesh-point"}
         ):
             raise ValueError("wireless platform and role mismatch")
-        if not isinstance(self.transit_ports, (list, tuple)):
-            raise ValueError("transit_ports must be a list")
-        object.__setattr__(self, "transit_ports", tuple(label(p, 64) for p in self.transit_ports))
+        for name in ("transit_ports", "ap_ports"):
+            ports = getattr(self, name)
+            if not isinstance(ports, (list, tuple)):
+                raise ValueError(f"{name} must be a list")
+            object.__setattr__(self, name, tuple(label(port, 64) for port in ports))
         if self.source_id is not None and not re.fullmatch(r"[1-9][0-9]{0,9}", self.source_id):
             raise ValueError("expected quoted SolarWinds NodeID")
         if self.platform == "ion":

@@ -1,16 +1,20 @@
 """Lab only, on the platform host: python -m lab.settings_live
 
 A change to a setting goes the way a colleague's goes: a pull request in network/settings in Gitea. It gets the platform's check, is
-merged, and is live without anybody doing more: in network/blueprint, in this folder and in NetBox. A file that is no setting is
-refused, and cannot be merged. At the end everything is as before. About fifteen minutes.
+approved by somebody else (here the synthetic reviewer of lab.release_review, who also approves the same content on
+network/blueprint), is merged, and is live without anybody doing more: in network/blueprint, in this folder and in NetBox.
+A file that is no setting is refused, and cannot be merged. At the end everything is as before. About fifteen minutes.
 """
 
 import base64
 import secrets
 import time
 
+from lab import release_review
 from tools.setup.services import ROOT, Stopped, gitea, netbox
 from tools.setup.yours import REPOSITORY, STATUS
+
+release_review.guard()
 
 FILE = "standards/contexts/global.yml"
 api, repo = gitea(), f"/repos/{REPOSITORY}"
@@ -58,6 +62,22 @@ def live(text):
     return bool(found) and text in str(found[0]["data"])
 
 
+def approved_and_merged(number, commit, text, label, test):
+    """The reviewer approves exactly this content, on the proposal and on its way into the code; then `test` holds."""
+    try:
+        merge(number)
+    except Stopped as problem:
+        expect("its author alone cannot merge it", "approv" in str(problem).lower())
+    else:
+        raise SystemExit("FAIL merged by its author alone")
+    content = {FILE: text.encode()}
+    release_review.approve(REPOSITORY, number, commit, content)
+    with release_review.reviewing(
+        content
+    ):  # the platform merges both within a minute after their approval
+        wait(label, test)
+
+
 def main():
     old = base64.b64decode(api.call("GET", f"{repo}/contents/{FILE}?ref=main")["content"]).decode()
     new = old.replace("contact: network-lab", "contact: settings-proof")
@@ -72,8 +92,8 @@ def main():
         raise SystemExit("FAIL merged without its check")
     wait("the platform accepts it", lambda: told(commit) == "success")
     expect("nothing is live yet", "settings-proof" in (ROOT / FILE).read_text(), False)
-    merge(number)
-    wait("this folder has it", lambda: "settings-proof" in (ROOT / FILE).read_text())
+    there = lambda: "settings-proof" in (ROOT / FILE).read_text()  # noqa: E731
+    approved_and_merged(number, commit, new, "this folder has it", there)
     wait("NetBox has it", lambda: live("settings-proof"), 300)
 
     number, commit = propose("automation/catalog.yml", "jobs: {}\n")
@@ -82,8 +102,8 @@ def main():
 
     number, commit = propose(FILE, old)
     wait("the way back is accepted", lambda: told(commit) == "success")
-    merge(number)
-    wait("and everything is as before", lambda: (ROOT / FILE).read_text() == old)
+    as_before = lambda: (ROOT / FILE).read_text() == old  # noqa: E731
+    approved_and_merged(number, commit, old, "and everything is as before", as_before)
     print("SETTINGS PASSED")
 
 

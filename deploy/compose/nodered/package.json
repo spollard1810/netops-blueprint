@@ -1,0 +1,14 @@
+{
+  "name": "netops-node-red",
+  "description": "What the image adds to Node-RED (Dockerfile): the e-mail block and the sign-in with Okta",
+  "private": true,
+  "dependencies": {
+    "node-red-node-email": "5.5.3",
+    "passport-openidconnect": "0.1.2"
+  },
+  "overrides": {
+    "utf7": {
+      "semver": "5.7.3"
+    }
+  }
+}

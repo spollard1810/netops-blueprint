@@ -1,0 +1,22 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "Caption": "synthetic-sw1",
+        "IPAddress": "192.0.2.10",
+        "MACAddress": "02:00:00:00:01:01",
+        "VlanID": 110,
+        "EndpointIP": "192.0.2.99",
+        "Unselected": "synthetic-marker"
+      },
+      {
+        "Caption": "synthetic-sw2",
+        "IPAddress": "192.0.2.11",
+        "MACAddress": "02:00:00:00:01:02",
+        "VlanID": 120,
+        "EndpointIP": "192.0.2.98",
+        "Unselected": "synthetic-marker"
+      }
+    ]
+  }
+}

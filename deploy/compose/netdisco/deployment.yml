@@ -1,8 +1,13 @@
 ---
 no_auth: false
 health_path: /health
-# Two per CPU, 16 at most. More than about 600 switches need more, or longer rounds: docs/scale.md#polling.
-workers: {tasks: 'AUTO * 2'}
+# Caddy passes on the address of whoever asks. Netdisco believes that only of the proxies listed here.
+trusted_proxies: ['127.0.0.1', '::1', caddy]
+# As many as fit in mem_limit (services/netdisco.yaml). Not AUTO: that counts the server's CPUs, and 32 of them make 64
+# workers. More than about 600 switches need more, or longer rounds: docs/scale.md#polling.
+# A switch that failed ten times, which takes about half an hour, is left alone for retry_after. With the 7 days that are
+# Netdisco's default, one whose site was without power for that long is not read for a week.
+workers: {tasks: 16, retry_after: '1 hour'}
 # The only scheduled poller of the switches. MAC and ARP tables every 10 minutes: NetBox shows a plugged, moved or
 # unplugged endpoint within 15. Only devices inside the
 # site's discover_only networks are ever polled.

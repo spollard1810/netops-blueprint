@@ -1,11 +1,19 @@
 # Offline acceptance: every step calls automation/validate.sh, the same entry point as local runs and pre-commit,
 # so a failure reproduces with `sh automation/validate.sh <check>`. Required to merge into main
 # (gitops/gitea/branches.yml).
+# A pull request is checked with its own copy of this file, of automation/validate.sh and of tests/. Nothing here can
+# prevent that, and a copy that checks nothing is green too. So look at .gitea/ and automation/validate.sh first when you
+# review: where they change, the green check is no evidence.
 # Runs on the platform's own runner (`netops-ci`, deploy/compose/services/ci.yaml): shell steps only, no
-# downloaded actions. That runner has no docker, so the infra checks (OpenTofu, docker compose config) report
-# SKIP here; run `REQUIRE_DOCKER=1 sh automation/validate.sh infra` on a docker host before changing deploy/.
+# downloaded actions. That runner has no docker and never gets the host's socket, so the infra checks (OpenTofu,
+# docker compose config, syslog) are not part of this status: a green run says nothing about them. Release
+# qualification runs them on a disposable server (python -m lab.release_sources). Before changing deploy/, run
+# `sh automation/validate.sh infra` on a docker host.
 name: offline-acceptance
 on: [push, pull_request]
+# All this job needs of Gitea: read this repository.
+permissions:
+  contents: read
 jobs:
   acceptance:
     runs-on: netops-ci
@@ -19,13 +27,13 @@ jobs:
           SHA: ${{ gitea.sha }}
         run: |
           git init -q .
-          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --no-tags "$NETOPS_GITEA/$REPO.git" "$REF"
+          # By the environment: every process on the runner can read the arguments of another one.
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $TOKEN" \
+            git fetch -q --no-tags "$NETOPS_GITEA/$REPO.git" "$REF"
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SHA"
       - name: Lint (pins, ruff, shellcheck, yamllint, ansible-lint, syntax checks)
         run: sh automation/validate.sh lint
-      - name: Infra (OpenTofu fmt and validate, docker compose config)
-        run: sh automation/validate.sh infra
       - name: Unit tests
         run: sh automation/validate.sh unit
       - name: Domain checks

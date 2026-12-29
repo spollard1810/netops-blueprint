@@ -1,0 +1,52 @@
+[
+  {"id":"b111111111111111","type":"tab","label":"Endpoint validation (guest only)","disabled":false},
+  {
+    "id":"b222222222222222","z":"b111111111111111","type":"http in","name":"Reserved request",
+    "method":"post","url":"/submit","x":130,"y":100,"wires":[["b333333333333333"]]
+  },
+  {
+    "id":"b333333333333333","z":"b111111111111111","type":"change","name":"Read-only form",
+    "rules":[
+      {"t":"set","p":"payload","pt":"msg","to":"{\"formName\":\"endpoint.validate\",\"rawFormData\":{\"device_ref\":payload.parameters.device_ref,\"interface\":payload.parameters.interface,\"correlation_id\":payload.parameters.correlation_id}}","tot":"jsonata"},
+      {"t":"set","p":"headers.Authorization","pt":"msg","to":"EVENT_AUTH","tot":"env"},
+      {"t":"set","p":"followRedirects","pt":"msg","to":"false","tot":"bool"}
+    ],
+    "x":345,"y":100,"wires":[["b444444444444444"]]
+  },
+  {
+    "id":"b444444444444444","z":"b111111111111111","type":"http request","name":"Launch once",
+    "method":"POST","ret":"obj","url":"http://controller:8000/api/v2/job","x":545,"y":100,"wires":[["b555555555555555"]]
+  },
+  {
+    "id":"b555555555555555","z":"b111111111111111","type":"change","name":"Job reference",
+    "rules":[
+      {"t":"delete","p":"headers","pt":"msg"},
+      {"t":"set","p":"payload","pt":"msg","to":"{\"id\":payload.id}","tot":"jsonata"}
+    ],"x":735,"y":100,"wires":[["b999999999999999"]]
+  },
+  {
+    "id":"b666666666666666","z":"b111111111111111","type":"http in","name":"Follow ID",
+    "method":"post","url":"/follow","x":130,"y":210,"wires":[["b777777777777777"]]
+  },
+  {
+    "id":"b777777777777777","z":"b111111111111111","type":"change","name":"Status only",
+    "rules":[
+      {"t":"set","p":"job","pt":"msg","to":"$string($number(payload.id))","tot":"jsonata"},
+      {"t":"delete","p":"payload","pt":"msg"},
+      {"t":"set","p":"headers.Authorization","pt":"msg","to":"EVENT_AUTH","tot":"env"},
+      {"t":"set","p":"followRedirects","pt":"msg","to":"false","tot":"bool"}
+    ],"x":345,"y":210,"wires":[["b888888888888888"]]
+  },
+  {
+    "id":"b888888888888888","z":"b111111111111111","type":"http request","name":"Read job",
+    "method":"GET","ret":"obj","url":"http://controller:8000/api/v2/job/{{job}}?output=false","x":545,"y":210,"wires":[["baaaaaaaaaaaaaaa"]]
+  },
+  {
+    "id":"baaaaaaaaaaaaaaa","z":"b111111111111111","type":"change","name":"Evidence only",
+    "rules":[
+      {"t":"delete","p":"headers","pt":"msg"},
+      {"t":"set","p":"payload","pt":"msg","to":"{\"id\":payload.id,\"user\":payload.user,\"status\":payload.status,\"result\":payload.awx_artifacts.endpoint_validation}","tot":"jsonata"}
+    ],"x":735,"y":210,"wires":[["b999999999999999"]]
+  },
+  {"id":"b999999999999999","z":"b111111111111111","type":"http response","name":"Reply","x":920,"y":155,"wires":[]}
+]

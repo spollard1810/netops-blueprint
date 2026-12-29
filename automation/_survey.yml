@@ -21,8 +21,7 @@
     success_msg: every answer has the right form
   vars:
     wrong: >-
-      {% for name in catalog.jobs[survey_job].survey %}
-      {%- set answer = lookup('ansible.builtin.vars', name, default='') | string -%}
+      {% for name in catalog.jobs[survey_job].survey %}{%- set answer = lookup('ansible.builtin.vars', name, default='') | string -%}
       {%- set rule = catalog.surveys[name] -%}
       {%- if not ((answer == '' and not rule.required) or answer is match(rule.pattern)) -%}
       {{ rule.title }}: {{ rule.description }}.

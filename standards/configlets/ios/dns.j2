@@ -1,3 +1,4 @@
+{# IOS XE prints all servers on one line, older releases one per line. Both count as the same. #}
 {% for server in (dns | default({})).servers | default([]) %}
-ip name-server {{ server }}
+ip name-server {% if server.vrf %}vrf {{ server.vrf }} {% endif %}{{ server.address | default(server) }}
 {% endfor %}

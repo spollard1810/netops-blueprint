@@ -132,6 +132,7 @@ def accept():
             camera_type_id=parent["device_type"]["id"],
             camera_role_id=nb.one("dcim/device-roles", slug="camera")["id"],
             camera_sites=["lab"],
+            camera_max_additions=1,
         )
         entries = {"recorders": {nvr.name: pin}}
         row = {
@@ -162,6 +163,29 @@ def accept():
                 camera_sync.publish(nb, doc, change.digest(doc))
                 return doc
 
+            # Unlinked brownfield records that are the same camera under another name hold the import.
+            legacy = nb.api(
+                "POST",
+                "dcim/devices",
+                json={
+                    "name": "Legacy asset",
+                    "site": parent["site"]["id"],
+                    "role": parent["role"]["id"],
+                    "device_type": pin["camera_type_id"],
+                },
+            )
+            for kind, known, cleared in (
+                ("serial", {"serial": row["serial"].lower()}, {"serial": ""}),
+                (
+                    "MAC",
+                    {"custom_fields": {"cam_mac": row["mac"]}},
+                    {"custom_fields": {"cam_mac": None}},
+                ),
+            ):
+                nb.api("PATCH", f"dcim/devices/{legacy['id']}", json=known)
+                held = camera_sync.preflight(nb, devices, entries, nvr.name)
+                assert held["blocked"] and f"{kind} is already recorded" in held["reason"], held
+                nb.api("PATCH", f"dcim/devices/{legacy['id']}", json=cleared)
             check = camera_sync.preflight(nb, devices, entries, nvr.name)
             assert check["create"] == 1 and not check["blocked"] and "sha256" not in check
             assert not nb.one("dcim/devices", cf_cam_mac=row["mac"])
@@ -194,6 +218,7 @@ def accept():
                 name=nvr.name + ".Remote",
                 external_id="c02",
                 serial="L002",
+                address="192.0.2.102",
                 site="second-campus",
                 mac=None,
                 last=None,

@@ -1,6 +1,7 @@
 """Netdisco: which MAC is on which port right now. Reads its database with the read-only login in NETDISCO_DSN.
 
-Netdisco polls the switches; this never contacts one.
+Netdisco polls the switches; this never contacts one. Every other reader asks here: no other file knows its tables. Asking
+Netdisco for a reading goes through its web API with another login (netops/refresh.py).
 """
 
 import os
@@ -16,6 +17,7 @@ from netops_inventory.endpoints import FIELDS
 SIGHTINGS = """
 SELECT n.mac::text AS "node.mac", host(n.switch) AS "node.switch", n.port AS "node.port", n.vlan AS "node.vlan",
        n.time_last AT TIME ZONE %(zone)s AS "node.time_last",
+       (n.time_last >= d.last_macsuck AND n.time_last AT TIME ZONE %(zone)s <= now()) AS current_poll,
        host(a.ip) AS "node_ip.ip", a.dns AS "node_ip.dns", b.nbname AS "node_nbt.nbname"
 FROM node n
 JOIN device d ON d.ip = n.switch
@@ -37,7 +39,7 @@ WITH load AS (
     SELECT n.switch, n.port, count(DISTINCT n.mac) AS macs FROM node n JOIN device d ON d.ip = n.switch
     WHERE n.time_last >= d.last_macsuck GROUP BY n.switch, n.port),
 neighbor AS (
-    SELECT p.ip, p.port, p.slave_of,
+    SELECT p.ip, p.port, p.slave_of, p.remote_ip, p.remote_id,
            p.remote_ip IN (SELECT ip FROM device UNION SELECT alias FROM device_ip) AS known,
            coalesce(q.remote_is_phone, false) AS phone, coalesce(q.remote_is_wap, false) AS wap,
            coalesce(l.macs, 0) > %(crowd)s AS crowd
@@ -46,21 +48,32 @@ neighbor AS (
     LEFT JOIN load l ON l.switch = p.ip AND l.port = coalesce(p.slave_of, p.port)
     WHERE p.is_uplink AND p.remote_ip IS NOT NULL)
 SELECT DISTINCT host(ip) AS switch, unnest(ARRAY[port, slave_of]) AS port,
-       NOT wap AND (coalesce(known, false) OR crowd) AS uplink
+       NOT wap AND (coalesce(known, false) OR crowd) AS uplink, host(remote_ip) AS address, remote_id AS name,
+       ARRAY(SELECT mac::text FROM node_ip WHERE node_ip.ip = remote_ip AND active) AS macs
 FROM neighbor WHERE wap OR NOT phone
 """
 OWN = "SELECT DISTINCT mac::text AS mac, host(ip) AS switch FROM device_port WHERE mac IS NOT NULL"
 SWITCHES = """
-SELECT host(ip) AS address, name, last_macsuck AT TIME ZONE %(zone)s >= now() - make_interval(secs => %(age)s) AS fresh
+SELECT host(ip) AS address, name, last_macsuck AT TIME ZONE %(zone)s BETWEEN now() - make_interval(secs => %(age)s) AND now() AS fresh
 FROM device
 """
 
 
-# What the devices say about themselves and their neighbors, for the comparison with NetBox.
+# What the devices say about themselves and their neighbors, for the comparison with NetBox. Neighbors are read by the
+# daily discover: `fresh` is a discover within 26 hours. None or one dated ahead of the clock is not.
 DISCOVERED = """
 SELECT host(d.ip) AS address, d.name, d.serial,
+       coalesce(d.last_discover AT TIME ZONE %(zone)s BETWEEN now() - interval '26 hours' AND now(), false) AS fresh,
        (SELECT array_agg(p.port) FROM device_port p WHERE p.ip = d.ip AND p.up = 'up' AND p.type = 'ethernetCsmacd') AS up
 FROM device d
+"""
+# When each device last answered over SNMP.
+ANSWERED = """
+WITH seen AS (SELECT ip, greatest(last_discover, last_macsuck) AT TIME ZONE %(zone)s AS answered FROM device)
+SELECT host(ip) AS address, answered FROM seen
+UNION ALL
+SELECT host(alias), max(answered) FROM seen JOIN device_ip USING (ip)
+WHERE alias NOT IN (SELECT ip FROM device) GROUP BY alias HAVING count(DISTINCT ip) = 1
 """
 LINKS = """
 SELECT host(p.ip) AS address, p.port, host(p.remote_ip) AS remote, p.remote_port, p.remote_id AS remote_name
@@ -78,6 +91,29 @@ SELECT p.status FROM device_port_power p JOIN (SELECT ip, ip AS address FROM dev
     ON n.ip = p.ip
 WHERE n.address = %(address)s::inet AND p.port = %(port)s
 """
+LAST_READ = """
+SELECT serial, extract(epoch FROM now() - last_macsuck AT TIME ZONE %(zone)s) AS age FROM device
+WHERE ip = %(address)s::inet OR (NOT EXISTS (SELECT 1 FROM device WHERE ip = %(address)s::inet)
+    AND ip IN (SELECT ip FROM device_ip WHERE alias = %(address)s::inet))
+"""
+
+
+# For cameras (netops_inventory/netdisco.py): the MAC behind an IP address, every sighting of a MAC that is on no port now,
+# however old, and whether a port gives power.
+BINDINGS = """
+SELECT DISTINCT host(ip) AS ip, mac::text AS mac FROM node_ip WHERE ip = ANY(%(addresses)s::inet[]) AND active
+    AND time_last AT TIME ZONE %(zone)s BETWEEN now() - make_interval(secs => %(age)s) AND now()
+"""
+EARLIER = """
+SELECT mac::text AS "node.mac", host(switch) AS "node.switch", port AS "node.port", vlan AS "node.vlan",
+       time_last AT TIME ZONE %(zone)s AS "node.time_last"
+FROM node WHERE mac = ANY(%(macs)s::macaddr[]) AND time_last IS NOT NULL
+"""
+PORT_POWER = """
+SELECT host(p.ip) AS switch, p.port, p.status, d.last_discover AT TIME ZONE %(zone)s AS discovery
+FROM unnest(%(switches)s::inet[], %(ports)s::text[]) AS wanted(ip, port)
+JOIN device_port_power p USING (ip, port) LEFT JOIN device d ON d.ip = p.ip
+"""
 
 
 # The ports a switch has, by every address it is known under. No subinterfaces, VLANs, tunnels or stacking ports.
@@ -94,12 +130,65 @@ def ports():
     return {row["address"]: row["ports"] for row in _query(PORTS)}
 
 
+def addresses():
+    """{address Netdisco reads a device under: every address it has}"""
+    found = {row["address"]: {row["address"]} for row in _query(SWITCHES)}
+    for row in _query(ALIASES):
+        if row["address"] in found:
+            found[row["address"]].add(row["alias"])
+    return found
+
+
+def last_read(address):
+    """(serial number, seconds since its MAC table was read or None) of the one device with this address. The device
+    Netdisco reads under it comes first: two switches of a pair can both have an address of the other among theirs."""
+    rows = _query(LAST_READ, address=address)
+    if len(rows) != 1:
+        raise ValueError("Netdisco has no such device, or several")
+    return rows[0]["serial"], None if rows[0]["age"] is None else int(rows[0]["age"])
+
+
+def bindings(addresses):
+    """[{ip, mac}] of these addresses in the latest ARP tables. One address can have several, in different VRFs."""
+    return _query(BINDINGS, addresses=sorted(addresses))
+
+
+def earlier(macs, fields):
+    """Every sighting of these MACs Netdisco still has, in our terms like `records`."""
+    return records(_query(EARLIER, macs=sorted(macs)), fields)
+
+
+def power(ports):
+    """[{switch, port, status, discovery}] of these (switch, port) pairs. Power belongs to a port, never to a MAC."""
+    switches, names = zip(*sorted(ports), strict=True)
+    return _query(PORT_POWER, switches=list(switches), ports=list(names))
+
+
 def uplinks(address):
     """(ports of the switch at `address` that lead to other switches, whether Netdisco read it lately)"""
     around = topology()
     known = {row["alias"]: row["address"] for row in _query(ALIASES)}.get(address, address)
     info = around["switches"].get(known)
     return {port for switch, port in around["uplinks"] if switch == known}, bool(info and info["fresh"])
+
+
+def seen_after(address, port, after):
+    """Independent evidence of forwarding since a restart, not proof of service recovery."""
+    return bool(
+        _query(
+            """
+        SELECT 1 FROM node n JOIN device d ON n.switch = d.ip
+        WHERE d.ip = %(address)s::inet AND n.port = %(port)s AND n.time_last >= d.last_macsuck
+          AND d.last_macsuck AT TIME ZONE %(zone)s > %(after)s::timestamptz
+          AND d.last_macsuck AT TIME ZONE %(zone)s BETWEEN now() - make_interval(secs => %(age)s) AND now()
+          AND n.time_last AT TIME ZONE %(zone)s <= now()
+        LIMIT 1
+        """,
+            address=address,
+            port=port,
+            after=after,
+        )
+    )
 
 
 def gives_power(address, port):
@@ -128,6 +217,10 @@ def discovered():
         "links": _query(LINKS),
         "aliases": {row["alias"]: row["address"] for row in _query(ALIASES)},
     }
+
+
+def answered():
+    return _query(ANSWERED)
 
 
 def bridges():
@@ -183,6 +276,7 @@ def records(rows, fields):
             record
             | {
                 "seen": fields.raw("seen", row),
+                "inferred": not row.get("current_poll", True),
                 "vlan": int(vlan) if vlan.strip("0").isdigit() else None,
             }
         )
@@ -190,13 +284,19 @@ def records(rows, fields):
 
 
 def topology():
-    """What else the location rules need: uplinks, ports that may be one, the switches' own MACs, and each switch's name
-    and freshness."""
+    """What else the location rules need: uplinks, ports that may be one, who their neighbors are (IP and MAC addresses), the
+    switches' own MACs, and each switch's name and freshness."""
     neighbors = [row for row in _query(NEIGHBORS) if row["port"]]
     uplinks = {(row["switch"], row["port"]) for row in neighbors if row["uplink"]}
+    announced = {}
+    for row in neighbors:
+        # Many devices, cameras among them, give their MAC address as their LLDP name.
+        named = {row["address"], endpoints.normalize(row["name"]), *row["macs"]} - {None}
+        announced.setdefault((row["switch"], row["port"]), set()).update(named)
     return {
         "uplinks": uplinks,
-        "doubtful": {(row["switch"], row["port"]) for row in neighbors} - uplinks,
+        "doubtful": announced.keys() - uplinks,
+        "announced": announced,
         "own": {row["mac"] for row in _query(OWN)},
         "switches": {
             row["address"]: {"name": row["name"], "fresh": bool(row["fresh"])}

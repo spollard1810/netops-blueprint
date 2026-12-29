@@ -13,8 +13,22 @@ from pathlib import Path
 
 from lab.https import server
 
+# The columns of a node this lab knows besides those its nodes have; a query for any other is refused, as SWIS does.
+COLUMNS = (
+    *("NodeID", "Caption", "SysName", "DNS", "IPAddress", "MachineType", "Vendor", "Location"),
+    *("EngineID", "ObjectSubType", "SNMPVersion"),
+)
+SELECT = re.compile(
+    r"SELECT (?:TOP (?P<top>\d+) )?(?P<columns>.+?) FROM (?P<entity>Orion\.\w+)(?: (?P<alias>[A-Z]))?"
+    r"(?: WHERE (?P<where>.+?))?(?: ORDER BY (?P<order>\S+))?"
+)
+CONDITION = re.compile(r"(\S+?) ?([=>]) ?(?:@(\w+)|'([^']*)')")
+
 
 class Orion:
+    """Answers the SWQL this repository sends as SWIS does: only the columns a query selects, a refusal for one that does not
+    exist, at most TOP rows, and in no promised order without ORDER BY."""
+
     def __init__(self):
         self.nodes = json.loads(
             (Path(__file__).resolve().parents[1] / "connectors/solarwinds/sample.json").read_text()
@@ -23,51 +37,73 @@ class Orion:
         self.pollers = []
         self.fail_on = None
 
-    def query(self, sql, p):
-        if "FROM Orion.Engines " in sql:
-            return [{"EngineID": 1}] if p["engine"] == 1 else []
-        if "FROM Orion.Credential " in sql:
-            return [{"ID": 7}] if p["credential"] == 7 else []
-        if "FROM Orion.NodeSettings " in sql:
-            return [
-                s for s in self.settings if s["NodeID"] == p["id"] and s["SettingName"] == p["setting"]
-            ]
-        if "FROM Orion.Pollers " in sql:
-            return [r for r in self.pollers if r["NetObject"] == p["target"]]
-        if "FROM Orion.ContainerMembers " in sql:
-            return [
-                {"NodeID": node["NodeID"], "GroupName": name}
+    def rows(self, entity):
+        """(the columns of an entity, its rows)"""
+        if entity == "Orion.Nodes":
+            custom = {name for node in self.nodes for name in node.get("custom", {})}
+            nodes = [
+                {name: value for name, value in node.items() if name not in ("custom", "groups")}
+                | {f"CustomProperties.{name}": node.get("custom", {}).get(name) for name in custom}
                 for node in self.nodes
-                for name in node.get("groups", ())
             ]
-        if "FROM Orion.CustomProperty " in sql:
-            return [
-                {"Field": name}
-                for name in {name for node in self.nodes for name in node.get("custom", {})}
+            return {*COLUMNS, *(name for node in nodes for name in node)}, nodes
+        if entity == "Orion.CustomProperty":
+            names = {name for node in self.nodes for name in node.get("custom", {})}
+            found = [{"Table": "NodesCustomProperties", "Field": name} for name in names]
+            return {"Table", "Field"}, found
+        if entity == "Orion.ContainerMembers":
+            keys = ("MemberEntityType", "MemberPrimaryID", "Container.Name")
+            found = [
+                dict(zip(keys, ("Orion.Nodes", node["NodeID"], group), strict=True))
+                for node in self.nodes
+                for group in node.get("groups", ())
             ]
-        if "FROM Orion.Nodes" not in sql:
+            return set(keys), found
+        return {
+            "Orion.Engines": ({"EngineID"}, [{"EngineID": 1}]),
+            "Orion.Credential": ({"ID"}, [{"ID": 7}]),
+            "Orion.NodeSettings": ({"NodeID", "SettingName", "SettingValue"}, self.settings),
+            "Orion.Pollers": ({"NetObject", "PollerType", "Enabled"}, self.pollers),
+        }[entity]
+
+    def query(self, sql, given):
+        asked = SELECT.fullmatch(sql)
+        if not asked:
             raise ValueError("unsupported query")
-        if "COUNT(NodeID)" in sql:
-            return [{"Total": len(self.nodes)}]
-        if "NodeID > @cursor" in sql:
-            custom = re.findall(r"N\.CustomProperties\.(\w+) AS (\w+)", sql)
-            return [
-                {k: v for k, v in n.items() if k not in ("custom", "groups")}
-                | {alias: n.get("custom", {}).get(name) for name, alias in custom}
-                for n in self.nodes
-                if n["NodeID"] > p["cursor"]
-            ][:500]
-        if "NodeID IN (" in sql:
-            return [n for n in self.nodes if n["NodeID"] in p.values()]
-        if "IPAddress=@ip OR Caption=@caption OR NodeID=@id" in sql:
-            return [
-                n
-                for n in self.nodes
-                if n["IPAddress"] == p["ip"]
-                or n["Caption"].lower() == p["caption"].lower()
-                or n["NodeID"] == p["id"]
-            ]
-        raise ValueError("unsupported predicate")
+        columns, rows = self.rows(asked["entity"])
+
+        def column(text):
+            name = text.removeprefix(f"{asked['alias']}.") if asked["alias"] else text
+            if name not in columns:
+                raise ValueError(f"no column {name}")
+            return name
+
+        def holds(row, condition):
+            name, sign, parameter, text = CONDITION.fullmatch(condition).groups()
+            value, wanted = row.get(column(name)), given[parameter] if parameter else text
+            if sign == ">":
+                return value > wanted
+            # Orion's database compares text without regard to case.
+            return str(value).lower() == str(wanted).lower()
+
+        if asked["where"]:
+            ways = [way.split(" AND ") for way in asked["where"].split(" OR ")]
+            rows = [row for row in rows if any(all(holds(row, one) for one in way) for way in ways)]
+        if count := re.fullmatch(r"COUNT\((\w+)\) AS (\w+)", asked["columns"]):
+            column(count[1])
+            return [{count[2]: len(rows)}]
+        if asked["order"]:
+            rows = sorted(rows, key=lambda row: row[column(asked["order"])])
+        else:
+            rows = rows[::-1]
+        wanted = {}
+        for text in asked["columns"].split(", "):
+            path, _, alias = text.partition(" AS ")
+            wanted[alias or path.rpartition(".")[2]] = column(path)
+        return [
+            {shown: row.get(name) for shown, name in wanted.items()}
+            for row in rows[: int(asked["top"] or len(rows))]
+        ]
 
     def create(self, entity, data):
         if entity == "Orion.Nodes":

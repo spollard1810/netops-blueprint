@@ -1,17 +1,21 @@
+import os
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from netops import diagnostics
+from netops import Refused, diagnostics
+from netops.change import digest
 from netops_inventory import connectivity, netdisco, registry
 from netops_inventory.model import inventory, load
+from tools import credentials
 
 
 class Diagnostics(unittest.TestCase):
     def test_diagnostic_profile_rejects_unsafe_links_and_unscoped_readers(self):
-        cfg = load(Path("inventory/diagnostics.yml"))
+        cfg = load(Path("examples/diagnostics.yml"))
+        self.assertEqual(diagnostics.profile(cfg)["readers"], {})
         for bad in [
             {"readers": {"ops": []}},
             {"readers": {"ops": ["*"]}},
@@ -21,6 +25,17 @@ class Diagnostics(unittest.TestCase):
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 diagnostics.profile(cfg | bad)
+
+    def test_a_plan_that_stops_half_way_says_what_was_written(self):
+        actions = [
+            {"method": "POST", "path": "extras/saved-filters", "body": {"name": name}}
+            for name in ("Cameras", "Recorders", "Switches")
+        ]
+        document, api = {"actions": actions}, Mock()
+        api.api.side_effect = [{}, RuntimeError("HTTP 502"), {}]
+        with self.assertRaisesRegex(Refused, r"stopped at Recorders .*before it: Cameras\. .*new plan"):
+            diagnostics.apply(api, document, digest(document))
+        self.assertEqual(api.api.call_count, 2)
 
     def test_exact_switch_port_and_ambiguous_location(self):
         sample = load(Path("examples/observations.yml"))
@@ -56,6 +71,29 @@ class Diagnostics(unittest.TestCase):
             check.assert_not_called()
             item["address"] = "10.1.2.3"
             connectivity.diagnostic([], path, "dock")
+            check.assert_called_once_with("10.1.2.3")
+
+    def test_http_job_has_the_inventory_it_compares_with_and_no_other_login(self):
+        logins = credentials.load()
+        grant = credentials.job_grant(logins, "camera_http", plan=False, approved=False)
+        self.assertEqual(grant, {"paths": ["updater/read"], "optional": []})
+        given = {name: "set" for path in grant["paths"] for name in logins["paths"][path]}
+        now = {"status": "Available", "checked": datetime.now(UTC).isoformat()}
+        now["items"] = [{"address": "10.1.2.3", "external_id": "c1"}]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("netops_inventory.updater.read", return_value={"west": now}),
+            patch.object(connectivity, "check_http") as check,
+        ):
+            path = Path(tmp) / "cameras.yml"
+            path.write_text(
+                "recorders: {west: {address: 192.0.2.10}}\ncameras: {dock: {recorder: west, external_id: c1, http_check_ip: 10.1.2.3}}\n"
+            )
+            with patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
+                connectivity.diagnostic([], path, "dock")
+            check.assert_not_called()
+            with patch.dict(os.environ, given, clear=True):
+                connectivity.diagnostic([], path, "dock")
             check.assert_called_once_with("10.1.2.3")
 
     def test_http_is_head_only_and_reports_answers(self):

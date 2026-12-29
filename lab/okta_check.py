@@ -156,6 +156,11 @@ def sign_in(app, login):
 
 
 def main():
+    from lab import release_controller as controller
+    from lab import release_review
+    from tools.setup import migration, services
+
+    release_review.guard()
     clients = {
         app: {
             "id": "0oa" + app,
@@ -217,6 +222,21 @@ def main():
     )
     clients["netbox"]["redirect"] = good
     stand_in({c["id"]: c for c in clients.values()})
+    expect(
+        "no federation without a decision",
+        "No independent migration decision" in okta("on", check=False),
+    )
+    target = {"issuer": f"https://{OKTA}", "clients": {app: clients[app]["id"] for app in APPS}}
+    decision = {"okta": {"acceptance": "CHG-1000", "approval": "CHG-1002", "target": target}}
+    files = {migration.FILE: (json.dumps(decision) + "\n").encode()}
+    author = release_review.account(controller.AUTHOR, services.BLUEPRINT)
+    number, head, _ = controller.propose(author, services.BLUEPRINT, files)
+    controller.wait("the lab decision passes checks", lambda: controller.checked(head), 2400)
+    controller.refused_alone(author, services.BLUEPRINT, number, head)
+    release_review.approve(services.BLUEPRINT, number, head, files)
+    controller.merge(services.BLUEPRINT, number, head)
+    with controller.alone(wait=True):
+        services.follow()
     okta("on")
 
     who = "jdoe@example.com"
@@ -259,11 +279,11 @@ def main():
     path = ROOT / "automation" / "access.yml"
     doc = yaml.safe_load(path.read_text())
     doc["people"] = {"jdoe": {"operator": who, "privileged": "jdoe-adm@example.com"}}
-    from tools.setup import services
 
-    # As a person does it: changed and merged in Gitea. This folder does not have it yet.
+    # As a person does it: proposed, approved by somebody else and merged in Gitea. This folder does not have it yet.
     follow, services.follow = services.follow, lambda: None
-    services.publish({"automation/access.yml": yaml.safe_dump(doc, sort_keys=False)}, "Access for jdoe")
+    access = {"automation/access.yml": yaml.safe_dump(doc, sort_keys=False)}
+    release_review.propose(access, "Access for jdoe")
     services.follow = follow
     expect("this folder still has the old list", who in path.read_text(), False)
     text = sh("sh", "setup.sh", "access")

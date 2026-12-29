@@ -2,20 +2,26 @@
 
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-from test_intent import EOS_INFO, LEAF
+from test_intent import EOS_INFO, LEAF, reviewed_window
 
+from lab.devices.ios import contract
 from lab.devices.ios.emulator import Shell, Switch, Terminal
 from netops import Refused, handover, sections
+from netops_inventory.model import inventory
 
 ROOT = Path(__file__).resolve().parents[1]
+CATALYST = next(d for d in inventory(ROOT / "lab/devices/inventory.yml") if d.name == "lab-ios1")
 SEED = (ROOT / "lab/devices/configs/lab-ios1.cfg").read_text(encoding="utf-8")
 STANDARD = {
-    name: yaml.safe_load((ROOT / f"standards/platforms/{name}.yml").read_text("utf-8"))["standard"]
+    name: yaml.safe_load((ROOT / f"tests/example/standards/platforms/{name}.yml").read_text("utf-8"))[
+        "standard"
+    ]
     for name in ("eos", "ios")
 }
 IOS = (
@@ -34,6 +40,11 @@ IOS = (
         " access-class 10 in\n login authentication default\n transport input ssh",
     )
     .replace("vtp mode transparent", "vtp mode transparent\n!\ndot1x system-auth-control")
+    .replace(
+        "ip access-list standard",
+        "ip access-list standard NETOPS-SNMP\n 10 permit 192.0.2.50\nip access-list standard",
+        1,
+    )
 )
 EOS = """hostname leaf-01
 ip name-server vrf default 192.0.2.20
@@ -94,12 +105,13 @@ class Plan(unittest.TestCase):
             "access-class",
             "mab",
             "logging host",
+            "192.0.2.50",  # this platform, in the access lists for SNMP too
         ):
             self.assertNotIn(gone, after)
         self.assertIn("aaa authentication login default local\n", after)
         self.assertEqual(
-            sections.parse(sections.owned(after, STANDARD["ios"], ["vlans", "interfaces"])),
-            sections.parse(sections.owned(before, STANDARD["ios"], ["vlans", "interfaces"])),
+            sections.parse("ios", sections.owned(after, STANDARD["ios"], ["vlans", "interfaces"])),
+            sections.parse("ios", sections.owned(before, STANDARD["ios"], ["vlans", "interfaces"])),
         )
         self.assertIn("ip address 192.168.254.1", after)
 
@@ -115,6 +127,15 @@ class Plan(unittest.TestCase):
         )
         self.assertLess(lines.index(new), lines.index("no tacacs server TAC1"))
 
+    def test_a_line_the_switch_writes_by_itself_is_left_alone(self):
+        plans = [
+            handover.plan("ios", STANDARD["ios"], IOS.replace("ntp server", line, 1), "buyer")
+            for line in (f"ntp clock-period {value}\nntp server" for value in (17179869, 17179901))
+        ]
+        self.assertEqual(plans[0], plans[1])
+        self.assertIn("no ntp server", plans[0]["send"])
+        self.assertNotIn("clock-period", plans[0]["send"])
+
     def test_an_arista_switch(self):
         plan = handover.plan("eos", STANDARD["eos"], EOS, "buyer")
         lines = [x.strip() for x in plan["send"].splitlines()]
@@ -129,11 +150,30 @@ class Plan(unittest.TestCase):
         ):
             self.assertIn(wanted, lines)
         self.assertNotIn("no no aaa root", lines)
+        # and each line that goes with them
+        self.assertIn("   exec /usr/bin/TerminAttr -grpcaddr=0.0.0.0:6042", plan["goes"])
+        self.assertIn("tacacs-server host 192.0.2.40 key <secret hidden>", plan["goes"])
+        self.assertNotRegex("\n".join(plan["goes"]), r"lab-secret|0822455|\$6\$|1234abcd|5678abcd")
         self.assertEqual(plan["left"], ["10 permit ip 198.51.100.0/24 any"])
         self.assertNotRegex(plan["send"], r"lab-secret|0822455|\$6\$|1234abcd|5678abcd")
         self.assertIn(
             "no snmp-server community lab-secret", [x for c in plan["changes"] for x in c["lines"]]
         )
+
+    def test_retained_key_chain_does_not_expose_key_material_in_review(self):
+        for value in (
+            "7 synthetic-value",
+            "0 synthetic-value",
+            "synthetic-value",
+            "7   synthetic-value",
+            "two words synthetic-value",
+            "^synthetic-value^",
+        ):
+            with self.subTest(value=value):
+                running = IOS + f"\nkey chain routing\n key 1\n  key-string {value}\n"
+                plan = handover.plan("ios", STANDARD["ios"], running, "buyer")
+                self.assertIn("key-string <secret hidden>", plan["left"])
+                self.assertNotIn("synthetic-value", "\n".join(plan["left"]) + plan["send"])
 
     def test_a_name_that_exists_with_other_rights_is_refused(self):
         taken = EOS + "username buyer privilege 1 secret sha512 $6$x\n"
@@ -141,14 +181,23 @@ class Plan(unittest.TestCase):
             handover.plan("eos", STANDARD["eos"], taken, "buyer")
 
 
-@patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "standards"), "TEMPLATE_SECRETS": "{}"})
+@patch.dict(
+    os.environ,
+    {"NETOPS_STANDARDS_DIR": str(ROOT / "tests/example/standards"), "TEMPLATE_SECRETS": "{}"},
+)
 class Gate(unittest.TestCase):
-    RAW = {"info": EOS_INFO, "config": EOS}
+    RAW = {"info": EOS_INFO, "config": EOS + "end\n"}
+
+    def setUp(self):
+        reviewed_window(self)
 
     @patch("netops.backup.save", return_value="a" * 40)
     def test_plan_push_and_read_back(self, save):
         plan = handover.push(LEAF, self.RAW, "buyer")
         self.assertEqual(plan["write"]["login"], {"user": "buyer", "secret": "handover"})
+        self.assertIn(
+            "username admin privilege 15 role network-admin secret <secret hidden>", plan["goes"]
+        )
         with self.assertRaisesRegex(Refused, "no password stored for handover"):
             handover.push(LEAF, self.RAW, "buyer", plan["sha256"])
         save.assert_not_called()
@@ -159,6 +208,91 @@ class Gate(unittest.TestCase):
         self.assertIsNone(re.search(r"lab-secret|0822455", str(refused.exception)))
         with self.assertRaisesRegex(Refused, "login name"):
             handover.push(LEAF, self.RAW, "Buyer 1")
+
+
+@patch.dict(os.environ, {"NETOPS_STANDARDS_DIR": str(ROOT / "tests/example/standards")})
+class Interrupted(unittest.TestCase):
+    """A Catalyst handover that does not finish, on the emulated command line (no substitute for a spare switch)."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Path(directory.name, "startup-config")
+        self.store.write_text(IOS, encoding="utf-8")
+        self.shell = Shell(Switch(IOS, store=self.store))
+        reviewed_window(self, CATALYST.name, "EMU00000001")
+        self.before = self.configuration(self.shell)
+
+    @staticmethod
+    def configuration(shell):
+        return contract.configuration(shell.run("show running-config"))
+
+    def restarted(self):
+        return Shell(Switch(self.store.read_text(encoding="utf-8")))
+
+    def gate(self, shell, *approval, **options):
+        raw = {"info": shell.run("show version"), "config": shell.run("show running-config")}
+        return handover.push(CATALYST, raw, "buyer", *approval, **options)
+
+    def send(self, *, answered=True):
+        """The job up to the read-back: countdown, lines, and (`answered`) the ones IOS asks about."""
+        write = self.gate(self.shell)["write"]
+        self.shell.run("configure terminal revert timer 5")
+        self.shell.run("end")
+        for change in write["changes"]:
+            self.shell.run("configure terminal")
+            for line in change["parents"] + change["lines"]:
+                answer = self.shell.run(line.replace("<secret handover>", "Example-1"))
+                self.assertNotRegex(answer, r"(?m)^%", line)
+            self.shell.run("end")
+        if answered:
+            self.shell.run("configure terminal")
+            terminal = Terminal(self.shell, lambda _: None)
+            for item in write["confirm"]:
+                terminal.feed(item["command"] + "\r")
+                terminal.feed(item["answer"])
+            self.shell.run("end")
+
+    def test_what_nobody_confirms_is_undone_whole(self):
+        for name, answered, rollback in (
+            ("the read-back fails before the last lines", False, "configure revert now"),
+            ("the job stops after the last line", True, None),
+        ):
+            with (
+                self.subTest(name),
+                patch("lab.devices.ios.emulator.time.monotonic", return_value=0) as clock,
+            ):
+                self.send(answered=answered)
+                self.assertNotEqual(self.configuration(self.shell), self.before)
+                if not answered:
+                    with self.assertRaisesRegex(Refused, "no username admin"):
+                        self.gate(self.shell, verify=True)
+                if rollback:
+                    self.shell.run(rollback)
+                else:
+                    clock.return_value = 301
+                # A read-back that comes too late finds nothing left to keep.
+                self.assertIn("No Rollback", self.shell.run("configure confirm"))
+                self.assertEqual(self.configuration(self.shell), self.before)
+
+    def test_only_a_saved_handover_survives_a_restart(self):
+        self.send()
+        self.assertEqual(self.configuration(self.restarted()), self.before, "during the countdown")
+        self.assertEqual(self.gate(self.shell, verify=True)["status"], "verified running config")
+        self.shell.run("configure confirm")
+        self.assertEqual(self.configuration(self.restarted()), self.before, "confirmed is not saved")
+        self.shell.run("write memory")
+        restarted = self.restarted()
+        self.assertEqual(self.configuration(restarted), self.configuration(self.shell))
+        self.assertEqual(self.gate(restarted, verify=True)["status"], "verified running config")
+
+    @patch("netops.backup.save")
+    def test_a_switch_that_cannot_undo_it_is_refused_before_anything(self, save):
+        for line in ("configure terminal", "no archive", "end"):
+            self.shell.run(line)
+        with self.assertRaisesRegex(Refused, "no configuration archive"):
+            self.gate(self.shell, "0" * 64)
+        save.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
-# Who may use Semaphore and the NetBox intent workflow, as code. The only place membership is decided; nobody is
-# added in either UI.
+# Who may use Semaphore and the NetBox intent workflow, and whose approval counts in Gitea, as code: the only place that
+# says who a person is. After a merge: sh setup.sh access
 #
 # Each person has a daily account and, if they run changes, a separate privileged account:
 #   operator     Task Runner in project "NetOps": read jobs and every writer's `<job> plan`
-#   privileged   Task Runner in projects "NetOps write" (the apply templates) and "NetOps automatic" (imports and
-#                reconciliation, which also run by themselves). Elevating = signing in with this account
+#   privileged   Task Runner in projects "NetOps write" (the apply templates), "NetOps automatic" (imports and
+#                reconciliation, which also run by themselves) and "NetOps actions" (one action on one port, at once and
+#                without an approval: docs/actions.md). Elevating = signing in with this account
 #                (with Okta: a second Okta identity, e.g. jdoe-adm, under a stricter sign-in policy)
 # viewers        Guest (read-only) in project "NetOps"
 #
@@ -12,18 +13,24 @@
 #   operator     group netops-operators: edit ports and VLANs in a branch, Branch preview, Plan push
 #   privileged   group netops-privileged: merge a branch (the approval) and Push
 #
-# services       service accounts, Task Runner in the listed projects (read = NetOps, write = NetOps write).
+# The same names in Gitea: once two of these people may write to a repository (its team in Gitea decides that), a pull
+# request there needs the approval of one of them, not of a service account.
+#
+# services       service accounts, Task Runner in the listed projects (read = NetOps, write = NetOps write and NetOps actions,
+#                act = NetOps actions alone, which is all Node-RED gets: `flows`, added by sh setup.sh flows).
 #                `netbox` starts Plan push / Push from the NetBox device page; who may press them is NetBox's
 #                netops-privileged group. Created with its token by automation/push-setup.sh.
 #
 # Enforced by:
 #   tools/access.py                    every account belongs to one person and one role; operator != privileged
 #   gitops/semaphore/access.tf         assigns exactly these roles (automation/semaphore-objects.sh plan/apply)
-#   automation/semaphore-objects.sh    `plan` refuses while a project has a member that is not listed here
+#   automation/semaphore-objects.sh    names members somebody added in Semaphore; they stay until removed there
 #   tools/netbox_access.py             the NetBox groups hold exactly these accounts (automation/netbox-access.sh)
-# Accounts must exist before they are listed: they appear at first Okta (OIDC) sign-in, or the admin creates the
-# local user. This file assigns roles; it never creates, renames or disables a person's account.
-# Account names are matched case-insensitively.
+#   tools/gitea.py                     these people approve pull requests (automation/gitea-objects.sh)
+# Accounts appear at first Okta (OIDC) sign-in, or the admin creates the local user. This file assigns roles; it never
+# creates, renames or disables a person's account. A listed name without an account is named and holds up nobody else;
+# run `sh setup.sh access` again once it is there. Account names are matched case-insensitively, but a port
+# action takes somebody for a person only when the name is written exactly as here (docs/actions.md).
 people:
   # Lab test identities (closed lab). Replace with real people before production use.
   lab-alice: {operator: lab-alice, privileged: lab-alice-adm}

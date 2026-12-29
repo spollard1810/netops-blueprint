@@ -1,16 +1,27 @@
 ---
-# Send the reviewed lines (write.commands) so that the switch undoes them by itself unless _push.yml confirms them in
-# time (push_minutes, default 5). That also covers a change that cuts the job's own way to the switch.
-#   EOS  one configuration session: a rejected line means nothing was applied. `commit timer` applies it and counts down.
-#   IOS  `configure terminal revert timer` saves the configuration to the switch's archive and counts down first; the lines
-#        are then applied one by one. Without an archive path the switch cannot do this, and the plan refuses.
+# Send the reviewed lines (write.commands) so that the switch puts its old configuration back by itself unless _push.yml confirms
+# them in time. The countdown is as long as the push is large (write.minutes, netops.change.minutes). It also covers a change that
+# cuts the job's own way to the switch.
+#   EOS  one configuration session, which applies nothing until `commit timer`: that comes after the job has seen that the switch
+#        took every line. A session holds the configuration from the moment it was opened, so the commit would take back what
+#        somebody typed since then. The job compares, and does not send over a change.
+#   IOS  `configure terminal revert timer` saves the configuration to the switch's archive and counts down first. Then the blocks
+#        go one by one, each only while the switch still counts. Without an archive path the switch cannot do this, and the
+#        plan refuses.
+#   NX-OS, AOS-CX  no countdown. The plan says so (netops.intent), and what fails stays on the switch, not saved, and is named.
+# push_counting: from here on lines of this job can be on the switch.
 # write.secrets names the passwords the lines need: `<secret tacacs>` becomes the value from OpenBao here and nowhere else,
 # and nothing that holds one is logged.
+- name: Name the length of the countdown
+  ansible.builtin.set_fact:
+    push_wait: "{{ push_minutes | default(write.minutes | default(5)) | int }}"
+
 - name: Say what happens if the connection is lost from here on
+  when: write.minutes is defined or write.restore is defined
   ansible.builtin.debug:
     msg: >-
-      If this job loses the switch now, the switch undoes the change by itself within {{ push_minutes | default(5) }}
-      minutes. Nothing is saved before the job has read the switch back.
+      If this job loses the switch now, the switch puts back everything it had before within {{ push_wait }} minutes, also what
+      somebody else types on it until then. Nothing is saved before the job has read the switch back.
 
 - name: Take the reviewed lines
   ansible.builtin.set_fact:
@@ -31,49 +42,123 @@
     - name: Name the configuration session
       ansible.builtin.set_fact:
         push_session: "netops-{{ now(utc=true).strftime('%Y%m%d%H%M%S') }}"
-    - name: Send the lines in one session with a countdown (eos_command)
+    - name: Put the lines into one session, which applies nothing yet (eos_command)
       arista.eos.eos_command:
         commands: >-
-          {{ ['configure session ' ~ push_session] + push_lines.commands
-             + ['commit timer 00:%02d:00' | format(push_minutes | default(5) | int)] }}
+          {{ ['show running-config', 'configure session ' ~ push_session] + push_lines.commands + ['end', 'show running-config'] }}
       register: push_sent
-      no_log: &quiet "{{ write.private | default(false) or write.secrets | default([]) | length > 0 }}"
-    - name: Require that the switch took the session
+      failed_when: false
+      no_log: true
+    - name: Require that the switch took every line, and that nobody changed it in this moment
       ansible.builtin.assert:
-        that: push_sent.stdout | select('search', '(?m)^% ') | list | length == 0
-        fail_msg: "the switch did not take the change: {{ push_sent.stdout | select('search', '(?m)^% ') | list | join(' ') }}"
+        that:
+          - refused == ''
+          - push_sent.stdout is defined and push_sent.stdout[0] == push_sent.stdout[-1]
+        fail_msg: >-
+          {{ 'the switch did not take the change: ' ~ refused if refused
+             else 'somebody changed the switch in this moment, so nothing was sent; start it again' }}
+      vars:
+        # A switch may repeat what it refuses, a password too.
+        refused: &refused >-
+          {%- set said = namespace(text=answers | join(' ')) -%}
+          {%- for name in write.secrets | default([]) -%}
+          {%- set said.text = said.text | replace((hostvars['localhost'].job_env.TEMPLATE_SECRETS | from_json)[name], '<secret ' ~ name ~ '>') -%}
+          {%- endfor -%}
+          {{- said.text -}}
+        answers: "{{ push_sent.stdout[1:-1] | select('search', '(?m)^% ') | list if push_sent.stdout is defined else [push_sent.msg | default('no answer')] }}"
+    - name: Note when the switch puts its configuration back by itself
+      ansible.builtin.set_fact: &counting
+        push_counting: true
+        push_until: "{{ now().timestamp() | int + push_wait | int * 60 }}"
+    - name: Apply the session with a countdown (eos_command)
+      arista.eos.eos_command:
+        commands:
+          - "configure session {{ push_session }}"
+          - "commit timer {{ '%02d:%02d:00' | format(push_wait | int // 60, push_wait | int % 60) }}"
+      register: push_armed
+    - name: Require that the switch applied it and counts down
+      ansible.builtin.assert:
+        that: push_armed.stdout | select('search', '(?m)^% ') | list | length == 0
+        fail_msg: "the switch did not take the change: {{ push_armed.stdout | select('search', '(?m)^% ') | list | join(' ') }}"
+    - name: Note that all of it is on the switch
+      ansible.builtin.set_fact:
+        push_applied: true
 
 - name: Send on IOS
   when: write.platform == 'ios'
   block:
+    - name: Look for somebody else's countdown (ios_command)
+      cisco.ios.ios_command:
+        commands: [show archive config rollback timer]
+      register: push_idle
+    - name: Require that none is running
+      ansible.builtin.assert:
+        that: push_idle.stdout[0] is search('(?i)no rollback confirmed change')
+        fail_msg: "the switch counts down for somebody else's change, so nothing was sent: {{ push_idle.stdout[0] }}"
+    - name: Note when the switch puts its configuration back by itself
+      ansible.builtin.set_fact: *counting
     - name: Start the countdown (ios_command)
       cisco.ios.ios_command:
-        commands:
-          - show archive config rollback timer
-          - "configure terminal revert timer {{ push_minutes | default(5) | int }}"
-          - end
-          - show archive config rollback timer
+        commands: ["configure terminal revert timer {{ push_wait }}", end, show archive config rollback timer]
       register: push_armed
     - name: Require that the switch counts down
       ansible.builtin.assert:
-        that:
-          - push_armed.stdout[0] is search('(?i)no rollback confirmed change')  # not somebody else's countdown
-          - push_armed.stdout[-1] is not search('(?i)no rollback confirmed change')
+        that: push_armed.stdout[-1] is not search('(?i)no rollback confirmed change')
         fail_msg: "the switch cannot undo a change by itself now, so nothing was sent: {{ push_armed.stdout | join(' ') }}"
-    - name: Send the lines (ios_config)
-      cisco.ios.ios_config:
-        parents: "{{ item.parents if item.parents else omit }}"
-        lines: "{{ item.lines }}"
-        match: none
+    - name: Note that lines are sent from here on
+      ansible.builtin.set_fact:
+        push_sending: true
+    # Not ios_config: that reads the whole running configuration again for every block. When the switch refuses a line the loop
+    # ends, and the step after it says so: Ansible itself would print the line with its password.
+    - name: Send the lines (ios_command)
+      cisco.ios.ios_command:
+        commands: >-
+          {{ ['configure terminal'] + item.parents + item.lines + ['end', 'show archive config rollback timer'] }}
       loop: "{{ push_lines.changes }}"
       loop_control:
         label: "{{ (item.parents + ['(top level)'])[0] }}"
-        break_when: [push_sent is failed]
+        # Ansible asks this on Arista too, where the loop is skipped and there is no answer.
+        break_when: push_sent.stdout is not defined or push_sent.stdout | last is search('(?i)no rollback confirmed change')
       register: push_sent
-      no_log: *quiet
+      failed_when: false
+      no_log: "{{ write.private | default(false) or write.secrets | default([]) | length > 0 }}"
+    - name: Require that the switch took every line
+      ansible.builtin.assert:
+        that: refused == ''
+        fail_msg: "the switch did not take the change: {{ refused }}"
+      vars:
+        refused: *refused
+        answers: "{{ push_sent.results | rejectattr('stdout', 'defined') | map(attribute='msg', default='no answer') | list }}"
+    - name: Require that the switch counted down until the last line
+      ansible.builtin.assert:
+        that: push_sent.results | map(attribute='stdout') | map('last') | select('search', '(?i)no rollback confirmed change') | list | length == 0
+        fail_msg: the switch stopped counting down while the lines were sent, so the rest was not sent
     - name: Send the lines IOS asks about (ios_command)
       when: write.confirm | default([]) | length > 0
       cisco.ios.ios_command:
         commands: "{{ ['configure terminal'] + write.confirm + ['end'] }}"
       register: push_asked
       failed_when: push_asked is failed or push_asked.stdout | default([]) | select('search', '(?m)^% ') | list | length > 0
+
+- name: Send on a switch without a countdown
+  when: write.platform not in ['eos', 'ios']
+  block:
+    - name: Note that lines are sent from here on
+      ansible.builtin.set_fact:
+        push_sending: true
+    - name: Send the lines on NX-OS (nxos_config)
+      when: write.platform == 'nxos'
+      cisco.nxos.nxos_config:
+        parents: "{{ item.parents }}"
+        lines: "{{ item.lines }}"
+      loop: "{{ push_lines.changes }}"
+      loop_control:
+        label: "{{ (item.parents + ['(top level)'])[0] }}"
+    - name: Send the lines on AOS-CX (aoscx_config)
+      when: write.platform == 'aoscx'
+      arubanetworks.aoscx.aoscx_config:
+        parents: "{{ item.parents }}"
+        lines: "{{ item.lines }}"
+      loop: "{{ push_lines.changes }}"
+      loop_control:
+        label: "{{ (item.parents + ['(top level)'])[0] }}"

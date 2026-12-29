@@ -1,5 +1,5 @@
 ---
-# One action on one switch port (jobs port_show, port_description, port_bounce, port_poe, port_cable; docs/actions.md).
+# One action on one switch port (jobs port_show, port_bounce, port_poe, port_cable; docs/actions.md).
 # There is no plan and no approval: netops decides by fixed rules (netops.actions) from the configuration read just now, and
 # refuses with the reason. A change goes the same way as a push: the switch counts down and undoes it by itself unless the
 # job confirms it after reading the switch back (_send.yml, _push.yml).
@@ -20,12 +20,24 @@
       {{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv
          + ['--by=' ~ (started.username | default('')), '--who=' ~ (started.message | default('', true))] }}
   tasks:
+    - name: Let one run at a time change switches
+      ansible.builtin.include_tasks: ../_lock.yml
     - name: Decide with the credentials, and remove their files if anything fails
       block:
         - name: Validate the launch answers against the catalog
           ansible.builtin.include_tasks: ../_survey.yml
           vars:
             survey_job: "{{ secrets_job }}"
+        # A launch may name another playbook than its job has. This one knows no approval, so it must not send what needs one.
+        - name: Require a job of this playbook
+          ansible.builtin.assert:
+            that: catalog.jobs[operation].playbook | default('') == 'automation/write/port.yml'
+            fail_msg: "refused: this is not the playbook of {{ operation }}"
+        - name: Require the controller identity before fetching a change login
+          when: operation != 'port_show'
+          ansible.builtin.assert:
+            that: started.username | default('', true) is match('^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$')
+            fail_msg: No trusted Semaphore task account
         - name: Fetch the device login and tool credentials from OpenBao
           ansible.builtin.include_tasks: ../_secrets.yml
         - name: Name the reviewed target and add it with its login
@@ -54,16 +66,8 @@
       block:
         - name: Change the port
           when: write.changes is defined
-          block:
-            - name: Refuse when running already differs from startup
-              ansible.builtin.include_tasks: _persist.yml
-            - name: Send the lines and require the port to be as it should
-              ansible.builtin.include_tasks: _push.yml
-            - name: Save the description to startup
-              when: write.restore is not defined
-              ansible.builtin.include_tasks: _persist.yml
-              vars:
-                persist_save: true
+          # Off and on again saves nothing, so what somebody else has not saved yet is no reason to refuse it.
+          ansible.builtin.include_tasks: _push.yml
         - name: Start the cable test
           when: write.test is defined
           ansible.netcommon.cli_command:
@@ -90,14 +94,29 @@
         - name: Say what was done
           when: write.show is not defined
           ansible.builtin.debug:
-            msg: "{{ 'nothing to do: the port has this description' if write_plan.converged else write_result.status }}"
+            msg: "{{ write_result.status }}"
+        # Without this note a restart counts as not finished, and a flow leaves the port alone (netops.actions).
+        - name: Note in the port's journal that it worked
+          when: write.action != 'show'
+          ansible.builtin.command:
+            argv: "{{ hostvars['localhost'].job_login + write_argv + ['--done'] }}"
+            chdir: "{{ write_root }}"
+          delegate_to: localhost
+          changed_when: false
+          failed_when: false  # the port is as it should be; only the note is missing
+          register: port_noted
+        - name: Say that the note is missing
+          when: port_noted.rc | default(0) != 0
+          ansible.builtin.debug:
+            msg: >-
+              The port is as it should be, but NetBox did not take the note. After a restart, a flow leaves this port
+              alone until a person has restarted it.
       rescue:
         - name: Note it in the port's journal
           when: write.action != 'show'
           ansible.builtin.command:
-            argv: "{{ write_argv + ['--failed'] }}"
+            argv: "{{ hostvars['localhost'].job_login + write_argv + ['--failed'] }}"
             chdir: "{{ write_root }}"
-          environment: "{{ hostvars['localhost'].job_env }}"
           delegate_to: localhost
           changed_when: false
           failed_when: false

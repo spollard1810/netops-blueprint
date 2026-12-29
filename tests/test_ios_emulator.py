@@ -14,13 +14,14 @@ from lab.devices.ios import contract
 from lab.devices.ios.emulator import Shell, Switch, Terminal
 from netops import collectors, observed, oxidized, sections
 from netops.catalog import definition
+from netops.change import meanwhile
 from netops_inventory.model import inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = (ROOT / "lab/devices/configs/lab-ios1.cfg").read_text(encoding="utf-8")
-STANDARD = yaml.safe_load((ROOT / "standards/platforms/ios.yml").read_text(encoding="utf-8"))[
-    "standard"
-]
+STANDARD = yaml.safe_load(
+    (ROOT / "tests/example/standards/platforms/ios.yml").read_text(encoding="utf-8")
+)["standard"]
 
 
 def send(shell, changes):
@@ -39,7 +40,9 @@ def send(shell, changes):
 class Push(unittest.TestCase):
     def setUp(self):
         self.shell = Shell(Switch(SEED))
-        self.now = sections.parse(sections.owned(self.running(), STANDARD, STANDARD["push"]))
+        self.now = sections.parse("ios", sections.owned(self.running(), STANDARD, STANDARD["push"]))
+        self.agreed = ""
+        self.look()
 
     def running(self):
         return self.shell.run("show running-config")
@@ -58,8 +61,12 @@ class Push(unittest.TestCase):
             "ios", "interfaces", ports, vlans, voice=30, for_push=True
         )
 
-    def plan(self):
-        return sections.plan("ios", STANDARD, self.running(), self.netbox())
+    def look(self):
+        """NetBox looks at the switch, as it does after every push."""
+        self.agreed = sections.settle("ios", STANDARD, self.running(), self.netbox(), self.agreed)
+
+    def plan(self, **more):
+        return sections.plan("ios", STANDARD, self.running(), self.netbox(), self.agreed, **more)
 
     def test_the_imported_baseline_sends_nothing(self):
         self.assertEqual(self.plan()["changes"], [])
@@ -83,6 +90,46 @@ class Push(unittest.TestCase):
         self.assertIsNone(send(self.shell, plan["rollback"]))
         self.assertEqual(contract.configuration(self.running()), before)
 
+    def test_name_servers_share_a_line_and_are_pushed_one_by_one(self):
+        shared = "\nip name-server 192.0.2.20 192.0.2.21\n"
+        self.assertIn(shared, self.running())
+
+        def plan(*servers, **more):
+            intended = self.netbox() + render("ios", "dns", dns={"servers": servers})
+            look = "ios", STANDARD, self.running(), intended, self.agreed
+            return sections.plan(*look, names=["dns"], **more)
+
+        self.assertEqual(plan("192.0.2.20", "192.0.2.21", exact=True)["changes"], [])
+        more = plan("192.0.2.20", "192.0.2.21", "192.0.2.22")["changes"]
+        self.assertEqual(more, [{"parents": [], "lines": ["ip name-server 192.0.2.22"]}])
+        other = "192.0.2.22", "192.0.2.20"
+        change = plan(*other, exact=True)
+        self.assertIsNone(send(self.shell, change["changes"]))
+        self.assertEqual(plan(*other, exact=True)["changes"], [], self.running())
+        self.assertIsNone(send(self.shell, change["rollback"]))
+        self.assertIn(shared, self.running())
+
+    def test_a_banner_pasted_into_a_console_is_the_one_of_the_standard(self):
+        """`^C`, as the switch prints the end of one, would be two characters there: `C` would come into the text."""
+        for text in ("Authorized access only.\nActivity is logged.", "Dial #1, ~2 or |3: 100% yours"):
+            with self.subTest(text):
+                pasted = render("ios", "banner", banner={"login": text}, for_push=True)
+                self.assertIsNone(send(self.shell, [{"parents": [], "lines": pasted.splitlines()}]))
+                self.assertIn("\n" + render("ios", "banner", banner={"login": text}), self.running())
+
+    def test_the_monitor_mode_is_on_before_the_port_asks_anybody(self):
+        port, ready = "GigabitEthernet1/0/5", ["dot1x system-auth-control"]
+        ready += ["aaa authentication dot1x default group radius"]
+        self.assertIsNone(send(self.shell, [{"parents": [], "lines": ready}]))
+        self.now["ports"][port] |= {"mode": "access", "template": "dot1x-monitor"}
+        plan = self.plan()
+        (lines,) = [c["lines"] for c in plan["changes"] if c["parents"] == [f"interface {port}"]]
+        self.assertLess(
+            lines.index("authentication open"), lines.index("authentication port-control auto")
+        )
+        self.assertIsNone(send(self.shell, plan["changes"]))
+        self.assertEqual(self.plan()["changes"], [], self.running())
+
     def test_port_templates_come_change_and_go(self):
         ports = self.now["ports"]
         names = ("GigabitEthernet1/0/1", "GigabitEthernet1/0/5", "GigabitEthernet1/0/6")
@@ -105,18 +152,35 @@ class Push(unittest.TestCase):
         self.assertEqual(contract.configuration(self.running()), before)
 
         send(self.shell, plan["changes"])
+        self.look()
         ports[names[0]]["template"], ports[names[1]]["template"] = "plain", None
         self.assertIsNone(send(self.shell, self.plan()["changes"]))
+        self.look()
         lines = sections.template_lines(self.running(), STANDARD)
         self.assertEqual(lines[names[0]], set(), "plain takes the lines away")
         self.assertIn("mab", lines[names[1]], "without a template they are nobody's business")
 
+        by_hand = [
+            {"parents": [f"interface {names[2]}"], "lines": ["no spanning-tree bpduguard enable"]}
+        ]
+        self.assertIsNone(send(self.shell, by_hand))
+        self.look()
+        plan = self.plan()
+        self.assertEqual(plan["changes"], [])
+        self.assertEqual(
+            plan["left"],
+            [
+                f"interface {names[2]}: the switch has nothing, NetBox spanning-tree bpduguard enable",
+            ],
+        )
+        ports[names[2]]["template"] = "mab"
+        with self.assertRaisesRegex(ValueError, f"changed on the switch and in NetBox.*{names[2]}"):
+            self.plan()
+
     def test_no_port_template_that_could_cut_off_the_switch(self):
         self.now["ports"]["GigabitEthernet1/0/23"]["template"] = "edge"
         with self.assertRaisesRegex(ValueError, "1/0/23 may be the way to this switch"):
-            sections.plan(
-                *("ios", STANDARD, self.running(), self.netbox()), uplinks=["GigabitEthernet1/0/23"]
-            )
+            self.plan(uplinks=["GigabitEthernet1/0/23"])
 
     def test_a_long_vlan_list_reaches_the_switch_and_comes_back(self):
         before = contract.configuration(self.running())
@@ -138,6 +202,33 @@ class Push(unittest.TestCase):
         self.assertIn("vlan 40\n name cameras\n", self.running(), "IOS keeps what it accepted")
         send(self.shell, plan["rollback"])
         self.assertEqual(contract.configuration(self.running()), before)
+
+    def test_a_failed_push_takes_back_only_its_own_lines(self):
+        """What automation/write/_undo.yml does when somebody else types on the switch during a push."""
+        before, shell, somebody = self.running(), self.shell, Shell(self.shell.switch, "bob")
+        self.now["vlans"] |= {40: "cameras", 41: "two words"}
+        self.now["ports"]["GigabitEthernet1/0/2"] |= {"description": "camera 1", "untagged": 40}
+        write = {"changes": self.plan()["changes"]}
+        typed = [
+            {"parents": ["interface GigabitEthernet1/0/6"], "lines": ["description printer", "exit"]},
+            {"parents": [], "lines": ["logging host 192.0.2.77"]},
+        ]
+        others = ["logging host 192.0.2.77", "interface GigabitEthernet1/0/6: description printer"]
+
+        def told():
+            return meanwhile("ios", before, self.running(), write)
+
+        with patch("lab.devices.ios.emulator.time.monotonic", return_value=0) as clock:
+            shell.run("configure terminal revert timer 5")
+            shell.run("end")
+            self.assertIn("% Invalid input", send(shell, write["changes"]))
+            self.assertIsNone(send(somebody, typed))
+            self.assertEqual((told()["others"], told()["ours"][0]), (others, "vlan 40"))
+            self.assertIsNone(send(shell, [{"parents": [], "lines": told()["undo"]}]))
+            self.assertEqual((told()["others"], told()["ours"]), (others, []))
+            shell.run("configure confirm")
+            clock.return_value = 301
+            self.assertEqual(told()["others"], others, "nothing puts it back later")
 
     def test_the_switch_undoes_what_nobody_confirms(self):
         before = contract.configuration(self.running())
@@ -173,11 +264,21 @@ class Push(unittest.TestCase):
         self.assertIn("\narchive\n path flash:a\n maximum 5\n", self.running())
         self.assertEqual(self.plan()["changes"], [])
 
-    def test_a_vtp_server_is_refused_because_its_configuration_hides_the_vlans(self):
+    def test_a_vtp_server_gets_no_vlans_because_its_configuration_hides_them(self):
         self.shell.run("configure terminal")
         self.shell.run("vtp mode server")
         self.shell.run("end")
         self.assertNotIn("\nvlan 10\n", self.running())
+        plan = self.plan()
+        self.assertEqual(plan["changes"], [], "its VLANs do not look as if they were missing")
+        self.assertRegex(plan["know"][-1], "no VLAN is compared or sent.*vtp mode transparent")
+        ports = self.now["ports"]
+        ports["GigabitEthernet1/0/2"]["description"] = "printer"
+        self.assertEqual(
+            self.plan()["changes"],
+            [{"parents": ["interface GigabitEthernet1/0/2"], "lines": ["description printer"]}],
+        )
+        ports["GigabitEthernet1/0/2"]["untagged"] = 30
         with self.assertRaisesRegex(ValueError, "vtp mode transparent"):
             self.plan()
 
@@ -221,6 +322,32 @@ class CommandLine(unittest.TestCase):
                 shell.run(line)
             self.assertEqual(shell.prompt, "unsaved#")
             self.assertEqual(Switch(store.read_text()).hostname, "saved")
+
+    def test_lines_that_differ_without_a_change_are_no_unsaved_change(self):
+        tasks = yaml.safe_load((ROOT / "automation/write/_persist.yml").read_text(encoding="utf-8"))
+        compare = next(t for t in tasks if t["name"] == "Compare running and startup configuration")
+        ignored = compare["block"][0]["cisco.ios.ios_config"]["diff_ignore_lines"]
+
+        def compared(text):  # as ansible.netcommon does it
+            lines = [line.strip() for line in contract.configuration(text)]
+            return [line for line in lines if not any(re.match(pattern, line) for pattern in ignored)]
+
+        certificate = (
+            "crypto pki certificate chain TP-1\n certificate self-signed 01 nvram:IOS-Self-Sig#1.cer\n"
+        )
+        seed = SEED.replace("ntp server", "ntp clock-period 17179869\nntp server", 1)
+        run = Shell(Switch(seed.replace("ip access-list", certificate + "!\nip access-list", 1))).run
+        running, startup = run("show running-config"), run("show startup-config")
+        for line in ("ntp clock-period 17179870\n", " certificate self-signed 01\n", "  0B0500\n"):
+            self.assertIn(line, running)
+            self.assertNotIn(line, startup)
+        self.assertEqual(compared(running), compared(startup))
+        for line in ("configure terminal", "ntp server 192.0.2.99", "end"):
+            run(line)
+        self.assertNotEqual(compared(run("show running-config")), compared(startup))
+        run("write memory")
+        self.assertIn("nvram:IOS-Self-Sig#1.cer\n", run("show startup-config"))
+        self.assertEqual(compared(run("show running-config")), compared(run("show startup-config")))
 
     def test_a_read_only_account_reads_everything_and_changes_nothing(self):
         shell = Shell(self.switch, "netops-ro", write=False)

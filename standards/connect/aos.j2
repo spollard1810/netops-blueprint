@@ -1,0 +1,22 @@
+{# ArubaOS-Switch (2530, 2930, 3810). No syslog line: this platform does not know its messages yet (deploy/compose/syslog/syslog-ng.conf). #}
+{% if part == 'note' %}
+Stop if the switch has the user {{ user }} already, or if "show snmpv3 enable" does not say Yes: turning SNMPv3 on is its owner's decision.
+SNMP then answers every address that reaches the switch and knows the passwords: let only {{ server }} reach UDP 161 at the firewall.
+It does not report changes: they show after the next hourly backup.
+{% elif part == 'look' %}
+show snmpv3 enable
+show snmpv3 user
+{% elif part == 'add' %}
+configure
+snmpv3 user {{ user }} auth sha {{ 'snmp-auth' | secret }} priv aes {{ 'snmp-priv' | secret }}
+snmpv3 group operatorauth user {{ user }} sec-model ver3
+exit
+{% elif part == 'check' %}
+show snmpv3 user
+show snmpv3 group
+{% else %}
+configure
+no snmpv3 group operatorauth user {{ user }} sec-model ver3
+no snmpv3 user {{ user }}
+exit
+{% endif %}

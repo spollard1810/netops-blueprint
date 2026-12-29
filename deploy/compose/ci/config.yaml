@@ -11,13 +11,8 @@ runner:
   # Workflows use shell steps only; never download Node.js or actions.
   node_download: false
   envs:
-    # Where workflows reach Gitea from inside the platform network, and the observed-state repository.
+    # Where workflows reach Gitea.
     NETOPS_GITEA: http://gitea:3000
-    NETOPS_OBSERVED_REPO: network/observed-state
-    UV_CACHE_DIR: /data/cache/uv
-    UV_PYTHON_INSTALL_DIR: /data/cache/python
-    UV_PYTHON_PREFERENCE: only-managed
-    UV_LINK_MODE: copy
 cache:
   enabled: false
 host:

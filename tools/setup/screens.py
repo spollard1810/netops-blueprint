@@ -136,7 +136,7 @@ class Onboarding(App):
         except Exception as error:  # the step says what is wrong; the screen stays usable
             fields, trouble = [], steps.problem_text(error)
         await body.query(LoadingIndicator).remove()
-        kept = self.session.answers.get(step.id, {})
+        kept = {} if isinstance(step, steps.Safety) else self.session.answers.get(step.id, {})
         values = values or {}
         form = [self.table(*reference)] if reference else []
         for field in fields:
@@ -159,10 +159,10 @@ class Onboarding(App):
             self.call_after_refresh(body.scroll_end, animate=False)
         if result and result.ok:
             self.query_one("#next").focus(scroll_visible=False)
-        elif not result and (
-            inputs := [w for w in body.query("Input, Select, SelectionList") if w.display]
-        ):
-            inputs[0].focus()
+        elif inputs := [w for w in body.query("Input, Select, SelectionList") if w.display]:
+            inputs[0].focus(
+                scroll_visible=not result
+            )  # after a refusal, too: what is typed then goes there
         self.busy = False
 
     @staticmethod
@@ -220,6 +220,7 @@ class Onboarding(App):
     # --- acting ------------------------------------------------------------------------------------------------------
 
     @on(Select.Changed)
+    @on(Input.Changed, "#field-folder")
     def changed(self):
         if not self.busy:
             self.conditions()

@@ -1,7 +1,12 @@
+"""Where a camera is, by the rules of NetOps > Endpoints (endpoints.locate). Rules only: `reader` is the connector that reads
+Netdisco's database (connectors/netdisco), and `sample` is a made-up answer to use instead.
+"""
+
 import os
 import re
 from datetime import UTC, datetime
-from itertools import batched
+
+from . import endpoints
 
 
 def mac(value):
@@ -15,123 +20,93 @@ def mac(value):
     return ":".join(compact[i : i + 2] for i in range(0, 12, 2))
 
 
-def query(sql, params):
-    import psycopg
-    from psycopg.rows import dict_row
-
-    with psycopg.connect(
-        os.environ["NETDISCO_DSN"],
-        connect_timeout=4,
-        row_factory=dict_row,
-        options="-c default_transaction_read_only=on -c statement_timeout=4000",
-    ) as conn:
-        return conn.execute(sql, params).fetchall()
-
-
-def resolve_addresses(addresses, sample=None):
+def resolve_addresses(addresses, sample=None, reader=None):
     """Return all recent active bindings for exact IPs, including conflicts across VRFs."""
     if not addresses:
         return {}
-    if sample is not None:
-        rows = sample.get("bindings", [])
-    else:
-        rows = query(
-            """SELECT DISTINCT host(ip) AS ip, mac::text AS mac FROM node_ip
-            WHERE ip=ANY(%s::inet[]) AND active IS TRUE
-            AND time_last AT TIME ZONE %s BETWEEN now()-make_interval(secs => %s) AND now()""",
-            (
-                sorted(addresses),
-                os.getenv("NETDISCO_TIMEZONE", "UTC"),
-                int(os.getenv("MAC_MAX_AGE", "900")),
-            ),
-        )
     result = {}
-    for row in rows:
+    for row in reader.bindings(addresses) if sample is None else sample.get("bindings", []):
         if row["ip"] in addresses:
             result.setdefault(row["ip"], set()).add(mac(row["mac"]))
     return result
 
 
-def sightings(keys, devices, sample=None, *, fleet=False):
-    """One bounded read for the whole fleet. Prioritize fresh active rows only for camera status."""
-    grouped = {key: [] for key in keys}
-    if not grouped:
-        return grouped
-    switches = {d.address: d for d in devices if d.address}
-    wireless = {d.address for d in devices if d.platform in {"aruba-wlc", "aruba-ap"}}
-    transit = {(d.address, port) for d in devices for port in d.transit_ports}
-    now = datetime.now(UTC)
-    max_age = int(os.getenv("MAC_MAX_AGE", "900"))
-    limit = 2 if fleet else 30
+def _dated(row):
+    seen = endpoints.moment(row["seen"])
+    if seen.utcoffset() is None:
+        raise ValueError("Netdisco observation needs an explicit time zone")
+    return {**row, "seen": seen.astimezone(UTC)}
+
+
+def sightings(cameras, devices, sample=None, reader=None):
+    """{MAC: (where it is or was last, or None; what a person should know about that)}.
+
+    `cameras`: {MAC: the IP address its recorder has for it, or None}. `devices`: the switches and controllers that count.
+    """
+    switches = {device.address: device for device in devices if device.address}
+    if not cameras:
+        return {}
     if sample is not None:
-        for row in sample["nodes"]:
-            key = mac(row["mac"])
-            if key in grouped and row["switch"] in switches:
-                grouped[key].append({**row, "mac": key})
+        rows = [{"vlan": None, **row, "mac": mac(row["mac"])} for row in sample["nodes"]]
+        current = [row for row in rows if row["active"]]
+        around = {"uplinks": set(), "doubtful": set(), "announced": {}, "own": set()}
     else:
-        zone = os.getenv("NETDISCO_TIMEZONE", "UTC")
-        sql = """SELECT requested.mac::text AS mac, observed.*
-            FROM unnest(%s::macaddr[]) AS requested(mac)
-            CROSS JOIN LATERAL (
-                SELECT host(n.switch) AS switch, n.port, n.vlan, n.active, n.time_last AT TIME ZONE %s AS seen,
-                       coalesce(p.is_uplink, false) AS uplink
-                FROM node n LEFT JOIN device_port p ON p.ip=n.switch AND p.port=n.port
-                WHERE n.mac=requested.mac AND n.switch=ANY(%s::inet[])
-                ORDER BY (%s AND (coalesce(p.is_uplink, false)
-                                  OR (host(n.switch)||'/'||n.port)=ANY(%s::text[]))),
-                         (%s AND n.active IS TRUE AND n.time_last AT TIME ZONE %s
-                          BETWEEN %s::timestamptz - make_interval(secs => %s) AND %s) DESC NULLS LAST,
-                         n.time_last DESC NULLS LAST, n.switch, n.port, n.vlan LIMIT %s
-            ) AS observed"""
-        allowed = list(switches)
-        excluded = [f"{ip}/{port}" for ip, port in transit]
-        for batch in batched(grouped, 500):
-            params = (
-                list(batch),
-                zone,
-                allowed,
-                fleet,
-                excluded,
-                fleet,
-                zone,
-                now,
-                max_age,
-                now,
-                limit,
-            )
-            for row in query(sql, params):
-                grouped[row["mac"]].append(row)
-    for rows in grouped.values():
-        for row in rows:
-            device = switches[row["switch"]]
-            row["device"] = device.name
-            row["site"] = device.site
-            if row["switch"] in wireless:
-                row["attachment"] = "wireless"
-            elif row.pop("uplink", False) or (row["switch"], row["port"]) in transit:
-                row["attachment"] = "transit"
-            seen = row["seen"]
-            if isinstance(seen, str):
-                seen = datetime.fromisoformat(seen)
-            if seen is not None and seen.utcoffset() is None:
-                raise ValueError("Netdisco observation needs an explicit time zone")
-            row["seen"] = seen.astimezone(UTC).isoformat() if seen else None
-            age = (now - seen).total_seconds() if seen else None
-            row["stale"] = age is None or age < 0 or age > max_age
-        # SQL bounds the result, but an outer query does not guarantee subquery ordering.
-        rows.sort(
-            key=lambda r: (
-                not fleet or r.get("attachment") != "transit",
-                bool(fleet and r["active"] and not r["stale"]),
-                r["seen"] or "",
-            ),
-            reverse=True,
-        )
-        del rows[limit:]
-    return grouped
+        fields = reader.load_mapping()
+        current = reader.records(reader.read(fields)[0], fields)
+        around = reader.topology()
+    uplinks = around["uplinks"] | {(d.address, port) for d in devices for port in d.transit_ports}
+    # Cameras announce themselves like switches do. A neighbor that is one of these cameras is no reason for doubt.
+    known = {*cameras, *cameras.values()}
+    doubtful = {
+        place for place in around["doubtful"] if not around["announced"].get(place, set()) & known
+    }
+    places = endpoints.locate(
+        [_dated(row) for row in current if row["switch"] in switches], uplinks, around["own"], doubtful
+    )
+    lost = cameras.keys() - places.keys()
+    if sample is None:
+        rows = reader.earlier(lost, fields) if lost else []
+    last = {}
+    # On no port now: the newest port it was on. One to another switch says only that it was somewhere behind that.
+    for row in sorted(
+        (_dated(row) for row in rows if row["mac"] in lost and row["switch"] in switches),
+        key=lambda row: ((row["switch"], row["port"]) not in uplinks, row["seen"]),
+    ):
+        last[row["mac"]] = row
+    found = {}
+    for key in cameras:
+        row, issues = places.get(key) or last.get(key), []
+        device = row and switches[row["switch"]]
+        wireless = device and device.platform in {"aruba-wlc", "aruba-ap"}
+        if row and not wireless and (row["switch"], row["port"]) in uplinks:
+            row, issues = None, ["transit observation only"]
+        if row:
+            age = (datetime.now(UTC) - row["seen"]).total_seconds()
+            row = {
+                "switch": row["switch"],
+                "port": row["port"],
+                "vlan": row["vlan"],
+                "device": device.name,
+                "site": device.site,
+                "seen": row["seen"].isoformat(),
+                "active": key in places,
+                "stale": not 0 <= age <= int(os.getenv("NETDISCO_MAX_AGE", "2400")),
+            }
+        if wireless:
+            row["attachment"] = "wireless"
+            issues.append("wireless association, not a switch port")
+        if not row or not row["active"] or row["stale"]:
+            issues.append("no recent MAC observation")
+        elif "places" in places[key]:
+            issues.append("multiple active locations")
+        elif not wireless:
+            why = places[key].get("why", ())
+            issues += [reason for reason in (endpoints.NEIGHBOR, endpoints.SHARED) if reason in why]
+        found[key] = row, issues
+    return found
 
 
-def port_power(rows, devices, sample=None):
+def port_power(rows, devices, sample=None, reader=None):
     """Netdisco polls the switch over SNMP. Power belongs to a port, never to a MAC."""
     allowed = {d.address for d in devices if d.address}
     ports = {
@@ -144,16 +119,5 @@ def port_power(rows, devices, sample=None):
     }
     if not ports:
         return {}
-    if sample is not None:
-        readings = sample.get("port_power", [])
-    else:
-        addresses, names = zip(*ports, strict=True)
-        readings = query(
-            """SELECT host(p.ip) AS switch, p.port, p.status,
-                      d.last_discover AT TIME ZONE %s AS discovery
-               FROM unnest(%s::inet[],%s::text[]) AS requested(ip,port)
-               JOIN device_port_power p USING (ip,port)
-               LEFT JOIN device d ON d.ip=p.ip""",
-            (os.getenv("NETDISCO_TIMEZONE", "UTC"), list(addresses), list(names)),
-        )
+    readings = reader.power(ports) if sample is None else sample.get("port_power", [])
     return {(p["switch"], p["port"]): p for p in readings if (p["switch"], p["port"]) in ports}

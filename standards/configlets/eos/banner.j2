@@ -1,4 +1,4 @@
-{% if banner is defined and banner.login is defined %}
+{% if (banner | default({})).login %}
 banner login
 {{ banner.login }}
 EOF

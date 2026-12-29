@@ -18,6 +18,7 @@ def register(job):
     scope = cmd.add_mutually_exclusive_group(required=True)
     scope.add_argument("--facts", type=Path)
     scope.add_argument("--asset", help="one switch of an approved wave; applied by automation/write")
+    cmd.add_argument("--ticket", help="the change ticket; it must be the policy's")
     change.writer_arguments(cmd)
     job("refresh", target=True)
     job("discover")
@@ -52,6 +53,7 @@ def run(args, devices, device):
                         change.observations(args),
                         args.approve,
                         verify=args.verify,
+                        ticket=args.ticket,
                     )
                 )
     return 0

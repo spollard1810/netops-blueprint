@@ -6,6 +6,9 @@ dependencies = [
   "PyYAML==6.0.4",
   "requests==2.34.2",
   "defusedxml==0.7.1",
+  # Checks the values of the configuration standard (netops_inventory/contexts.py); NetBox has the same versions.
+  "Jinja2==3.1.6",
+  "jsonschema==4.26.0",
 ]
 
 [project.optional-dependencies]

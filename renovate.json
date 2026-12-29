@@ -1,7 +1,7 @@
 {
   "extends": [
     "config:recommended",
-    ":pinDigests"
+    "docker:pinDigests"
   ],
   "automerge": false,
   "prConcurrentLimit": 2,
@@ -27,13 +27,13 @@
   },
   "customManagers": [
     {
-      "description": "Galaxy collection pins in automation/collections.yml: {name: ns.coll, version: x.y.z}",
+      "description": "Galaxy collection pins in automation/collections.yml: {name: ns.coll, version: x.y.z, files: checksum}. The checksum is for whoever reviews the change: galaxy.sh refuses the new version until it is entered.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^automation/collections\\.yml$/"
       ],
       "matchStrings": [
-        "\\{name: (?<depName>[a-z0-9_]+\\.[a-z0-9_]+), version: (?<currentValue>[^,}\\s]+)\\}"
+        "\\{name: (?<depName>[a-z0-9_]+\\.[a-z0-9_]+), version: (?<currentValue>[^,}\\s]+)"
       ],
       "datasourceTemplate": "galaxy-collection"
     },
@@ -49,13 +49,24 @@
       "datasourceTemplate": "docker"
     },
     {
+      "description": "An image that several services of one file share: x-NAME-image: &NAME-image image:tag@digest",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^deploy/compose/services/.+\\.yaml$/"
+      ],
+      "matchStrings": [
+        "&\\S+ (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "Restic container pin (tag and digest) in tools/setup/upkeep.py",
       "customType": "regex",
       "managerFilePatterns": [
         "/^tools/setup/upkeep\\.py$/"
       ],
       "matchStrings": [
-        "RESTIC_IMAGE = \"(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "RESTIC_IMAGE = \\(?\\s*\"(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     },
@@ -96,10 +107,25 @@
     {
       "description": "Semaphore server and runner image must always be the same version.",
       "matchPackageNames": [
-        "semaphoreui/semaphore",
-        "semaphoreui/runner"
+        "semaphoreui/semaphore-community",
+        "semaphoreui/runner-community"
       ],
       "groupName": "semaphore"
+    },
+    {
+      "description": "The tag is the version of NetBox and then that of its image, v4.7-5.1.2. Without this only the first is compared.",
+      "matchPackageNames": [
+        "netboxcommunity/netbox"
+      ],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)$"
+    },
+    {
+      "description": "Gitea and the runner of its jobs: a new runner can need a newer Gitea (validate.sh pins check).",
+      "matchPackageNames": [
+        "docker.gitea.com/gitea",
+        "docker.gitea.com/runner"
+      ],
+      "groupName": "gitea"
     },
     {
       "description": "uv in pyproject.toml and the uv image in Dockerfiles move together (validate.sh pins check).",
@@ -108,6 +134,31 @@
         "ghcr.io/astral-sh/uv"
       ],
       "groupName": "uv"
+    },
+    {
+      "description": "The push job and NetBox use the same hier-config, and netbox-config-diff accepts one version only: moved by hand, in both files, when that plugin allows it (validate.sh pins check).",
+      "matchPackageNames": [
+        "hier-config"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Node-RED's e-mail block asks for this version itself; package.json only repeats it for npm ci (deploy/compose/nodered/Dockerfile).",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "These registries do not say how old an image is, and minimumReleaseAge would hold its updates back for ever. Look at the date of the release before you merge.",
+      "matchPackageNames": [
+        "docker.gitea.com/**",
+        "ghcr.io/**"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     }
   ]
 }

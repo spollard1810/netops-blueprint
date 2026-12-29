@@ -25,15 +25,28 @@ class Approval(unittest.TestCase):
             ({"joe"}, "jane-adm", True),
             ({"jane"}, "jane-adm", False),
             ({"joe", "Jane"}, "jane-adm", False),
-            ({"admin"}, "admin", False),
-            ({"admin"}, "ann-adm", True),
+            ({"joe", "ann"}, "Jane-Adm", True),
         ):
             with self.subTest(authors=authors, approver=approver):
                 self.assertEqual(self.ask(authors, approver) == "", allowed)
-        self.assertIn("same_person", self.ask({"jane"}, "jane-adm"), "names the way out")
 
-    def test_a_pilot_with_one_person(self):
-        self.assertEqual(self.ask({"jane"}, "jane-adm", "same_person"), "")
+    def test_an_account_nobody_is_listed_with_neither_approves_nor_prepares(self):
+        """Whoever knows the shared password of `admin` would be a second person to themselves."""
+        for authors, approver, why in (
+            ({"joe"}, "admin", "admin is no privileged account"),
+            ({"admin"}, "admin", "admin is no privileged account"),
+            ({"joe"}, "ann", "ann is no privileged account"),  # her daily account
+            ({"admin"}, "ann-adm", "admin worked in this branch and is not in"),
+            ({"joe", "netops-write"}, "ann-adm", "netops-write worked in this branch"),
+        ):
+            with self.subTest(authors=authors, approver=approver):
+                self.assertIn(why, self.ask(authors, approver))
+
+    def test_a_setting_or_missing_identity_cannot_waive_review(self):
+        with self.assertRaisesRegex(ValueError, "second_person"):
+            self.ask({"jane"}, "jane-adm", "same_person")
+        for authors, approver in ((set(), "reviewer"), ({""}, "reviewer"), ({"jane"}, "")):
+            self.assertIn("cannot identify", self.ask(authors, approver))
 
     def test_a_typing_error_opens_nothing(self):
         with self.assertRaisesRegex(ValueError, "change_approval"):

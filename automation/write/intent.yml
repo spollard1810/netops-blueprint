@@ -1,21 +1,30 @@
 ---
-# Push to switches (jobs: intent, handover, firmware). Started from NetBox (Plan push / Push) or Semaphore.
+# Push to switches (jobs: intent, handover, firmware, identity, bootstrap). Started from NetBox (Plan push / Push) or Semaphore.
 #   switches  names, comma separated, in the order they are changed; one is the usual case
 #   blocks    what to push: empty for NetBox's ports and VLANs (standards/platforms/<platform>.yml `push`), or blocks of the
 #             standard that the platform file offers: ntp,snmp
 #   passwords `again` also sends lines with a password that are there already (a password was changed in OpenBao)
+#   exact     `yes` makes chosen blocks exactly like the standard. Otherwise comes what is missing or was changed in the
+#             standard; what somebody changed on the switch by hand stays as it is and is listed (netops.sections)
+#   change    number of a merged NetBox branch: only the ports and VLANs it changed; empty for everything that waits
 #   step      only firmware: copy or install (netops.firmware, _firmware.yml)
 #   owner     only handover: the login name of the new owner (netops.handover)
+#   asset, ticket, site_id   identity and bootstrap: one switch, the change ticket, and the site policy (netops.provision,
+#             netops.bootstrap)
 #   approval  empty: only plan. It reads every switch with the read-only login, asks NetBox what the blocks should be and
 #             prints the exact lines per switch plus one SHA256 over all of them.
 #             That SHA256: every switch is planned again and all must come out the same, or nothing is sent.
 # Then the switches are changed one after another. After the first, the job waits a minute and looks at it again. It stops at
 # the first switch that does not work; those after it are not touched.
-# Per switch (_change.yml): archive the old configuration; send only those lines; log in again and read the switch back, which must match
-# NetBox; save running to startup and require startup to match (_persist.yml). A switch with unsaved changes is refused.
-# The switch itself undoes the change unless the job confirms it within five minutes, which it does only after reading the
+# Sending needs a reviewed change window for every switch named. More than one switch: at most five, each window with its
+# own `failure_domain` and all with the same `stop_owner`; otherwise nothing is sent (netops.intent).
+# Per switch (_change.yml): archive the old configuration; send only those lines; log in again and read the switch back, which must have
+# what was planned; save running to startup and require startup to match (_persist.yml); tell NetBox what the switch has now. A
+# switch with unsaved changes is refused.
+# The switch itself puts its old configuration back unless the job confirms the change in time, which it does only after reading the
 # switch back (_send.yml, _push.yml). So a rejected line, a wrong result and a push that cuts the job's own way to the switch
-# all end with the configuration from before.
+# all end without the change. What somebody else types on the switch meanwhile stays and is not saved; only a switch the job has
+# lost puts that back too (_undo.yml).
 - name: Name the switches
   hosts: localhost
   connection: local
@@ -30,8 +39,10 @@
     # Without an approval digest the run only plans: read-only credentials (devices/read).
     secrets_plan: "{{ approval | default('') == '' }}"
     write_argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[secrets_job].argv }}"
-    names: "{{ switches.split(',') | unique }}"
+    names: "{{ (switches | default(asset)).split(',') | unique }}"
   tasks:
+    - name: Let one run at a time change switches
+      ansible.builtin.include_tasks: ../_lock.yml
     - name: Name them with the credentials, and remove their files if anything fails
       block:
         - name: Validate the launch answers against the catalog
@@ -69,16 +80,31 @@
   tasks:
     - name: Plan, and keep the reason when that is refused
       block:
+        # Without it libssh says only that it does not know the key.
+        - name: Look for the host key a person verified
+          ansible.builtin.command:
+            argv: [ssh-keygen, -F, "{{ ansible_host }}", -f, "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"]
+          delegate_to: localhost
+          register: verified_key
+          changed_when: false
+          check_mode: false
+          failed_when: false
+        - name: Require that key
+          ansible.builtin.assert:
+            that: verified_key.rc == 0
+            fail_msg: "no verified SSH host key of it: sh setup.sh push-login FILE (docs/intent-push.md, Set up)"
+            quiet: true
         - name: Capture the device state
           ansible.builtin.include_tasks: _observe.yml
+          vars:
+            write_hosts: "{{ [inventory_hostname] + write_peers }}"
         - name: Let netops compare the switch with NetBox
           ansible.builtin.include_tasks: _gate.yml
         - name: Keep the plan
           ansible.builtin.set_fact:
             write_plan: "{{ write_result }}"
-        - name: Refuse when running already differs from startup
+        - name: Check startup even when running already matches intent
           ansible.builtin.include_tasks: _persist.yml
-          when: not write_result.converged
           vars:
             write: "{{ write_result.write }}"
       rescue:
@@ -102,7 +128,15 @@
       {%- for plan in plans -%}
       {%- set _ = out.update({plan.write.asset: {'converged': plan.converged, 'send': plan.send.splitlines(),
                                                  'rollback': plan.rollback.splitlines()}
-                                                | combine({'look at': plan.left} if plan.left else {})}) -%}
+                                                 | combine({'window': plan.plan.window} if plan.plan.window is defined else {})
+                                                 | combine({'goes': plan.goes} if plan.goes else {})
+                                                 | combine({'know': plan.know} if plan.know else {})
+                                                 | combine({'look at': plan.left} if plan.left else {})
+                                                 | combine({'approved in NetBox': plan.plan.approved} if plan.plan.approved is defined else {})}) -%}
+      {%- if plan.write.minutes is defined and not plan.converged -%}
+      {%- set _ = out[plan.write.asset].update({'countdown': plan.write.minutes ~ ' minutes unless the job confirms the change. If the job '
+          ~ 'loses the switch before that, the switch puts back everything it had before, also what somebody else has typed since'}) -%}
+      {%- endif -%}
       {%- endfor -%}
       {{ out }}
   tasks:
@@ -110,7 +144,10 @@
       block:
         - name: Publish the plan and the digest the push must supply
           ansible.builtin.debug:
-            msg: "{{ {'switches': lines, 'refused': refused} | combine({} if refused else {'sha256': digest}) }}"
+            msg: >-
+              {{ {'switches': lines, 'refused': refused}
+                 | combine({} if refused else {'sha256': digest})
+                 | combine({'revision': plans[0].plan.revision} if plans and plans[0].plan.revision is defined else {}) }}
         - name: Stop when one of them cannot be changed
           ansible.builtin.assert:
             that: not refused
@@ -119,6 +156,17 @@
           ansible.builtin.assert:
             that: approval | default('') == '' or approval == digest
             fail_msg: "refused: a switch, NetBox or the changes moved since the plan; plan again"
+        # Only the names go through the loop: Ansible prints every item, and a plan can hold a password that is taken away.
+        - name: Require every reviewed window to be open before starting the batch
+          when: approval | default('') != ''
+          ansible.builtin.assert:
+            that:
+              - window.start is defined
+              - window.start <= now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%f+00:00') < window.end
+            fail_msg: "refused: outside change window for {{ item }}{{ ' (' ~ window.ticket ~ ')' if window else '' }}"
+          loop: "{{ plans | map(attribute='write.asset') | list }}"
+          vars:
+            window: "{{ hostvars[item].write_plan.plan.window | default({}) }}"
       rescue: *cleaned
 
 - name: Change the switches one by one
@@ -139,13 +187,20 @@
 
     - name: Change the switch, and remove the credential files if anything fails
       block:
+        # Ansible stops by itself after a failed switch. How it counts one it has lost depends on its version.
+        - name: Require that every switch before this one is finished
+          ansible.builtin.assert:
+            that: moving[:moving.index(inventory_hostname)] | map('extract', hostvars) | rejectattr('write_finished', 'defined') | list | length == 0
+            fail_msg: a switch before this one is not finished
         - name: Refuse when running already differs from startup
           ansible.builtin.include_tasks: _persist.yml
         - name: Do what was planned
           ansible.builtin.include_tasks: "{{ write.how | default('_change.yml') }}"
         - name: Show the verified result
           ansible.builtin.debug:
-            msg: "{{ write_result | combine({'saved': true, 'backup': write_backup, 'still to do': later}) }}"
+            msg: >-
+              {{ write_result | combine({'saved': persist_others | default([]) | length == 0, 'backup': write_backup, 'still to do': later})
+                 | combine({'typed by somebody else': persist_others} if persist_others | default([]) else {}) }}
 
         - name: Look at the first switch again before the others follow
           when: later | length > 0 and inventory_hostname == moving[0]
@@ -161,6 +216,9 @@
               ansible.builtin.include_tasks: _gate.yml
               vars:
                 gate_flags: ['--verify']
+        - name: Note that this switch is finished
+          ansible.builtin.set_fact:
+            write_finished: true
       rescue:
         - name: Remove credential files
           ansible.builtin.include_tasks: ../_secrets_clean.yml
@@ -168,7 +226,9 @@
             secrets_dir: "{{ hostvars['localhost'].secrets_dir | default({}) }}"
         - name: Report what failed
           ansible.builtin.fail:
-            msg: "refused: {{ inventory_hostname }}: {{ why }}{{ '. Not touched: ' ~ later | join(', ') if later else '' }}"
+            msg: >-
+              refused: {{ inventory_hostname }}: {{ why }}{{ '. ' ~ write_state if write_state is defined else '' }}{{ '. Not touched: ' ~ later | join(', ') if later else '' }}{{
+              '. Stop owner: ' ~ write_plan.plan.window.stop_owner if write_plan.plan.window.stop_owner is defined else '' }}
 
 - name: Remove credential files
   hosts: localhost

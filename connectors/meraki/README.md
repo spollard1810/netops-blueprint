@@ -26,9 +26,10 @@ values:
 1. In the dashboard: **Organization > Settings > Dashboard API access** on.
 2. An administrator account with **read-only** organization access, used by nobody else. Signed in as it: **My profile > API
    access > Generate**. Everything that account may see is offered for import.
-3. Store the key at `meraki/read` in OpenBao, field `api_key`.
-4. Look first: Semaphore job `onboard_meraki_check`. Then `sh setup.sh onboard`, step **Start**, again: it turns on the hourly
-   import because the key is there.
+3. `sh setup.sh onboard`, screen **Cisco Meraki**: enter the key. It is tried, says how many devices it sees, and is stored in
+   OpenBao (`meraki/read`).
+4. Look at what would come: Semaphore job `onboard_meraki_check`. Then the screens **Import and compare**, where you say how many
+   devices you expect, and **Start**, which turns on the hourly import.
 
 The server must reach `api.meraki.com` on TCP 443 (another address for China, Canada, India and US government: field `url`).
 
@@ -39,7 +40,7 @@ The server must reach `api.meraki.com` on TCP 443 (another address for China, Ca
 
 ## Changing the key
 
-Generate a second key in the same account, store it, run `onboard_meraki_check`, then revoke the first.
+Generate a second key in the same account, enter it on the same screen, then revoke the first.
 
 ## Checked against
 

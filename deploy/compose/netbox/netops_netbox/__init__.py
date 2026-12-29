@@ -7,7 +7,9 @@
                 with the push job; its FILTERS are the Jinja filters the standard's configlets use
   preview.py    branch preview: the lines a push would send, from the last observed config (no device login)
   compare.py    where NetBox and what Netdisco read disagree, and the cables the devices report
-  follow.py     takes over what somebody changed on a switch by hand (ports, VLANs), never over an unpushed change here
+  follow.py     looks at each switch's newest backup: its ports and VLANs, and what somebody changed on it by hand
+  proposals.py  branches NetBox makes for a person: the baseline of a switch, what was changed on switches, descriptions
+                for ports
   home.py       NetOps > Start: what needs attention, what changed, and the everyday tasks
   compliance.py re-runs netbox-config-diff's compliance when the observed configs, the standard or a branch merge
                 change what it compares (no schedule)
@@ -18,8 +20,8 @@
   template_content.py  the buttons on the pages of switches, ports and merged branches
   migrations/   the tables, and registers the scripts in deploy/compose/netbox/scripts/netops.py
 
-Settings (deploy/compose/netbox/plugins.py): semaphore_internal, semaphore_url, semaphore_token_file,
-observed_source, standards_source, compliance_name_template.
+Settings (deploy/compose/netbox/plugins.py): semaphore_internal, semaphore_url, semaphore_token_file, backup_trigger,
+health_internal, web_ports, observed_source, standards_source, compliance_name_template.
 """
 
 from netbox.plugins import PluginConfig
@@ -40,6 +42,10 @@ class NetOpsConfig(PluginConfig):
     max_version = "4.7.99"
     required_settings = ["semaphore_internal", "semaphore_url", "semaphore_token_file"]
     default_settings = {
+        "backup_trigger": "http://oxidized:8889",
+        "health_internal": "http://health:8080",
+        # The pages of this server beside NetBox, by the port Caddy serves each on when it has no names of its own.
+        "web_ports": {"gitea": 8002, "semaphore": 8003, "health": 8006},
         "observed_source": "Observed state",
         "standards_source": "Standards",
         "compliance_name_template": "standard/{{ object.name }}.cfg",
@@ -48,11 +54,12 @@ class NetOpsConfig(PluginConfig):
 
     def ready(self):
         super().ready()
-        from . import approval, compliance, guard, jobs  # noqa: F401 - jobs registers the endpoint sync
+        from . import approval, compliance, follow, guard, jobs  # noqa: F401 - jobs registers the endpoint sync
 
-        approval.connect()
         guard.connect()
+        follow.connect()
         compliance.connect()
+        approval.connect()  # last: looking at the switches takes a while, and the branch can still be edited meanwhile
 
 
 config = NetOpsConfig

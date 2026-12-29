@@ -15,10 +15,11 @@ SECRET = re.compile("community|credential|password|secret|snmpv3", re.I)
 
 def authentication(secret):
     """How a request signs in: {"key"} (an API key, platform 2026.4.1 or later) or {"username", "password"}."""
-    if set(secret) == {"key"}:
-        return {"headers": {"Authorization": "Bearer " + secret["key"]}}
-    if set(secret) == {"username", "password"}:
-        return {"auth": (secret["username"], secret["password"])}
+    if secret and all(isinstance(value, str) and value.strip() for value in secret.values()):
+        if set(secret) == {"key"}:
+            return {"headers": {"Authorization": "Bearer " + secret["key"]}}
+        if set(secret) == {"username", "password"}:
+            return {"auth": (secret["username"], secret["password"])}
     raise ValueError("SolarWinds needs an API key, or a username and a password")
 
 
@@ -46,12 +47,15 @@ def refusal(status, secret):
     return None
 
 
+_JOB_LOGIN = object()
+
+
 class Client:
     """The one SWIS JSON client: SWIS_URL and a login over the shared HTTPS rules (source.request)."""
 
-    def __init__(self, secret=None):
+    def __init__(self, secret=_JOB_LOGIN):
         self.url = endpoint("SWIS_URL") + ROOT
-        self.secret = secret or login()
+        self.secret = login() if secret is _JOB_LOGIN else secret
         self.sign_in = authentication(self.secret)
         self.fingerprint = os.getenv("SWIS_FINGERPRINT") or None
 

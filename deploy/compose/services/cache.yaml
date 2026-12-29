@@ -3,11 +3,16 @@ services:
     extends: {file: services/base.yaml, service: runtime}
     image: valkey/valkey:9.1-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
     profiles: [netbox]
-    command: [sh, -c, 'exec valkey-server --requirepass "$${VALKEYCLI_AUTH}" --appendonly yes --maxmemory 320mb --maxmemory-policy noeviction']
+    # The image's own start script gives the files to the user valkey and goes on as that user. KILL: to stop it as root.
+    cap_add: [CHOWN, DAC_OVERRIDE, KILL, SETGID, SETUID]
+    command: [sh, -c, 'exec docker-entrypoint.sh valkey-server --requirepass "$${VALKEYCLI_AUTH}" --appendonly yes --maxmemory 320mb --maxmemory-policy noeviction']
     environment: {VALKEYCLI_AUTH: '${CACHE_PASS:?}'}
     volumes: [valkey:/data]
+    networks: [data]
     healthcheck:
       test: [CMD-SHELL, 'valkey-cli ping | grep PONG']
       interval: 5s
       retries: 12
+networks:
+  data: {internal: true}
 volumes: {valkey: {}}

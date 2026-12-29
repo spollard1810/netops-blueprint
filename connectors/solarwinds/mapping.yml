@@ -10,8 +10,9 @@
 # See what your server has and what these lines make of it: docs/connectors.md.
 fields:
   name:
-    - {from: SysName, pattern: '^(?P<value>[^.]+)'}
-    - {from: Caption, pattern: '^(?P<value>[^.]+)'}
+    # Use the first DNS label, never an IPv4 octet or IPv6 literal.
+    - {from: SysName, pattern: &hostname '^(?![0-9]+(?:\.[0-9]+){3}\.?$)(?!.*:)(?P<value>[^.]+)'}
+    - {from: Caption, pattern: *hostname}
   address: IPAddress
   model: MachineType
 

@@ -1,16 +1,18 @@
-"""Automatic port descriptions: how one looks, and which descriptions may be replaced by one (docs/actions.md).
+"""Automatic port descriptions: how one looks, and which descriptions may be replaced by one (docs/decide.md:
+`placeholder_descriptions`).
 
-A description somebody wrote is never replaced. An automatic one starts with a mark, so it can be told apart later.
+A description that says something is never replaced: people write `SW: core-1, fibre 12` too. The mark in front only says what kind
+of device it is.
 """
 
 import re
 
-CAMERA, POINT, SWITCH, DEVICE = MARKS = ("CAM: ", "AP: ", "SW: ", "DEV: ")
+CAMERA, POINT, SWITCH, DEVICE = ("CAM: ", "AP: ", "SW: ", "DEV: ")
 
 
 def replaceable(description, placeholders):
     """`placeholders`: descriptions that say nothing (onboard.placeholder_descriptions)."""
-    return not description or description.startswith(MARKS) or description in placeholders
+    return not description or description in placeholders
 
 
 def suggest(mark, *words):

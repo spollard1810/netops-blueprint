@@ -1,25 +1,26 @@
 # Company-wide standard values: NetBox config context "Standard - global" (every device, lowest weight).
-# Narrower contexts (site, model) override single keys; lists are replaced, not merged.
+# A file for one model, site or role (model-, site-, role-) overrides single values; a list is replaced as a whole.
+# Which values there are and what they look like: standards/schema.yml.
 # Example values (documentation addresses). Replace every one with your real standard before you use the comparison:
 # until then each switch is reported as different from it. Nothing is changed on a switch because of that.
 snmp:
   contact: network-lab
-  # SNMP-ACL: the only hosts that may poll SNMP (configlets */snmp_acl.j2). Host addresses, in this order.
+  # The access list SNMP-ACL: who may poll SNMP, once a line of the switch uses it (docs/standards.md). Host addresses, in this order.
   allowed: [192.0.2.50, 192.0.2.51]
 dns:
   servers: [192.0.2.20, 192.0.2.21]
 ntp:
   servers: [192.0.2.10, 192.0.2.11]
 logging:
-  hosts: [192.0.2.30]
+  hosts: [192.0.2.30]  # and this platform: start.server below
 aaa:
   tacacs: [{name: TAC1, address: 192.0.2.40}]
 banner:
   login: |-
     Authorized access only. Activity is logged.
-# Only for the starting configuration of a new switch (docs/new-switch.md).
+# For the starting configuration of a new switch (docs/new-switch.md). `server` counts for every switch: it gets their syslog.
 start:
-  server: 192.0.2.50  # this platform: reads the switch and gets its syslog
+  server: 192.0.2.50  # this platform
   domain: example.internal
   user: localadmin
   # gateway: 192.0.2.254   for a site whose gateway is not the first address of the management network

@@ -12,6 +12,7 @@ then signs in as the new owner and reads the switch back; until that has worked,
 import re
 
 from . import Refused, intent, sections
+from .change import MOVING
 
 SECRET = "handover"
 # What a person should look at afterwards: addresses, links and passwords outside of ports and routes.
@@ -43,7 +44,8 @@ def plan(platform, standard, running, user):
     if not rules:
         raise ValueError(f"the {platform} standard does not say what a handover removes (`handover`)")
     sections.refuse_without_undo(platform, running)
-    blocks = sections.blocks(running)
+    # What the switch writes by itself is another value every time, so the plan could never be approved. It is nobody's either.
+    blocks = [block for block in sections.blocks(running) if not block[0].startswith(MOVING)]
     wanted = [
         line.format(user=user).replace("<secret>", sections.secret(SECRET)) for line in rules["add"]
     ]
@@ -85,6 +87,10 @@ def plan(platform, standard, running, user):
         "confirm": confirm,
         "send": sections.masked(shown),
         "rollback": [],
+        # `no tacacs server X` takes more lines along than it names.
+        "goes": sections.masked(
+            "".join(line + "\n" for block in removed for line in block)
+        ).splitlines(),
         "left": [
             sections.masked(line.strip())
             for block in kept

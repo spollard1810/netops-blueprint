@@ -15,7 +15,7 @@ Read this page before you connect the two or replace one.
 
 | What | Note |
 |---|---|
-| NetBox | version, plugins, custom fields, how sites and names are spelled, who writes to it |
+| NetBox | version, plugins, custom fields, config contexts and the names in them, how sites and names are spelled, who writes to it |
 | Every job in AWX, cron or a script | what it reads and writes, when it runs, who owns it |
 | Netdisco or another poller | which switches, how often: two pollers load the switches twice |
 | Switches CloudVision manages | they are changed there |
@@ -34,8 +34,12 @@ the field mapping until they agree. Differences you cannot explain are a reason 
 | Way | When | How |
 |---|---|---|
 | Stay side by side | you want the port tracking and backups only | nothing more to do |
-| Move into this NetBox | yours holds little that SolarWinds does not | export from yours, import here (NetBox > Import), then make the old one read-only |
+| Move into this NetBox | yours holds little that SolarWinds does not | export from yours, import here (NetBox > Import), then make the old one read-only. Import ports and VLANs **before** the [baseline](intent-push.md#set-up) of a switch: after it an import is a change like any other, and the next push sends it |
 | Use only parts of this in yours | your NetBox is the company's reference | `connectors/`, `standards/` and the plugin `netops_netbox` are separate folders. This is a project of its own: test on a copy of your database first |
+
+For parts in your NetBox: the plugin runs on NetBox 4.7, the imports and jobs need 4.6 or newer. The standard reads the
+config context names `snmp`, `dns`, `ntp`, `logging`, `aaa`, `banner`, `start` and `standard`. NetBox merges contexts, so one of
+yours with such a name would change the standard for its switches: rename one of the two first.
 
 **Before switching over:** a tested backup of both; every old schedule that writes the same thing switched off; one person who can
 switch back; one site first. **Back:** new schedules off, old ones on.
@@ -52,5 +56,5 @@ and camera ID, never by name or IP address.
 ## GitHub Enterprise
 
 Your settings [can live there](settings.md#github-instead-of-gitea). The platform keeps its own Gitea: switch configurations and their
-history are kept in it, and jobs run what it holds. Moving the code *to* GitHub for others to install is
-[another thing](start.md#1-put-the-code-in-your-private-github).
+history are kept in it, and jobs run what it holds. Moving the code *to* GitHub Enterprise for others to install is a
+[separate decision](start.md#1-prepare-the-private-release), also after acceptance and explicit approval.

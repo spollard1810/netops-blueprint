@@ -1,0 +1,20 @@
+---
+# Stop the countdown, so that the switch keeps the configuration it is running now. That is the change once it was read back
+# (_push.yml), and after an undo line by line what somebody else typed (_undo.yml).
+- name: Confirm on EOS (eos_command)
+  when: write.platform == 'eos'
+  arista.eos.eos_command:
+    commands: ["configure session {{ push_session }} commit"]
+  register: push_confirmed
+- name: Confirm on IOS (ios_command)
+  when: write.platform == 'ios'
+  cisco.ios.ios_command:
+    commands: [show archive config rollback timer, configure confirm, show archive config rollback timer]
+  register: push_confirmed_ios
+- name: Require that the switch was still counting down
+  ansible.builtin.assert:
+    that:
+      - write.platform != 'eos' or push_confirmed.stdout | select('search', '(?m)^% ') | list | length == 0
+      - write.platform != 'ios' or push_confirmed_ios.stdout[0] is not search('(?i)no rollback confirmed change')
+      - write.platform != 'ios' or push_confirmed_ios.stdout[2] is search('(?i)no rollback confirmed change')
+    fail_msg: the switch had already undone the change, because reading it back took too long

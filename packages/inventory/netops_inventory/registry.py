@@ -95,7 +95,15 @@ def validate(entries, devices=()):
             not isinstance(entry, dict)
             or "address" not in entry
             or entry.keys()
-            - {"address", "netbox_id", "serial", "camera_type_id", "camera_role_id", "camera_sites"}
+            - {
+                "address",
+                "netbox_id",
+                "serial",
+                "camera_type_id",
+                "camera_role_id",
+                "camera_sites",
+                "camera_max_additions",
+            }
         ):
             raise ValueError(f"{name}: unknown recorder fields; keep logins out of this file")
         if "camera_sites" in entry:
@@ -118,6 +126,9 @@ def validate(entries, devices=()):
         for field in ("camera_type_id", "camera_role_id"):
             if field in entry and (type(entry[field]) is not int or entry[field] <= 0):
                 raise ValueError(f"{name}: expected positive {field}")
+        limit = entry.get("camera_max_additions", 0)
+        if type(limit) is not int or limit < 0:
+            raise ValueError(f"{name}: expected camera_max_additions of zero or more")
         if "netbox_id" in entry:
             pk = entry["netbox_id"]
             if type(pk) is not int or pk <= 0 or pk in ids:

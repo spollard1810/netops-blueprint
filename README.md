@@ -1,8 +1,13 @@
 # NetOps platform
 
-One place that shows what is in the network, where every device is plugged in, and what every switch is configured to do.
+See what is in the network, where endpoints were last observed and how switch configurations compare with approved intent.
 It installs on one Ubuntu server with one command and is built from maintained open projects: NetBox, Netdisco, Oxidized,
 Gitea, Semaphore, OpenBao, Caddy, PostgreSQL.
+
+> **[Tenet 0: Design for Mutability](docs/constitution.md#tenet-0-design-for-mutability)** — every component, integration,
+> credential, endpoint, mapping and policy will change. Isolate each change behind a stable, versioned contract, with a
+> migration and a way back. It never relaxes security or grants access. Where this falls short today, and who owns it:
+> [open gaps](docs/acceptance.md#open-gaps). What each job may do by itself: [how far each job may go](docs/acceptance.md#how-far-each-job-may-go).
 
 | You want to | It does |
 |---|---|
@@ -10,12 +15,21 @@ Gitea, Semaphore, OpenBao, Caddy, PostgreSQL.
 | Know what is in the network | brings in devices, sites and buildings from SolarWinds, Prisma SD-WAN and Meraki, every hour |
 | See what changed on a switch | keeps every configuration version, encrypted, and shows differences |
 | Keep to a standard | compares every switch with it and lists what deviates |
-| Change ports, VLANs and 802.1X | in NetBox: edit in a branch, review, merge, plan, push. Checked, undone by the switch itself when it fails |
+| Change ports, VLANs and 802.1X | in NetBox: edit in a branch, review, merge, plan, push. Checked, and taken back when it fails, without what somebody else typed meanwhile |
+| Keep working on the command line | what somebody typed on a switch stays there. NetBox shows it, and takes it over when you accept it |
 | Do it on many switches | one plan, then one switch after another; stops at the first that does not work. Also for NTP, SNMP and the rest of the standard, firmware, and a site that is sold |
 | Restart a port, or the camera behind it | a button on the port in NetBox |
 | Let things happen by themselves | Node-RED: a flow you draw, started by NetBox or a switch's syslog message |
 
-Nothing about your company is in this repository. You enter it on the server.
+**[P0: low-code integration](docs/acceptance.md#p0-low-code-integration)** — the receiving team must be able to add or
+replace an API visually, without writing code, handling credentials or rewriting consumers. Not yet qualified.
+
+**[One-time handover checklist](docs/acceptance.md#one-time-handover-checklist)** — qualify a clean export before the
+single transfer. After import the workplace owns the code, settings, reviews and updates. Never synchronise back.
+
+**[Network Automation Engineering Constitution](docs/constitution.md)** — the rules for engineers, reviewers and
+agents, Tenet 0 first; version 1.1 is a draft pending independent review. Discovery supplies evidence, not authority.
+Every operation has its own scope and recovery requirements.
 
 ## Start
 
@@ -23,9 +37,9 @@ Nothing about your company is in this repository. You enter it on the server.
 switches, installing, connecting your network and checking the result. In short, on an empty Ubuntu server:
 
 ```sh
-git clone YOUR-COPY-OF-THIS-REPOSITORY netops && cd netops
+git clone "$RELEASE_URL" netops && cd netops  # private work Git from step 1
 sh setup.sh check     # is this server suitable? changes nothing
-sh setup.sh           # install, then the screens that connect your network
+sh setup.sh install   # infrastructure only; the operator connects the network separately
 ```
 
 Until you store a login for changes, nothing here can change a switch.
@@ -50,5 +64,5 @@ flowchart LR
   bao[OpenBao] -->|logins| job
 ```
 
-**Keep your copy private.** It will hold your networks, names and access list. This repository itself holds no credentials,
-vendor images or inventory. Licences, including the one component that is not open source: [platform.md](docs/platform.md#licences).
+**Keep your copy private.** Enter company networks, names and access rules only at work. Never commit credentials.
+Licences, including the one component that is not open source: [platform.md](docs/platform.md#licences).

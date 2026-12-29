@@ -1,0 +1,38 @@
+{# Catalyst (IOS, IOS XE). The second group line lets SNMP read the MAC table of each VLAN. #}
+{% set host = server ~ (' vrf ' ~ vrf if vrf else '') %}
+{% if part == 'note' %}
+Stop if the switch has a NETOPS name already. If {{ server }} receives its syslog already, leave that line out.
+No snmp-server line at all? Then these lines turn SNMP on: ask its owner first.
+"archive" with "log config" and without "hidekeys" writes the passwords into the log: ask its owner first.
+An access-class on the lines must allow {{ server }}, or SSH from here is refused.
+Changes are reported only while "logging trap" is 5 (notifications) or higher.
+A 2960-X may refuse the line with "match prefix". Then give one such line for each VLAN: context vlan-10, and so on.
+{% elif part == 'look' %}
+show running-config | include NETOPS|^snmp-server|logging|access-class|{{ server }}
+show running-config | section ^archive
+show snmp user
+{% elif part == 'add' %}
+configure terminal
+ip access-list standard NETOPS-SNMP
+ permit host {{ server }}
+ exit
+snmp-server view NETOPS iso included
+snmp-server group NETOPS v3 priv read NETOPS access NETOPS-SNMP
+snmp-server group NETOPS v3 priv context vlan- match prefix read NETOPS access NETOPS-SNMP
+snmp-server user {{ user }} NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes 128 {{ 'snmp-priv' | secret }}
+logging host {{ host }}
+end
+{% elif part == 'check' %}
+show snmp user {{ user }}
+show snmp group
+show logging
+{% else %}
+configure terminal
+no logging host {{ host }}
+no snmp-server user {{ user }} NETOPS v3
+no snmp-server group NETOPS v3 priv context vlan-
+no snmp-server group NETOPS v3 priv
+no snmp-server view NETOPS
+no ip access-list standard NETOPS-SNMP
+end
+{% endif %}

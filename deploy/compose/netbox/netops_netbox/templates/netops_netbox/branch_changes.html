@@ -14,8 +14,10 @@
     {% if item.observed %}<span class="text-secondary">last change on the switch {{ item.observed|isodatetime:"minutes" }} UTC</span>{% endif %}
   </div>
   {% if item.error %}<div class="card-body text-danger">A push would be refused. {{ item.error }}</div>{% endif %}
+  {% for line in item.know %}<div class="card-body text-warning">{{ line }}</div>{% endfor %}
   {% if item.rows %}{% include 'netops_netbox/config_rows.html' with rows=item.rows %}
   {% elif not item.error %}<div class="card-body text-secondary">Nothing to send.</div>{% endif %}
+  {% if item.left %}<div class="card-footer text-secondary">{{ item.left|length }} change{{ item.left|length|pluralize }} made on the switch by hand stay{{ item.left|length|pluralize:"s," }} as they are: <a href="{% url 'plugins:netops_netbox:changed_on_switches' %}?device={{ item.device.pk }}">see them</a></div>{% endif %}
 </div>
 {% endfor %}
 {% if page.has_other_pages %}

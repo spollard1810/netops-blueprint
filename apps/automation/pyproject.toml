@@ -11,6 +11,8 @@ dependencies = [
   "hier-config==2.3.1",
   # Tries the standard on every switch before it is merged (netops/standard.py).
   "Jinja2==3.1.6",
+  # Validates API integration records against examples/canonical.schema.json (netops/api_mapping.py).
+  "jsonschema==4.26.0",
 ]
 
 [project.optional-dependencies]

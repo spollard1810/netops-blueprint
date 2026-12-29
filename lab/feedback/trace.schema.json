@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lab:netops:trace-stage:1.0",
+  "title": "Stage history record, version 1.0: one record per finished stage, lab only",
+  "$defs": {
+    "reference": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+    "system": {"type": "string", "pattern": "^urn:lab:[a-z][a-z0-9-]{0,31}$"},
+    "revision": {"type": "string", "pattern": "^([0-9a-f]{7,64}|[0-9]{1,4}[.][0-9]{1,4}([.][0-9]{1,4})?)$"},
+    "time": {"type": "string", "format": "date-time", "pattern": "^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"},
+    "trace_id": {"type": "string", "pattern": "^(?!0{32})[0-9a-f]{32}$"},
+    "span_id": {"type": "string", "pattern": "^(?!0{16})[0-9a-f]{16}$"}
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "transaction_id", "correlation_id", "trace_id", "span_id", "parent_span_id", "stage", "time", "duration_ms", "outcome", "source", "record", "revisions", "retry_count"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "transaction_id": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "correlation_id": {"$ref": "#/$defs/reference"},
+    "trace_id": {"$ref": "#/$defs/trace_id"},
+    "span_id": {"$ref": "#/$defs/span_id"},
+    "parent_span_id": {"anyOf": [{"$ref": "#/$defs/span_id"}, {"type": "null"}]},
+    "links": {
+      "type": "array", "minItems": 1, "maxItems": 4,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["relation", "trace_id", "span_id"],
+        "properties": {
+          "relation": {"const": "replay_of"},
+          "trace_id": {"$ref": "#/$defs/trace_id"},
+          "span_id": {"$ref": "#/$defs/span_id"}
+        }
+      }
+    },
+    "stage": {"enum": ["ingress", "authentication", "collection", "mapping", "normalization", "validation", "reconciliation", "receipt", "output", "downstream_execution", "failure_handling", "replay"]},
+    "time": {"$ref": "#/$defs/time"},
+    "duration_ms": {"type": "integer", "minimum": 0, "maximum": 86400000},
+    "outcome": {"enum": ["succeeded", "failed", "rejected", "skipped", "uncertain"]},
+    "source": {"$ref": "#/$defs/system"},
+    "destination": {"$ref": "#/$defs/system"},
+    "record": {
+      "type": "object", "additionalProperties": false,
+      "required": ["entity", "key"],
+      "properties": {
+        "entity": {"enum": ["device", "interface", "endpoint", "vlan", "site", "circuit", "observation"]},
+        "key": {"$ref": "#/$defs/reference"}
+      }
+    },
+    "profile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "revision"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "revision": {"$ref": "#/$defs/revision"},
+        "lease_ttl_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+      }
+    },
+    "revisions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "data_schema"],
+      "properties": {
+        "code": {"$ref": "#/$defs/revision"},
+        "data_schema": {"$ref": "#/$defs/revision"},
+        "mapping": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operation_key", "state"],
+      "properties": {
+        "operation_key": {"type": "string", "pattern": "^urn:lab:[a-z][a-z0-9-]{0,31}:[a-zA-Z0-9_-]{1,64}:[a-z]+([._][a-z]+)*$"},
+        "state": {"enum": ["absent", "pending", "complete"]},
+        "job_id": {"type": "integer", "minimum": 1}
+      }
+    },
+    "error": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {"enum": ["auth_denied", "credential_expired", "provider_unavailable", "rate_limited", "timeout", "connection_failed", "http_error", "schema_invalid", "mapping_invalid", "relationship_missing", "internal"]}
+      }
+    },
+    "http": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method"],
+      "properties": {
+        "method": {"enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+        "status_code": {"type": "integer", "minimum": 100, "maximum": 599}
+      }
+    },
+    "retry_count": {"type": "integer", "minimum": 0, "maximum": 100}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"outcome": {"enum": ["failed", "rejected", "uncertain"]}}, "required": ["outcome"]},
+      "then": {"required": ["error"]},
+      "else": {"properties": {"error": false}}
+    },
+    {
+      "if": {"properties": {"stage": {"enum": ["authentication", "collection", "output"]}}, "required": ["stage"]},
+      "then": {"required": ["profile"]}
+    },
+    {
+      "if": {"properties": {"stage": {"enum": ["receipt", "output"]}}, "required": ["stage"]},
+      "then": {"required": ["destination", "receipt"]}
+    },
+    {
+      "if": {"properties": {"stage": {"const": "mapping"}}, "required": ["stage"]},
+      "then": {"properties": {"revisions": {"required": ["mapping"]}}}
+    },
+    {
+      "if": {"properties": {"stage": {"const": "replay"}}, "required": ["stage"]},
+      "then": {"required": ["links"], "properties": {"parent_span_id": {"type": "null"}}},
+      "else": {"properties": {"links": false}}
+    }
+  ]
+}

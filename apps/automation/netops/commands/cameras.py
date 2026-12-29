@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
+from connectors.netdisco import connector as netdisco
 from netops_inventory import cameras, connectivity, registry
+from netops_inventory.endpoints import SHARED
 
 from .. import camera_sync, change, netbox, recorders
 from . import emit
@@ -56,8 +58,9 @@ def run(args, devices, device):
         case "nvr-pull":
             emit(cameras.pull(args.registry, args.recorder))
         case "cameras":
-            rows = cameras.report(devices, args.registry, args.sample)
+            rows = cameras.report(devices, args.registry, args.sample, netdisco)
             emit(rows)
-            if any(r["issues"] for r in rows):
+            # A camera behind a small switch is where it belongs: nothing to look at.
+            if any(set(r["issues"]) - {SHARED} for r in rows):
                 return 2
     return 0

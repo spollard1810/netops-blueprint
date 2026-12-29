@@ -5,9 +5,14 @@
 - name: Let netops review the captured state
   ansible.builtin.command:
     chdir: "{{ write_root }}"
-    argv: "{{ write_argv + ['--emit-vars', '--observed', '-'] + (gate_flags | default([])) + write_approve }}"
-    stdin: "{{ write_observation | to_json }}"
-  environment: "{{ hostvars['localhost'].job_env }}"
+    argv: "{{ hostvars['localhost'].job_login + write_argv + ['--emit-vars', '--observed', '-'] + (gate_flags | default([])) + write_approve }}"
+    # After a push also the lines it sent: only those are required.
+    stdin: >-
+      {{ (write_observation | combine({inventory_hostname: {'planned': write.changes}}, recursive=true)
+          if '--verify' in gate_flags | default([]) and write.changes | default([]) and write_observation[inventory_hostname] is defined
+          else write_observation) | to_json }}
+  # NETOPS_SWITCHES: a push of several switches is checked as one batch (netops.intent).
+  environment: {NETOPS_SWITCHES: "{{ switches | default('') }}"}
   delegate_to: localhost
   check_mode: false
   changed_when: false

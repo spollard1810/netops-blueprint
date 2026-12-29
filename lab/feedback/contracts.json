@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "reference": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+    "time": {"type": "string", "format": "date-time", "pattern": "^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"},
+    "device": {"const": "device-42"},
+    "port": {"const": "GigabitEthernet1/0/24"},
+    "vlan": {"type": "integer", "minimum": 1, "maximum": 4094},
+    "alert": {
+      "type": "object", "additionalProperties": false,
+      "required": ["specversion", "source", "id", "type", "time", "data"],
+      "properties": {
+        "specversion": {"const": "1.0"},
+        "source": {"const": "urn:lab:solarwinds"},
+        "id": {"$ref": "#/$defs/reference"},
+        "type": {"const": "netops.interface.alert.v1"},
+        "time": {"$ref": "#/$defs/time"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["device_ref", "interface", "severity", "message"],
+          "properties": {
+            "device_ref": {"$ref": "#/$defs/reference"},
+            "interface": {"$ref": "#/$defs/location/properties/data/properties/interface"},
+            "severity": {"enum": ["warning", "critical"]},
+            "message": {"type": "string", "minLength": 1, "maxLength": 256}
+          }
+        }
+      }
+    },
+    "location": {
+      "type": "object", "additionalProperties": false,
+      "required": ["specversion", "source", "id", "type", "time", "correlationid", "data"],
+      "properties": {
+        "specversion": {"const": "1.0"},
+        "source": {"enum": ["urn:lab:netdisco", "urn:lab:solarwinds-udt"]},
+        "id": {"$ref": "#/$defs/reference"},
+        "type": {"const": "netops.endpoint.location.changed.v1"},
+        "time": {"$ref": "#/$defs/time"},
+        "correlationid": {"$ref": "#/$defs/reference"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["device_ref", "interface", "vlan", "mac_address"],
+          "properties": {
+            "device_ref": {"$ref": "#/$defs/reference"},
+            "interface": {"type": "string", "pattern": "^[A-Za-z0-9/_.:-]{1,64}$"},
+            "vlan": {"$ref": "#/$defs/vlan"},
+            "mac_address": {"$ref": "#/$defs/mac"}
+          }
+        }
+      }
+    },
+    "mac": {"type": "string", "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$"},
+    "event": {
+      "allOf": [
+        {"$ref": "#/$defs/location"},
+        {"properties": {
+          "source": {"const": "urn:lab:netdisco"},
+          "data": {"properties": {
+            "device_ref": {"$ref": "#/$defs/device"},
+            "interface": {"$ref": "#/$defs/port"},
+            "mac_address": {"const": "02:00:00:00:01:01"}
+          }}
+        }}
+      ]
+    },
+    "session": {
+      "type": "object", "additionalProperties": false,
+      "required": ["specversion", "source", "id", "type", "time", "correlationid", "data"],
+      "properties": {
+        "specversion": {"const": "1.0"},
+        "source": {"const": "urn:lab:clearpass"},
+        "type": {"const": "netops.endpoint.session.observed.v1"},
+        "id": {"$ref": "#/$defs/reference"},
+        "time": {"$ref": "#/$defs/time"},
+        "correlationid": {"$ref": "#/$defs/reference"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["session_ref", "mac_address", "device_ref", "interface", "method", "state"],
+          "properties": {
+            "session_ref": {"$ref": "#/$defs/reference"},
+            "mac_address": {"$ref": "#/$defs/mac"},
+            "device_ref": {"$ref": "#/$defs/reference"},
+            "interface": {"$ref": "#/$defs/location/properties/data/properties/interface"},
+            "method": {"enum": ["MAB", "802.1X"]},
+            "state": {"enum": ["authenticated", "ended"]}
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "operation", "idempotency_key", "parameters"],
+      "properties": {
+        "schema_version": {"const": "1.0"},
+        "operation": {"const": "endpoint.validate"},
+        "idempotency_key": {"type": "string", "pattern": "^urn:lab:netdisco:[a-zA-Z0-9_-]{1,64}:endpoint[.]validate$"},
+        "parameters": {
+          "type": "object", "additionalProperties": false,
+          "required": ["device_ref", "interface", "correlation_id"],
+          "properties": {
+            "device_ref": {"$ref": "#/$defs/device"},
+            "interface": {"$ref": "#/$defs/port"},
+            "correlation_id": {"$ref": "#/$defs/reference"}
+          }
+        }
+      }
+    },
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "device_ref", "interface", "correlation_id", "checked_at", "source", "observed_interface", "collected_at", "observed_at", "expected_vlan", "observed_vlan", "outcome", "reason", "compliant"],
+      "properties": {
+        "schema_version": {"const": "1.1"},
+        "source": {"const": "netdisco"},
+        "reason": {"enum": ["mac_absent", "switch_not_reporting", "outside_time_window", "multiple_locations", "other_endpoint", "other_port", "not_direct_access", "vlan_differs", "vlan_matches"]},
+        "collected_at": {"$ref": "#/$defs/time"},
+        "observed_interface": {"type": ["string", "null"], "minLength": 1},
+        "device_ref": {"$ref": "#/$defs/device"},
+        "interface": {"$ref": "#/$defs/port"},
+        "correlation_id": {"$ref": "#/$defs/reference"},
+        "checked_at": {"$ref": "#/$defs/time"},
+        "observed_at": {"oneOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]},
+        "expected_vlan": {"$ref": "#/$defs/vlan"},
+        "observed_vlan": {"oneOf": [{"$ref": "#/$defs/vlan"}, {"type": "null"}]},
+        "outcome": {"enum": ["discrepancy", "compliant", "ambiguous", "stale", "conflicting", "unknown"]},
+        "compliant": {"type": ["boolean", "null"]}
+      },
+      "oneOf": [
+        {"properties": {"outcome": {"const": "compliant"}, "compliant": {"const": true}}},
+        {"properties": {"outcome": {"const": "discrepancy"}, "compliant": {"const": false}}},
+        {"properties": {"outcome": {"enum": ["unknown", "ambiguous", "stale", "conflicting"]}, "compliant": {"type": "null"}}}
+      ],
+      "if": {"properties": {"outcome": {"const": "unknown"}}},
+      "then": {"properties": {"observed_at": {"type": "null"}, "observed_vlan": {"type": "null"}, "observed_interface": {"type": "null"}}},
+      "else": {"properties": {"observed_at": {"type": "string"}, "observed_vlan": {"type": "integer"}, "observed_interface": {"type": "string"}}}
+    }
+  },
+  "oneOf": [{"$ref": "#/$defs/alert"}, {"$ref": "#/$defs/location"}, {"$ref": "#/$defs/session"}, {"$ref": "#/$defs/request"}, {"$ref": "#/$defs/artifact"}]
+}

@@ -1,0 +1,21 @@
+{# Aruba CX (AOS-CX). No syslog line: this platform does not know its messages yet (deploy/compose/syslog/syslog-ng.conf). #}
+{% if part == 'note' %}
+Stop if the switch has the user {{ user }} already.
+Is there an "snmp-server vrf" line for the VRF of its management? Without one it does not answer SNMP. That line opens SNMP on the switch, also with the community "public", so its owner decides about it.
+SNMP then answers every address that reaches the switch and knows the passwords: let only {{ server }} reach UDP 161 at the firewall.
+It does not report changes: they show after the next hourly backup.
+{% elif part == 'look' %}
+show snmpv3 users
+show running-config | include snmp
+show ssh server all-vrfs
+{% elif part == 'add' %}
+configure terminal
+snmpv3 user {{ user }} auth sha auth-pass plaintext {{ 'snmp-auth' | secret }} priv aes priv-pass plaintext {{ 'snmp-priv' | secret }}
+end
+{% elif part == 'check' %}
+show snmpv3 users
+{% else %}
+configure terminal
+no snmpv3 user {{ user }}
+end
+{% endif %}

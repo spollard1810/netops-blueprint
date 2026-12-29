@@ -1,21 +1,27 @@
 # What the platform may contact. Copy to inventory/onboarding.yml in your private repository.
-# Devices are contacted only inside these networks: a source can hold an old or reused address.
+# Devices are contacted only inside these networks, /8 or narrower: a source can hold an old or reused address.
 management_networks: [192.0.2.0/24]
+# Required before an import writes (scheduled jobs and --apply): the fewest and most records you expect each import login
+# to see, BEFORE filtering (not polling targets). Sources: solarwinds, ion, meraki. A report needs none.
+# import_bounds: {solarwinds: [1900, 2100], ion: [10, 20]}
+# Temporary reviewed cap for a reorganisation. Otherwise allow one move or fewer than 10% of active links.
+# import_moves: {solarwinds: 150}
 # Who decides a device's site and location. source: a change there moves the device in NetBox. netbox: only reported.
 site_owner: source
 # First backup of a new switch. record: remember its SSH key, refuse the switch if the key ever changes. refuse: no
-# backup until a person adds the key. Pushes always need a key a person added (sh automation/openbao.sh known-hosts).
+# backup until a person adds the key. Pushes require independent verification (sh setup.sh push-login FILE).
 new_host_keys: record
 # Who approves a change to switches, by merging its NetBox branch. second_person: not the one who made it (a person's daily and
-# privileged account count as one, automation/access.yml). same_person: for a pilot with one person.
+# privileged account count as one, automation/access.yml). Without an independent reviewer, stay read-only.
 change_approval: second_person
-# Port descriptions that say nothing. An automatic description (docs/actions.md) replaces only these, empty ones and its own.
+# What may be done to one port without an approval, on the switches named here and nowhere else: bounce (restart the port), poe
+# (restart the device it powers), cable (test its cable). Show port only reads and needs no line here.
+# port_actions: {access-01: [bounce, poe, cable]}
+# Port descriptions that say nothing. Only where a port has one of these or none, NetBox proposes a better one, in a branch.
 placeholder_descriptions: [CAM]
 # Import only these devices for now. Leave it out to import everything the sources show.
 # start_with: [access-01, access-02]
 # Read Arista switches through CloudVision instead of SSH (connectors/cloudvision/README.md): true for all of them, or a
 # list of sites and switches. Leave it out for SSH.
 # read_from_cloudvision: [harbor, access-03]
-# Arista switches CloudVision manages are changed there, never from here: CloudVision would report or undo it. To push to
-# one anyway, name it with the last day. Afterwards accept the change in CloudVision (Reconcile).
-# cloudvision_exceptions: {access-03: 2026-01-31}
+# Arista switches CloudVision manages are changed there, never from here.

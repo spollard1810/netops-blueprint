@@ -1,0 +1,26 @@
+---
+name: endpoint.validate
+description: Compare a synthetic camera observation with the lab port's intended VLAN
+type: ansible
+playbook: validate_vlan.yml
+roles: [endpoint_reader]
+launchValidation: enforce
+allowJinjaInExtravars: false
+fields:
+  - name: device_ref
+    label: Lab switch
+    type: enum
+    values: [device-42]
+    required: true
+  - name: interface
+    label: Lab interface
+    type: enum
+    values: [GigabitEthernet1/0/24]
+    required: true
+  - name: correlation_id
+    label: Request reference
+    type: text
+    required: true
+    regex:
+      expression: '^[a-zA-Z0-9_-]{1,64}$'
+      description: Use 1 to 64 letters, digits, hyphens or underscores

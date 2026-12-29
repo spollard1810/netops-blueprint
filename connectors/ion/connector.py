@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 
+from requests import RequestException
+
 from netops_inventory import mapping
 from netops_inventory.model import Facts
 from netops_inventory.onboard import FIELDS
@@ -15,6 +17,7 @@ from netops_inventory.source import Refusal, https_origin, request
 API = "https://api.sase.paloaltonetworks.com"
 AUTH = "https://auth.apps.paloaltonetworks.com"
 UNASSIGNED = "1"  # the site a claimed router belongs to until it gets a real one
+SILENT = 3  # so many routers in a row without any answer: the others are not asked, or a run could last hours
 # Change all the time without anybody changing the configuration.
 VOLATILE = {
     "connected",
@@ -164,11 +167,15 @@ def _addresses(client, router, port):
 def details(ids):
     """Per router: (id, network in our terms, None) or (id, None, why not). Terms: netops.router_details."""
     client = Client()
-    networks = None
+    networks, silent = None, 0
     for number in ids:
+        if silent == SILENT:
+            yield number, None, f"not asked: Palo Alto gave no answer about the {SILENT} before it"
+            continue
         try:
             element = client.call("GET", f"v3.2/api/elements/{number}")
             if element["site_id"] == UNASSIGNED:
+                silent = 0
                 yield number, None, "not assigned to a site in Prisma SD-WAN"
                 continue
             networks = networks or {n["id"]: n for n in client.items("v2.1/api/wannetworks")}
@@ -209,12 +216,15 @@ def details(ids):
                 },
                 None,
             )
-        except (RuntimeError, KeyError) as error:
-            yield (
-                number,
-                None,
-                str(error) if isinstance(error, RuntimeError) else f"answer lacks {error}",
-            )
+        except RequestException as error:
+            silent += 1
+            yield number, None, f"no answer ({type(error).__name__})"
+            continue
+        except KeyError as error:
+            yield number, None, f"answer lacks {error}"
+        except (RuntimeError, ValueError) as error:
+            yield number, None, str(error)
+        silent = 0
 
 
 def _stable(value):

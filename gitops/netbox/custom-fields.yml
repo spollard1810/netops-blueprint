@@ -14,6 +14,15 @@ custom_field_choice_sets:
       - [stale, Stale]
       - [unmapped, Unmapped]
       - [review, Review]
+  # Worked out by NetBox every few minutes from what answered (netops_netbox/states.py). Nobody sets it; it permits nothing.
+  - name: NetOps - state
+    description: How far a switch is from the import to being read, backed up and pushed to
+    extra_choices:
+      - [pre_config, "Pre-config: has not answered yet"]
+      - [partial, "Partly: SNMP or the backup is missing"]
+      - [netops_ready, "NetOps ready: read and backed up"]
+      - [netops_managed, "NetOps managed: NetBox can push to it"]
+      - [no_answer, "Stopped answering"]
   # One name per file in standards/ports/<platform>/ (docs/intent-push.md#port-templates).
   - name: NetOps - port template
     description: What a port is for; its lines are in standards/ports/
@@ -27,6 +36,8 @@ custom_field_choice_sets:
 custom_fields:
   # Which 802.1X, voice and spanning-tree lines a push gives a port (standards/ports/); empty: they are left alone
   - {name: port_template, label: Port template, type: select, choice_set: NetOps - port template, filter_logic: exact, search_weight: 0, object_types: [dcim.interface]}
+  # Follows by itself (netops_netbox/states.py); what somebody enters here is replaced within minutes
+  - {name: netops_state, label: NetOps state, type: select, choice_set: NetOps - state, filter_logic: exact, search_weight: 0, object_types: [dcim.device]}
   # Which SolarWinds node a device is (netops/onboarding.py)
   - {name: orion_key, label: orion_key, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}
   - {name: orion_ip, label: orion_ip, type: text, filter_logic: exact, search_weight: 400, object_types: [dcim.device], group_name: SolarWinds}

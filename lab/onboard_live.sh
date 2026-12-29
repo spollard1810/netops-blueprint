@@ -1,32 +1,43 @@
 #!/bin/sh
 # Lab only: prove that a switch added in SolarWinds is imported, polled and backed up with no other step.
-# Run on the platform host from the repository root:
-#   sh lab/onboard_live.sh          # about 25 minutes, most of it booting the switch and waiting for normal schedules
+# Run in the disposable guest that lab/live_setup.py prepared, from the repository root:
+#   sh lab/onboard_live.sh          # about 10 minutes, most of it booting the switch and waiting for normal schedules
 #   KEEP=1 sh lab/onboard_live.sh   # leave the new switch and its records in place
 #   SNMPV3=1 sh lab/onboard_live.sh # the new switch answers SNMPv3 only, with the user Netdisco is set up with
 #
-# A new vEOS switch, lab-sw3, is started; nothing knows it. A simulated SolarWinds (lab/swis.py) lists it. The jobs
+# A new vEOS switch, lab-sw3, is started; nothing knows it. The guest's simulated SolarWinds gets one node more. The jobs
 # `onboard` and `discover` are started once each, as their schedules would. Everything after that must happen by itself.
 # VEOS_IMAGE_DIR: the directory lab/devices/compose.yaml uses.
 set -eu
 cd "$(dirname "$0")/.."
 : "${VEOS_IMAGE_DIR:?set VEOS_IMAGE_DIR}"
+PYTHONPATH=. state/venv/bin/python -m lab.release_review
 LIMIT=${LIMIT:-1500} # seconds each step may take
 admin=state/foundation/admin
+nodes=state/lab/solarwinds/nodes.json # what the simulated SolarWinds lists, read again for every query
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' state/foundation/compose.env)
 name=lab-sw3 address=172.31.0.15 mac=52:54:00:31:1a:01
-work=$(mktemp -d)
-chmod 700 "$work"
+{ docker inspect lab-solarwinds && [ -s "$nodes" ]; } > /dev/null ||
+  { echo 'No simulated SolarWinds here: lab/live_setup.py starts it' >&2; exit 1; }
+work=$(mktemp -d) # only its owner may look in: it holds a login of NetBox, and with SNMPV3 one of Netdisco
 
-BAO_TOKEN=$(PYTHONPATH=. state/venv/bin/python -m tools.setup token); export BAO_TOKEN
-bao() { docker exec -i -e BAO_TOKEN "$project-openbao-1" bao "$@"; }
 sql() { docker exec "$project-postgres-1" psql -U postgres -d "$1" -Atc "$2"; }
 nb() { curl -fsS -K "$work/curl" -H 'Content-Type: application/json' "$@"; }
 
+node() { # node JSON | node: SolarWinds has this node more, or no longer
+  python3 - "$nodes" "$name" "$@" <<'PY'
+import json, os, sys
+path, name, *more = sys.argv[1:]
+rows = [row for row in json.load(open(path)) if row["Caption"] != name] + [json.loads(text) for text in more]
+with open(path + ".new", "w") as file:
+    json.dump(rows, file)
+os.replace(path + ".new", path)
+PY
+}
+
 cleanup() {
-  docker rm -f lab-solarwinds > /dev/null 2>&1 || true
-  bao kv metadata delete -mount=netops solarwinds/read > /dev/null 2>&1 || true
   if [ -z "${KEEP:-}" ]; then
+    node
     docker rm -f "$name" lab-host-sw3 > /dev/null 2>&1 || true
     docker volume rm -f lab-sw3-disk > /dev/null
     id=$(nb "http://127.0.0.1:8081/api/dcim/devices/?name=$name" | python3 -c 'import json, sys; print(*[r["id"] for r in json.load(sys.stdin)["results"]])')
@@ -34,9 +45,8 @@ cleanup() {
     docker exec "$project-nd-backend-1" /home/netdisco/bin/netdisco-do delete -d "$address" > /dev/null 2>&1 || true
     docker exec "$project-oxidized-1" targets forget "$address" > /dev/null || true
   fi
-  rm -rf "$work"
 }
-trap cleanup EXIT
+trap 'cleanup || true; rm -rf "$work"' EXIT # one step that fails does not keep the others from running
 trap 'exit 1' INT TERM
 
 job() { # job PROJECT TEMPLATE: start it as its schedule would, wait, print its report
@@ -72,7 +82,7 @@ expect() { # expect STEP COMMAND...: until the command succeeds
 }
 has() { [ -n "$(sql "$1" "$2")" ]; }
 answers() { ssh-keyscan -T 3 "$address" 2> /dev/null | grep -q .; }
-listed() { docker exec "$project-runner-1" grep -q "\"$name\"" /srv/inventory/devices.yml; }
+listed() { docker exec "$project-worker-1" grep -q "\"$name\"" /srv/inventory/devices.yml; }
 target() { docker exec "$project-oxidized-1" grep -q "^$name," /run/oxidized/home/router.db; }
 archived() { docker exec "$project-oxidized-1" test -s "/var/lib/oxidized/archive-state/$name.json"; }
 
@@ -96,9 +106,8 @@ print("snmp-server user %s netops v3 auth %s %s priv %s %s" % (login["user"], au
 ' > "$work/snmp"
   sed -i -e "/^snmp-server community/{r $work/snmp
 d}" "$work/$name.cfg"
-  ! grep -q '^snmp-server community' "$work/$name.cfg"
+  ! grep -q '^snmp-server community' "$work/$name.cfg" || { echo 'FAIL the new switch still has a community' >&2; exit 1; }
 fi
-chmod 755 "$work"; chmod 644 "$work/$name.cfg"
 # shellcheck disable=SC2046 # one word per mount
 docker run -d --name "$name" --hostname "$name" --device /dev/kvm -i --memory 2560m --network netops-mgmt --ip "$address" \
   -e SERIAL=LABSW3000001 -e SYSTEM_MAC=52:54:00:31:0e:00 -e MGMT_ADDRESS="$address" \
@@ -113,22 +122,8 @@ docker run -d --name lab-host-sw3 --init --cap-add NET_ADMIN --device /dev/net/t
 docker exec -d lab-host-sw3 ping -i 5 192.168.13.1
 expect 'the new switch booted' answers
 
-# SolarWinds: a certificate from the platform's own CA, so the jobs trust it like any internal server.
-umask 077
-for file in root.crt root.key; do docker cp -q "$project-caddy-1:/data/caddy/pki/authorities/local/$file" "$work/$file"; done
-printf 'subjectAltName=DNS:solarwinds.netops.internal\n' > "$work/ext"
-openssl req -newkey rsa:2048 -nodes -subj /CN=solarwinds.netops.internal -keyout "$work/key.pem" -out "$work/csr" 2> /dev/null
-openssl x509 -req -in "$work/csr" -CA "$work/root.crt" -CAkey "$work/root.key" -days 1 -extfile "$work/ext" -out "$work/cert.pem" 2> /dev/null
-rm -f "$work/root.key"
-password=$(openssl rand -hex 20)
-printf '[{"NodeID": 4711, "IPAddress": "%s", "Caption": "%s", "SysName": "%s.example.net", "MachineType": "Arista vEOS", "custom": {"Site": "lab", "Building": "Rack room"}}]\n' \
-  "$address" "$name" "$name" > "$work/nodes.json"
-mkdir "$work/sim"; mv "$work/key.pem" "$work/cert.pem" "$work/nodes.json" "$work/sim/"; chmod 755 "$work/sim"; chmod 644 "$work/sim/"*
-SWIS_PASSWORD=$password docker run -d --name lab-solarwinds --network "${project}_default" --network-alias solarwinds.netops.internal \
-  -e SWIS_USER=import -e SWIS_PASSWORD -v "$PWD:/repo:ro" -v "$work/sim:/sim:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python \
-  "$(docker inspect --format '{{.Config.Image}}' "$project-runner-1")" -m lab.swis /sim/nodes.json /sim/cert.pem /sim/key.pem > /dev/null
-printf '{"url": "https://solarwinds.netops.internal:17774", "username": "import", "password": "%s"}' "$password" |
-  bao kv put -mount=netops solarwinds/read - > /dev/null
+node "$(printf '{"NodeID": 4711, "IPAddress": "%s", "Caption": "%s", "SysName": "%s.example.net", "MachineType": "Arista vEOS",
+  "custom": {"Site": "lab", "Building": "Rack room"}}' "$address" "$name" "$name")"
 
 job NetOps onboard_check
 ! has netbox "select 1 from dcim_device where name='$name'" || { echo 'FAIL the check wrote to NetBox' >&2; exit 1; }

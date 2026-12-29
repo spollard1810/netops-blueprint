@@ -1,16 +1,23 @@
 """Lab only, on the platform host: python -m lab.actions_live
 
-The port actions on two lab switches, as NetBox and a flow start them: show, describe, restart a port, restart its power,
-test a cable; what is refused; and that an answer with code in it never runs. Each port ends as it was. About ten minutes.
+The port actions on two lab switches, as NetBox and a flow start them: show, restart a port, restart its power, test a
+cable; what is refused; and that an answer with code in it never runs. Each port ends as it was. About ten minutes.
+
+Netdisco never reads the emulated Catalyst, so nothing restarts there; lab/write_check.sh restarts its ports and their power.
 """
 
+import json
 import re
+import time
 
-from tools.setup.services import Jobs, Stopped, inside, netbox, sql
+from lab import release_review
+from tools.setup.services import Jobs, Stopped, compose, netbox
 
+release_review.lab()
 EOS, EOS_PORT, EOS_UPLINK = "lab-sw1", "Ethernet4", "Ethernet1"
 IOS, IOS_PORT = "lab-ios1", "GigabitEthernet1/0/5"
 PROJECT = "NetOps actions"
+ENDS = ("success", "error", "stopped")
 nb, jobs = netbox(), Jobs()
 
 
@@ -51,23 +58,17 @@ def journal(asset, port):
 def eos():
     before = shown(EOS, EOS_PORT)
     expect("a port is shown", f"{EOS_PORT} is up" in before)
-    old = re.search(r"Description: ([^\"\\]*)", before)[1].strip()
     notes = journal(EOS, EOS_PORT)
-    act("port_description", EOS, EOS_PORT, text="CAM: lab test")
-    expect("a description is on the switch", "Description: CAM: lab test" in shown(EOS, EOS_PORT))
-    said = act("port_description", EOS, EOS_PORT, text="CAM: lab test")
-    expect("the same one again changes nothing", "nothing to do" in said)
-    act("port_description", EOS, EOS_PORT, text=old)
     act("port_bounce", EOS, EOS_PORT)
     expect("a restarted port is up again", f"{EOS_PORT} is up" in shown(EOS, EOS_PORT))
-    expect("each change is in the port's journal", journal(EOS, EOS_PORT), notes + 3)
+    expect("each change and how it ended are in the port's journal", journal(EOS, EOS_PORT), notes + 2)
     refused("an uplink is refused", "routed port|another", "port_bounce", EOS, EOS_UPLINK)
     refused("a port that is not there", "has no port", "port_show", EOS, "Ethernet48")
     refused("a cable test on Arista", "Catalyst only", "port_cable", EOS, EOS_PORT)
 
 
 def ios():
-    address = one(f"dcim/devices/?name={IOS}")["primary_ip4"]["address"].split("/")[0]
+    expect("a Catalyst port is shown", f"{IOS_PORT} is up" in shown(IOS, IOS_PORT))
     refused(
         "nothing restarts where Netdisco has not looked",
         "not read this switch",
@@ -75,28 +76,48 @@ def ios():
         IOS,
         IOS_PORT,
     )
-    sql("netdisco", f"INSERT INTO device (ip, name, last_macsuck) VALUES ('{address}', '{IOS}', now())")
-    sql("netdisco", f"INSERT INTO device_port (ip, port) VALUES ('{address}', '{IOS_PORT}')")
-    sql(
-        "netdisco",
-        f"INSERT INTO device_port_power (ip, port, status) VALUES ('{address}', '{IOS_PORT}', 'deliveringPower')",
-    )
-    try:
-        act("port_bounce", IOS, IOS_PORT)
-        print("ok   a Catalyst port is restarted, its configuration is as before", flush=True)
-        act("port_poe", IOS, IOS_PORT)
-        print("ok   and its power", flush=True)
-        expect("a cable is tested", "meters" in act("port_cable", IOS, IOS_PORT))
-    finally:
-        for table in ("device_port_power", "device_port", "device"):
-            sql("netdisco", f"DELETE FROM {table} WHERE ip = '{address}'")
+
+
+def request():
+    """What a launch may carry besides the answers depends on Semaphore's version: another playbook, or a dry run. Whatever it
+    does with them, a job that only reads changes nothing."""
+    base = f"/project/{jobs.project(PROJECT)}"
+    templates = jobs.http.call("GET", base + "/templates")
+    template = next(row["id"] for row in templates if row["name"] == "port_show")
+    answers = json.dumps({"asset": EOS, "interface": EOS_PORT})
+    before, notes = shown(EOS, EOS_PORT), journal(EOS, EOS_PORT)
+    for more in ({"playbook": "automation/write/intent.yml"}, {"dry_run": True}):
+        body = {"template_id": template, "environment": answers} | more
+        task = jobs.http.call("POST", base + "/tasks", body)["id"]
+        end = time.monotonic() + 600
+        while (now := jobs.http.call("GET", f"{base}/tasks/{task}")["status"]) not in ENDS:
+            if time.monotonic() > end:
+                raise SystemExit(f"FAIL a launch with {more} does not end")
+            time.sleep(2)
+        print(f"     a launch with {more} ended with {now}")
+    up = f"{EOS_PORT} is up"
+    same = (up in before) == (up in shown(EOS, EOS_PORT)) and journal(EOS, EOS_PORT) == notes
+    expect("neither of them changed anything", same)
 
 
 def code():
     """Ansible would run a template in a variable as code. Semaphore passes answers as plain text and takes none that its form
     does not have; this notices when a later version no longer does."""
-    inside("runner", "rm", "-f", "/tmp/ran")
-    run = "{{ lookup('pipe', 'touch /tmp/ran') }}"
+    # In a runner container of its own: one that waits for jobs ends with the next job.
+    look = (
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "--user",
+        "semaphore",
+        "--entrypoint",
+        "sh",
+        "runner",
+        "-c",
+    )
+    compose(*look, "rm -f /var/lib/semaphore/ran")
+    run = "{{ lookup('pipe', 'touch /var/lib/semaphore/ran') }}"
     refused(
         "an answer with code in it is only text",
         "refused: Device: Device name",
@@ -107,12 +128,12 @@ def code():
     refused(
         "an answer nobody asked for", "not declared", "port_show", EOS, EOS_PORT, automation_dir=run
     )
-    there = inside("runner", "sh", "-c", "ls /tmp/ran 2>/dev/null", check=False)
-    expect("and nothing of it ran", there.strip(), "")
+    expect("and nothing of it ran", "ran" in compose(*look, "ls /var/lib/semaphore").split(), False)
 
 
 if __name__ == "__main__":
     code()
+    request()
     eos()
     ios()
     print("ACTIONS PASSED")

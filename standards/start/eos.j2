@@ -4,7 +4,7 @@
 {% set gateway = start.gateway | default(address[1]) %}
 username {{ start.user }} privilege 15 role network-admin secret {{ 'local-admin' | secret }}
 username netops-ro privilege 15 role network-operator secret {{ 'netops-ro' | secret }}
-{% if aaa.tacacs | default([]) %}
+{% if (aaa | default({})).tacacs | default([]) %}
 aaa authentication login default group tacacs+ local
 aaa authorization exec default group tacacs+ local
 {% else %}
@@ -17,4 +17,8 @@ interface {{ device.primary_ip4.assigned_object.name }}
 ip route 0.0.0.0/0 {{ gateway }}
 snmp-server group NETOPS v3 priv
 snmp-server user netops-snmp NETOPS v3 auth sha {{ 'snmp-auth' | secret }} priv aes {{ 'snmp-priv' | secret }}
+{# Nobody but the hosts of SNMP-ACL (block snmp_acl) may poll. Without this platform among them it could not read the switch. #}
+{% if 'snmp_acl' in (standard | default({})).order | default([]) and start.server in (snmp | default({})).allowed | default([]) %}
+snmp-server ipv4 access-list SNMP-ACL
+{% endif %}
 logging host {{ start.server }}

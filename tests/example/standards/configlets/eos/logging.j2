@@ -1,4 +1,10 @@
-{# EOS prints the UDP port even when it is the default (`logging host 192.0.2.30 514`), so the standard does too. #}
-{% for host in (logging | default({})).hosts | default([]) %}
-logging host {{ host }} 514
+{# Your log servers, and this platform: with that line it hears at once of a change somebody makes on the switch (docs/start.md).
+   EOS prints the UDP port even when it is the default (`logging host 192.0.2.30 514`), so the standard does too. #}
+{% set hosts = (logging | default({})).hosts | default([]) %}
+{% for host in hosts %}
+logging {% if host.vrf %}vrf {{ host.vrf }} {% endif %}host {{ host.address | default(host) }} 514
 {% endfor %}
+{% set here = (start | default({})).server %}
+{% if here and here not in hosts and here not in hosts | map(attribute='address') %}
+logging host {{ here }} 514
+{% endif %}

@@ -1,6 +1,6 @@
 {# Catalyst 2960-X: same standard, plus the chassis-id line these models need for the NMS. #}
 {% if snmp is defined %}
-{% if snmp.location is defined %}snmp-server location {{ snmp.location }}{% endif %}
-{% if snmp.contact is defined %}snmp-server contact {{ snmp.contact }}{% endif %}
+{% if snmp.location %}snmp-server location {{ snmp.location }}{% endif %}
+{% if snmp.contact %}snmp-server contact {{ snmp.contact }}{% endif %}
 snmp-server chassis-id {{ device.name }}
 {% endif %}

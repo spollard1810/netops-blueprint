@@ -15,6 +15,7 @@
   when: hostvars[item.0].write_observe[item.1] | default(none) is not none
   check_mode: false
   changed_when: false
+  ignore_unreachable: true  # the next task says so, and callers can then act on it
   no_log: true
   register: write_read
 

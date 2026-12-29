@@ -1,6 +1,7 @@
 """Ask Netdisco to read one switch now. Its own schedule stays the authority; this only shortens the wait.
 
-Works only for a switch Netdisco already polls, so it never opens access to a new device.
+Works only for a switch Netdisco already polls, so it never opens access to a new device. This is the only user of
+Netdisco's web API, with a login that may queue readings; what Netdisco knows is read by connectors/netdisco.
 """
 
 import os
@@ -8,22 +9,25 @@ import time
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from netops_inventory import netdisco, source
+from connectors.netdisco import connector as netdisco
+from netops import Refused
+from netops_inventory import source
 
 
 def observed(device, serial=None):
     """Seconds since Netdisco last read this switch's MAC table."""
-    rows = netdisco.query(
-        """SELECT serial, extract(epoch FROM (now() - (last_macsuck AT TIME ZONE %s))) AS age
-            FROM device WHERE ip=%s::inet""",
-        (os.getenv("NETDISCO_TIMEZONE", "UTC"), device.address),
-    )
-    if len(rows) != 1 or (serial is not None and rows[0]["serial"] != serial):
-        raise ValueError("Netdisco device missing or serial mismatch")
-    age = rows[0]["age"]
+    try:
+        known, age = netdisco.last_read(device.address)
+    except ValueError:
+        raise Refused(f"Netdisco does not know {device.name} yet, or knows its address twice") from None
+    if serial is not None and known != serial:
+        raise Refused(f"Netdisco knows {device.name} with another serial number")
     if age is None or age < 0:
-        raise ValueError("no successful baseline observation")
-    return int(age)
+        raise Refused(
+            f"Netdisco has not read the MAC table of {device.name} yet; it does so every ten minutes. If it stays like "
+            "this, look at its SNMP access (NetOps > Start > Connect a switch)"
+        )
+    return age
 
 
 def _login():
@@ -40,7 +44,7 @@ def _login():
 def now(device, timeout=120):
     """Read the switch's MAC table and wait until Netdisco has stored it."""
     outcome = enqueue(device)
-    if outcome["status"] in ("recent", "deferred"):
+    if outcome["status"] == "recent":
         return outcome
     deadline = time.monotonic() + timeout
     # The age only grows until a new read is stored.
@@ -53,28 +57,39 @@ def now(device, timeout=120):
 
 def discover(devices, limit=50):
     """Have Netdisco read the listed devices it does not know yet; from then on its own schedule polls them."""
-    known = {
-        row["address"]
-        for row in netdisco.query(
-            "SELECT host(ip) AS address FROM device UNION SELECT host(alias) FROM device_ip", ()
-        )
-    }
+    known = netdisco.addresses()
+    addresses = set().union(*known.values())
     devices = [device for device in devices if device.address]
     listed = {device.address for device in devices}
-    new = [device for device in devices if device.address not in known]
-    if new:
-        jobs = [{"device": device.address, "action": "discover"} for device in new[:limit]]
+    new = [device for device in devices if device.address not in addresses]
+    # Rotate sorted batches every 15 minutes so failed targets cannot monopolize discovery.
+    if len(new) > limit:
+        new.sort(key=lambda device: device.address)
+        batches = (len(new) + limit - 1) // limit
+        start = (int(time.time()) // 900 % batches) * limit
+        batch = new[start : start + limit]
+    else:
+        batch = new
+    if batch:
+        jobs = [{"device": device.address, "action": "discover"} for device in batch]
         url = source.endpoint("NETDISCO_URL") + "/api/v1/queue/jobs"
         if not source.request("POST", url, headers=_login(), json=jobs).json().get("success"):
             raise RuntimeError("Netdisco did not accept the request")
-    primary = {row["address"] for row in netdisco.query("SELECT host(ip) AS address FROM device", ())}
     return {
         "listed": len(devices),
-        "requested": [device.name for device in new[:limit]],
-        "next_run": max(0, len(new) - limit),
-        # Still polled: remove them in Netdisco, or add them to NetBox.
-        "in_netdisco_only": sorted(primary - listed),
+        "requested": [device.name for device in batch],
+        "next_run": len(new) - len(batch),
+        # Still polled, and no address of theirs is listed: remove them in Netdisco, or add them to NetBox.
+        "in_netdisco_only": sorted(address for address, every in known.items() if not every & listed),
     }
+
+
+def _since(stamp):
+    """Seconds since a time as Netdisco's API writes it, or None."""
+    if not stamp:
+        return None
+    zone = ZoneInfo(os.getenv("NETDISCO_TIMEZONE", "UTC"))
+    return (datetime.now(UTC) - datetime.fromisoformat(stamp).replace(tzinfo=zone)).total_seconds()
 
 
 def enqueue(device):
@@ -84,19 +99,20 @@ def enqueue(device):
         return {**outcome, "status": "recent"}
     base = source.endpoint("NETDISCO_URL") + "/api/v1/queue/"
     headers = _login()
-    status = source.request("GET", base + "status", headers=headers, params={"since": "5m"}).json()
-    if status["queued"] + status["running"] >= 20:
-        return {**outcome, "status": "deferred"}
     job = {"device": device.address, "action": "macsuck"}
     recent = source.request("GET", base + "jobs", headers=headers, params={**job, "limit": 1}).json()
     if recent:
         last = recent[0]
-        if last["status"] in ("queued", "running"):
+        waiting = last["status"] in ("queued", "running")
+        # Only one that a worker has will finish: after repeated failures Netdisco leaves a waiting job alone for an hour.
+        # It takes a new one from here before all others, however many wait. No worker has one for over ten minutes (its
+        # `timeout`): that one belongs to a container that is gone.
+        started = _since(last.get("started_stamp"))
+        if waiting and last.get("backend") and (started is None or started < 600):
             return {**outcome, "status": "pending"}
-        entered = datetime.fromisoformat(last["entered_stamp"]).replace(
-            tzinfo=ZoneInfo(os.getenv("NETDISCO_TIMEZONE", "UTC"))
-        )
-        if (datetime.now(UTC) - entered).total_seconds() < 60:
+        # One that waits and has no user is of the ten-minute round, and may wait long: ask before it.
+        of_the_round = waiting and not last.get("username")
+        if not of_the_round and _since(last["entered_stamp"]) < 60:
             return {**outcome, "status": "cooldown"}
     result = source.request("POST", base + "jobs", headers=headers, json=[job]).json()
     if not result.get("success"):

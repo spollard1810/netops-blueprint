@@ -2,6 +2,17 @@
 {% load helpers %}
 {% block content %}
 {% if found.error %}<div class="alert alert-danger" role="alert"><div><strong>A push would be refused.</strong> {{ found.error }}</div></div>{% endif %}
+{% if found.know %}
+<div class="alert alert-warning" role="alert"><div><strong>Look at this before the merge:</strong>
+  {% for line in found.know %}<div>{{ line }}</div>{% endfor %}</div></div>
+{% endif %}
+{% if found.left %}
+<div class="alert alert-info" role="alert"><div><strong>Changed on the switch by hand, and it stays:</strong>
+  {% for line in found.left|slice:":10" %}<div>{{ line }}</div>{% endfor %}
+  <a href="{% url 'plugins:netops_netbox:changed_on_switches' %}?device={{ object.pk }}">See all{% if found.left|length > 10 %} {{ found.left|length }}{% endif %}, and accept them</a></div></div>
+{% endif %}
+{% if found.waiting %}<div class="alert alert-info" role="alert"><div>Changed in NetBox before and not pushed yet, so not part of this branch: {{ found.waiting|join:", " }}</div></div>{% endif %}
+{% if found.older %}<div class="alert alert-warning" role="alert"><div>The last backup is from before the last push, so the lines below are out of date. The next one comes within the hour; Plan push reads the switch itself.</div></div>{% endif %}
 {% if found.rows is not None %}
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center">
@@ -9,8 +20,8 @@
       {% if found.added or found.removed %}
       <span class="badge text-bg-green">+{{ found.added }}</span> <span class="badge text-bg-red">-{{ found.removed }}</span>
       lines, if {% if branch %}branch <strong>{{ branch }}</strong> is merged and pushed{% else %}what is merged in NetBox is pushed{% endif %}
-      {% else %}
-      <span class="badge text-bg-green">Same</span> Ports and VLANs on the switch are what {% if branch %}branch <strong>{{ branch }}</strong>{% else %}NetBox{% endif %} says
+      {% elif not found.error %}
+      <span class="badge text-bg-green">Nothing to send</span>
       {% endif %}
       <div class="text-secondary">Everything without a colour is the switch's own configuration from its last backup (last change seen {{ found.observed|isodatetime:"minutes" }} UTC). Nothing is sent from this page.
       {% if not managed %}This switch has no baseline yet, so it cannot be pushed to.{% endif %}</div>

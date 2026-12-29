@@ -24,6 +24,7 @@ lab/generated/
 *.age
 *.retry
 *.dump
+*.bundle
 *.log
 *.kubeconfig
 secrets/

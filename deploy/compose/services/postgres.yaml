@@ -5,24 +5,35 @@ services:
   postgres:
     extends: {file: services/base.yaml, service: runtime}
     image: *pg-image
-    command: [postgres, -c, shared_buffers=384MB, -c, max_connections=120, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=60s]
+    user: postgres # its files are this user's from the start, so it needs nothing of root
+    # A new NetBox branch keeps a transaction open and idle while its data is copied, and a form while it waits for its task in
+    # Semaphore (LONGEST in netbox/scripts/netops.py): the timeout has to be longer than both.
+    # Every branch is 158 tables more, and the backup locks them all at once: with the default of 64 locks per connection there
+    # is no backup any more from somewhat over 100 branches on.
+    command: [postgres, -c, shared_buffers=384MB, -c, max_connections=120, -c, max_wal_size=1GB, -c, idle_in_transaction_session_timeout=30min, -c, max_locks_per_transaction=512]
+    stop_grace_period: 2m # it writes everything down first; killed before that, its next start takes longer
     mem_limit: 2048m
     cpus: 1.50
     shm_size: 256m
     volumes: [pg:/var/lib/postgresql]
+    networks: [data]
     environment:
       POSTGRES_PASSWORD: ${PG_ADMIN:?}
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
       interval: 5s
       timeout: 3s
+      # After a power cut it repeats what was not written yet, and answers nobody until then.
+      start_period: 300s
       retries: 20
   db-init:
+    extends: {file: services/base.yaml, service: runtime}
     image: *pg-image
     restart: 'no'
     depends_on: {postgres: {condition: service_healthy}}
     entrypoint: [sh, /init/init.sh]
     volumes: ['./postgres:/init:ro']
+    networks: [data]
     environment:
       PGHOST: postgres
       PGUSER: postgres
@@ -33,4 +44,6 @@ services:
       SEMAPHORE_DB: ${SEMAPHORE_DB:?}
       TOFU_DB: ${TOFU_DB:?}
       TRACKER_DB: ${TRACKER_DB:?}
+networks:
+  data: {internal: true}
 volumes: {pg: {}}

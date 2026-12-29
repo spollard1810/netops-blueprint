@@ -1,19 +1,22 @@
 # Ansible collections used by every playbook in automation/.
 # One pinned list, installed into the runner image (deploy/runner/Dockerfile) and into .cache/collections by
-# automation/validate.sh (ansible-lint and syntax checks). Bump versions in a reviewed PR (Renovate opens it),
-# rebuild the runner image, then rerun the plan templates before any apply template.
+# automation/validate.sh (ansible-lint and syntax checks). Bump versions in a reviewed pull request, rebuild the
+# runner image, then rerun the plan templates before any apply template.
+# files: the checksum of the collection's FILES.json, which has the one of each of its files. Galaxy's API shows it with
+# the version, under manifest.file_manifest_file. galaxy.sh installs nothing else, whatever source it came from.
+# Galaxy alone cannot vouch for it (its servers were broken into in December 2026): before you change a line, compare the
+# files with the author's release tag on GitHub. All nine below were compared on 2026-12-29.
 collections:
-  - {name: ansible.netcommon, version: 8.8.1}
-  - {name: ansible.utils, version: 6.1.1}
-  - {name: cisco.ios, version: 12.0.0}
-  - {name: cisco.nxos, version: 14.1.0}
-  - {name: arista.eos, version: 12.3.0}
-  - {name: arubanetworks.aoscx, version: 4.5.2}
+  - {name: ansible.netcommon, version: 8.8.1, files: 432feed00c77bdebc74686c49872718786de4c159779744bed56ac56043f0d56}
+  - {name: ansible.utils, version: 6.1.1, files: b62a489d0c02f0b7b630f3afd0c340940fb6ba6af80f4ed5c27744614affb609}
+  - {name: cisco.ios, version: 12.0.0, files: 06c8d70df58c2c98dd945d2b30638f5c326dbca5134a3f9d1b2035340a709530}
+  - {name: cisco.nxos, version: 14.1.0, files: 06e4190de4ed06e5b7e880f21e2f398624b2e2b25156403b67d126e9a762b765}
+  - {name: arista.eos, version: 12.3.0, files: 1c64b4dbdae6f0d0c57dd8c4370d37751fd944e8a58d01fb127e61bab2105ed7}
+  - {name: arubanetworks.aoscx, version: 4.5.2, files: 7f314f5621f41fd071c95e417fd6a2132a42fbce9d1ccbdc72e03c8c8ec15536}
   # STALE: ArubaOS-Switch (ProCurve) vendor collection, last release 1.7.0 on 2023-08-01 (more than 12 months
-  # without a release, no maintained replacement). Qualify per firmware; writers only reach it through the
-  # hardware catalog and firmware matrix.
-  - {name: arubanetworks.aos_switch, version: 1.7.0}
-  - {name: netbox.netbox, version: 3.24.0}
+  # without a release, no maintained replacement). Only for reading: no job changes such a switch.
+  - {name: arubanetworks.aos_switch, version: 1.7.0, files: d5081ba19c4e1ea18a8ae6932bb334ae003f18260171346c43216d3fa66fa57f}
+  - {name: netbox.netbox, version: 3.24.0, files: c27456a32beee574f5801e5e86e7dd93264baf9fa3dd3307f10bd1ab4887e180}
   # AppRole login and KV v2 reads against OpenBao (API compatible with Vault). Needs the hvac Python package
   # in the runner image (installed from uv.lock). Used by automation/_secrets.yml.
-  - {name: community.hashi_vault, version: 7.1.0}
+  - {name: community.hashi_vault, version: 7.1.0, files: d6fb99c3c2007756f979ec2a1f1e1c4d1ea760cc97e311cac6ceb24d623e3efd}

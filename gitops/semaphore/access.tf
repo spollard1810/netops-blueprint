@@ -1,6 +1,7 @@
 # Project membership from automation/access.yml (validated by `python -m tools.access check`, which
-# automation/semaphore-objects.sh runs before every plan). Accounts are looked up, never created: an account must
-# exist (first Okta sign-in, or created by the Semaphore admin) before it is listed, or the plan fails.
+# automation/semaphore-objects.sh runs before every plan). Accounts are never created here: var.accounts says which one a
+# listed name is. A name without an account (before the first Okta sign-in, or until the Semaphore admin made it) gets
+# nothing yet and holds up nobody else; the plan names it.
 
 locals {
   # A copy that was never installed has no list of people yet; the example names nobody (tools/access.py does the same).
@@ -36,14 +37,16 @@ locals {
   )
 }
 
-data "semaphoreui_user" "member" {
-  for_each = toset([for m in values(local.members) : m.username])
-  username = each.key
+# A listed person somebody had added in Semaphore before. Nobody can be added twice, so that membership is taken over.
+import {
+  for_each = var.present
+  to       = semaphoreui_project_user.member[each.key]
+  id       = each.value
 }
 
 resource "semaphoreui_project_user" "member" {
-  for_each   = local.members
+  for_each   = { for key, m in local.members : key => m if contains(keys(var.accounts), lower(m.username)) }
   project_id = semaphoreui_project.this[each.value.project].id
-  user_id    = data.semaphoreui_user.member[each.value.username].id
+  user_id    = var.accounts[lower(each.value.username)]
   role       = each.value.role
 }

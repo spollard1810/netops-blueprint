@@ -8,8 +8,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-import pyrage
-
 from netops_inventory.model import Device
 
 
@@ -23,6 +21,8 @@ def archive_remote(variable="BACKUP_REMOTE"):
 
 
 def recipients():
+    import pyrage
+
     keys = [pyrage.x25519.Recipient.from_str(k) for k in os.environ["AGE_RECIPIENTS"].split()]
     if not keys:
         raise ValueError("backup recipients required")
@@ -100,6 +100,8 @@ def commit(remote, files, message, *, drop=(), author, key_variable="GIT_KEY_FIL
 def save(device: Device, config: bytes, *, facts=None, unchanged=False) -> str:
     """Encrypted here, before anything is written to disk; returns the archive commit. `unchanged`: the archive has this
     configuration already, so only its receipt is written: every encryption is a new file of full size to Git."""
+    import pyrage
+
     if not config:
         raise ValueError("cannot back up empty configuration")
     remote = archive_remote()

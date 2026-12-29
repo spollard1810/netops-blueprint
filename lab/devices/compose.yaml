@@ -21,9 +21,10 @@
 #        containers; LINKS / LINK list them as "<local udp port>:<peer wire address>:<peer udp port>" in Ethernet1,
 #        Ethernet2... order. Cable N uses UDP port 1000N on both ends.
 #
-#   docker network create --subnet 172.31.0.0/24 netops-mgmt        # once, if the platform has not
-#   VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/secrets \
-#     docker compose -f lab/devices/compose.yaml up -d --build
+#   docker network create --subnet 172.31.0.0/24 netops-mgmt        # once, before the platform is installed
+#   export VEOS_IMAGE_DIR=/path/to/veos-4.23.2.1 LAB_SECRETS=/path/to/secrets
+#   docker compose -f lab/devices/compose.yaml build lab-sw1 lab-host-user1 lab-ios1   # the others use these images
+#   docker compose -f lab/devices/compose.yaml up -d
 #   docker attach lab-sw1                                             # console; detach with Ctrl-P Ctrl-Q
 #   docker exec -it lab-host-user1 ping 192.168.110.11                # traffic through the lab
 #

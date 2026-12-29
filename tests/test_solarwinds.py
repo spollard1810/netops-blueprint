@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from connectors.solarwinds import connector
@@ -38,6 +40,28 @@ class Login(unittest.TestCase):
                 self.nodes(env, SWIS_USER="lab", SWIS_PASSWORD="wrong")
             with self.assertRaisesRegex(ValueError, "needs an API key, or a username"):
                 self.nodes(env, SWIS_USER="lab")
+
+    def test_absent_explicit_profile_never_uses_the_job_login(self):
+        with simulator() as (_, env), patch.dict(os.environ, env, clear=True):
+            for profile in (None, {}, {"key": ""}, {"username": "lab", "password": None}):
+                with (
+                    self.subTest(fields=list(profile or {})),
+                    self.assertRaisesRegex(ValueError, "needs an API key"),
+                ):
+                    connector.Client(profile)
+            os.environ["SWIS_URL"] = "https://:password@127.0.0.1"
+            with self.assertRaisesRegex(ValueError, "without credentials"):
+                connector.Client()
+
+    def test_netrc_cannot_override_a_refused_key(self):
+        with simulator() as (state, env), tempfile.TemporaryDirectory() as folder:
+            login = Path(folder) / "netrc"
+            login.write_text(f"default login lab password {env['SWIS_PASSWORD']}\n", encoding="ascii")
+            env.update(NETRC=str(login), HTTPS_PROXY="http://127.0.0.1:1")
+            with patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(ValueError, "refused the API key"):
+                    self.nodes(env, SWIS_KEY="refused")
+                self.assertEqual(self.nodes(env, SWIS_KEY=state.key), len(state.nodes))
 
     def test_a_refusal_never_repeats_the_login(self):
         with simulator() as (_, env), self.assertRaises(ValueError) as caught:

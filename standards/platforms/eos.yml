@@ -20,15 +20,15 @@ standard:
     snmp: {owns: '^snmp-server (?:contact|location) '}
     snmp_acl: {owns: '^ip access-list standard SNMP-ACL$'}
     dns: {owns: '^ip name-server '}
-    aaa: {owns: '^(?:tacacs|radius)-server host '}
+    aaa: {owns: '^tacacs-server host '}
     vlans: {owns: '^vlan \d', children: '^\s+name '}
-    # Ethernet ports only (the configlet's startswith('Ethernet') must select the same ports).
+    # Ethernet ports only (the configlet must select the same ones).
     interfaces:
       owns: '^interface Ethernet\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
       template: '^\s+(?:dot1x |switchport phone |spanning-tree |storm-control )'
     ntp: {owns: '^ntp server '}
-    logging: {owns: '^logging host '}
+    logging: {owns: '^logging (?:vrf \S+ )?host '}
     banner: {owns: '^banner (?:login|motd)$'}
   # What goes when the switch is handed over to somebody else, and what comes (docs/handover.md, netops.handover).
   handover:

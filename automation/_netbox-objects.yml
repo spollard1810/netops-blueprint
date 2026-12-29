@@ -1,0 +1,47 @@
+---
+# The objects of gitops/netbox in NetBox. netbox-objects.yml includes this twice: `look`: true only finds out what differs.
+- name: Custom field choice sets
+  netbox.netbox.netbox_custom_field_choice_set:
+    data: "{{ item }}"
+  loop: "{{ custom_field_choice_sets }}"
+  loop_control: {label: "{{ item.name }}"}
+  check_mode: "{{ look }}"
+  register: found_choices
+- name: Custom fields
+  netbox.netbox.netbox_custom_field:
+    data: "{{ item }}"
+  loop: "{{ custom_fields }}"
+  loop_control: {label: "{{ item.name }}"}
+  check_mode: "{{ look }}"
+  register: found_fields
+  # A plan on a fresh NetBox cannot resolve a choice set that this same apply creates first.
+  failed_when: found_fields.failed | default(false) and not (look and found_fields.msg | default('') is search('Could not resolve id of choice_set'))
+- name: Custom links
+  netbox.netbox.netbox_custom_link:
+    data: "{{ item.data }}"
+  loop: "{{ custom_links }}"
+  loop_control: {label: "{{ item.data.name }}"}
+  when: item.requires is not defined or lookup('vars', item.requires, default='') != ''
+  check_mode: "{{ look }}"
+  register: found_links
+- name: Tags
+  netbox.netbox.netbox_tag:
+    data: "{{ item }}"
+  loop: "{{ netbox_tags }}"
+  loop_control: {label: "{{ item.name }}"}
+  check_mode: "{{ look }}"
+  register: found_tags
+- name: Config templates
+  netbox.netbox.netbox_config_template:
+    data: "{{ item }}"
+  loop: "{{ config_templates }}"
+  loop_control: {label: "{{ item.name }}"}
+  check_mode: "{{ look }}"
+  register: found_templates
+- name: Export templates
+  netbox.netbox.netbox_export_template:
+    data: "{{ item }}"
+  loop: "{{ export_templates }}"
+  loop_control: {label: "{{ item.name }}"}
+  check_mode: "{{ look }}"
+  register: found_exports

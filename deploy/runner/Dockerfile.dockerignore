@@ -3,9 +3,14 @@
 !uv.lock
 !.python-version
 !automation/collections.yml
+!automation/galaxy.sh
+!automation/galaxy.url
 !packages/inventory/pyproject.toml
 !packages/inventory/netops_inventory
 !connectors
 !apps/automation/pyproject.toml
 !apps/automation/netops
+!deploy/runner/start.sh
+!deploy/runner/code_digest.py
+!deploy/runner/Dockerfile.dockerignore
 **/__pycache__

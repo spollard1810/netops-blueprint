@@ -1,6 +1,7 @@
 # Health page (Gatus): is each service up, and does the upkeep (tools/setup/upkeep.py) go well? Internal checks only; no
-# device access or asset data. Alerts go by email or to a Teams channel once ALERT_* is set in compose.env (onboarding step
-# "Backups and alerts"); without it they only show here.
+# device access or asset data. It has no sign-in: whoever reaches port 8006 reads what stands here, so no switch and no person
+# is named. Alerts go by email or to a Teams channel once ALERT_* is set in compose.env (onboarding step "Backups and health");
+# without it they only show here.
 alerting:
   email:
     from: '${ALERT_FROM}'
@@ -37,6 +38,9 @@ external-endpoints:
   - {<<: *upkeep, name: Jobs}
   - {<<: *upkeep, name: Polling}
   - {<<: *upkeep, name: Configurations}
+  - {<<: *upkeep, name: Settings}
+  # Backups on this server only: somebody allowed that, so it stays on the page and alerts nobody.
+  - {<<: *upkeep, name: Offsite, alerts: []}
   # Only for the onboarding, which sends a test alert.
   - {<<: *upkeep, name: Test, heartbeat: {interval: 0s}}
 endpoints:
@@ -63,6 +67,5 @@ endpoints:
   - name: OpenBao (unlocked)
     url: https://openbao.netops.internal/v1/sys/health
     interval: 1m
-    client: {insecure: true}
     conditions: ['[STATUS] == 200', '[BODY].sealed == false']
     alerts: [{type: email}, {type: teams-workflows}]

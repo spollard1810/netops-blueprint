@@ -13,23 +13,32 @@
 #                             store it at netdisco/queue. Nothing is printed. Run again to rotate.
 #   audit [LINES]             who used which secret, newest last (default 50 lines; no secret is in the log)
 #   audit-rotate              start a new audit file; the old one stays in the volume under its date
-#   okta                      enable Okta (OIDC) sign-in for people from OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and
-#                             OPENBAO_OKTA_CLIENT_SECRET in compose.env. Signed-in users get no policy until mapped:
-#   okta-group GROUP POLICY   give members of one Okta group one human policy (netops-editor or an admin policy;
-#                             never a job policy). docs/okta.md
 # Commands that change OpenBao make a one-hour administrator token with the recovery key in state/foundation/admin, so
 # whoever may run Docker on this server may run them. Every use is in the audit log.
 set -eu
+set +x  # a trace would print tokens, secret IDs and passwords
 cd "$(dirname "$0")/.."
 env_file=state/foundation/compose.env
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$env_file")
 bao() { dc exec -T openbao bao "$@" </dev/null; }
 dc() { docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.yaml "$@"; }
 # tools/credentials.py runs in the runner image (it has the pinned Python libraries), not on the host.
-py() { dc run --rm --no-deps -T -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python runner -m tools.credentials "$@"; }
+py() { dc run --rm --no-deps -T --user semaphore -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo --entrypoint python runner -m tools.credentials "$@"; }
 setup() { PYTHONPATH=$PWD "$([ -x state/venv/bin/python ] && echo state/venv/bin/python || echo python3)" -m tools.setup "$@"; }
-administrator() { BAO_TOKEN=$(setup token); export BAO_TOKEN; }
 authed() { dc exec -T -e BAO_TOKEN openbao bao "$@"; }  # value passed from the environment, never argv
+# The administrator token ends with the command, also a failed or interrupted one; a refused revocation fails it.
+revoke() {
+  status=$?
+  authed token revoke -self </dev/null >/dev/null ||
+    { echo 'OpenBao did not revoke the administrator token; it expires within an hour.' >&2; status=1; }
+  exit "$status"
+}
+administrator() {
+  BAO_TOKEN=$(setup token); export BAO_TOKEN
+  trap revoke EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' HUP TERM
+}
 case ${1:-} in
   init) setup store ;;
   admin)
@@ -44,11 +53,24 @@ case ${1:-} in
     for role in read auto write act editor admin; do
       py policy "$role" | authed policy write "netops-$role" -
     done
-    # Short-lived job tokens; secret_ids expire after a year; the upkeep job replaces them every month.
+    # Short-lived job tokens; secret_ids expire after a year; the upkeep job replaces them every month. Both count only from the
+    # network the job runners are on (Caddy passes on who asks), and in this container, where a new one is tried: a copied login
+    # is worth nothing at another address. Not from the gateway of that network: from there comes what other containers send to an
+    # address of this server, the check runner too. foundation.sh does this again when Docker gave the jobs another network.
+    from=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}} {{end}}' "${project}_default")
+    [ -n "$from" ] || { echo 'Docker does not say which network the jobs are on.' >&2; exit 1; }
+    bound=$(python3 -c '
+import ipaddress, sys
+words = sys.argv[1].split()
+for net, gateway in zip(words[::2], words[1::2]):
+    print(*ipaddress.ip_network(net).address_exclude(ipaddress.ip_network(gateway.split("/")[0])), sep=",", end=",")
+' "$from")127.0.0.1/32
     for role in read auto write act; do
       authed write "auth/approle/role/netops-$role" token_policies="netops-$role" \
-        token_ttl=10m token_max_ttl=30m secret_id_ttl=8760h >/dev/null
+        token_ttl=10m token_max_ttl=30m secret_id_ttl=8760h \
+        secret_id_bound_cidrs="$bound" token_bound_cidrs="$bound" >/dev/null
     done
+    echo "$from" > state/foundation/jobs-network
     echo "Policies and roles written from automation/secrets.yml (mount $mount)." ;;
   approle)
     case ${2:-} in read|auto|write|act) ;; *) echo 'approle read|auto|write|act' >&2; exit 2 ;; esac
@@ -57,31 +79,6 @@ case ${1:-} in
     secret_id=$(authed write -f -field=secret_id "auth/approle/role/netops-$2/secret-id")
     echo "BAO_ROLE_ID=$role_id"
     echo "BAO_SECRET_ID=$secret_id" ;;
-  okta)
-    setting() { sed -n "s/^$1=//p" "$env_file"; }
-    issuer=$(setting OKTA_ISSUER) id=$(setting OPENBAO_OKTA_CLIENT_ID) secret=$(setting OPENBAO_OKTA_CLIENT_SECRET)
-    [ -n "$issuer" ] && [ -n "$id" ] && [ -n "$secret" ] ||
-      { echo 'Set OKTA_ISSUER, OPENBAO_OKTA_CLIENT_ID and OPENBAO_OKTA_CLIENT_SECRET in compose.env first.' >&2; exit 1; }
-    administrator
-    authed auth list -format=json | grep -q '"oidc/"' || authed auth enable oidc
-    # The client secret goes in on stdin, never on a command line.
-    printf '{"oidc_discovery_url": "%s", "oidc_client_id": "%s", "oidc_client_secret": "%s", "default_role": "okta"}' \
-      "${issuer%/}" "$id" "$secret" | dc exec -T -e BAO_TOKEN openbao bao write auth/oidc/config - >/dev/null
-    authed write auth/oidc/role/okta - >/dev/null <<'JSON'
-{"user_claim": "sub", "groups_claim": "groups", "oidc_scopes": ["openid", "profile", "email", "groups"],
- "allowed_redirect_uris": ["https://openbao.netops.internal:8443/ui/vault/auth/oidc/oidc/callback",
-                           "http://localhost:8250/oidc/callback"],
- "token_policies": ["default"], "token_ttl": "1h", "token_max_ttl": "8h"}
-JSON
-    echo 'Okta sign-in enabled (role okta, no policy yet). Map a group: sh automation/openbao.sh okta-group GROUP POLICY' ;;
-  okta-group)
-    [ "$#" = 3 ] || { echo 'okta-group GROUP POLICY' >&2; exit 2; }
-    case $3 in netops-read|netops-auto|netops-write|netops-act) echo 'Job policies belong to AppRoles, not people.' >&2; exit 2 ;; esac
-    administrator
-    accessor=$(authed auth list -format=json | python3 -c 'import json, sys; print(json.load(sys.stdin)["oidc/"]["accessor"])')
-    group=$(authed write -field=id "identity/group/name/okta-$2" type=external policies="$3")
-    authed write identity/group-alias name="$2" mount_accessor="$accessor" canonical_id="$group" >/dev/null
-    echo "Okta group $2 -> OpenBao policy $3" ;;
   known-hosts)
     [ "$#" = 2 ] && [ -s "$2" ] || { echo 'known-hosts FILE' >&2; exit 2; }
     administrator
@@ -123,5 +120,5 @@ for row in rows:
     # shellcheck disable=SC2016 # expanded inside the container
     dc exec -T openbao sh -c 'mv /openbao/logs/audit.log "/openbao/logs/audit-$(date -u +%Y%m%dT%H%M%SZ).log" && kill -HUP 1'
     echo 'New audit file started.' ;;
-  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

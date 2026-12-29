@@ -1,0 +1,100 @@
+---
+# Native runner only. Scope and credential are mounted outside the transferred playbook tree.
+- name: Reject supplied evidence or inventory overrides
+  ansible.builtin.assert:
+    that:
+      - evidence is undefined and inventory_reads is undefined and lab_scope is undefined
+      - sighting is undefined and endpoint is undefined and switch is undefined and port is undefined
+      - device_ref == 'device-42' and interface == 'GigabitEthernet1/0/24'
+    quiet: true
+
+- name: Load the trusted lab target
+  ansible.builtin.include_vars:
+    file: /run/feedback/scope.json
+    name: lab_scope
+
+- name: Read the current NetBox device, interface and synced endpoint
+  ansible.builtin.uri:
+    url: "{{ lab_scope.api }}/{{ item }}"
+    headers:
+      Authorization: "{{ lookup('ansible.builtin.file', '/run/feedback/authorization') }}"
+    follow_redirects: none
+    use_proxy: false
+    use_netrc: false
+    timeout: 5
+    return_content: true
+  loop:
+    - "dcim/devices/{{ lab_scope.device_id }}/"
+    - "dcim/interfaces/{{ lab_scope.port_id }}/"
+    - "plugins/netops/endpoints/?mac={{ lab_scope.camera_mac | urlencode }}"
+  register: inventory_reads
+  no_log: true
+
+- name: Require the reviewed switch and port with an explicit untagged VLAN
+  vars:
+    switch: "{{ inventory_reads.results[0].json }}"
+    port: "{{ inventory_reads.results[1].json }}"
+  ansible.builtin.assert:
+    that:
+      - switch.id == lab_scope.device_id and switch.asset_tag == device_ref
+      - switch.serial == lab_scope.serial and switch.status.value == 'active'
+      - port.id == lab_scope.port_id and port.device.id == switch.id and port.name == interface
+      - port.enabled and not port.mgmt_only
+      - port.mode is mapping and port.mode.value is string
+      - port.untagged_vlan is mapping and port.untagged_vlan.vid is integer
+    fail_msg: Missing or mismatched NetBox intent; no conclusion
+    quiet: true
+
+- name: Require one synced endpoint on this switch
+  vars:
+    matches: "{{ inventory_reads.results[2].json }}"
+    endpoint: "{{ matches.results[0] }}"
+  ansible.builtin.assert:
+    that:
+      - matches.count == 1 and matches.results | length == 1
+      - endpoint.mac | lower == lab_scope.camera_mac
+      - endpoint.device == lab_scope.device_id
+      - endpoint.status in ['active', 'conflict', 'stale', 'missing']
+    fail_msg: Missing or mismatched endpoint; no conclusion
+    quiet: true
+
+- name: Load the source poll time and location evidence from the same sync
+  ansible.builtin.include_vars:
+    file: /run/feedback/sighting.json
+    name: sighting
+
+- name: Reject a mismatched poll
+  vars:
+    endpoint: "{{ inventory_reads.results[2].json.results[0] }}"
+  ansible.builtin.assert:
+    that:
+      - sighting.mac == lab_scope.camera_mac
+      - endpoint.status == sighting.status
+      - >-
+        (sighting.status == 'missing' and sighting.port is none and sighting.vlan is none and sighting.observed_at is none)
+        or (sighting.status != 'missing' and endpoint.port == sighting.port and endpoint.vlan == sighting.vlan
+        and endpoint.interface is integer and (endpoint.interface == lab_scope.port_id) == (endpoint.port == interface))
+    quiet: true
+
+- name: Compare the current port intent with the synced Netdisco observation
+  vars:
+    endpoint: "{{ inventory_reads.results[2].json.results[0] }}"
+  ansible.builtin.set_fact:
+    evidence:
+      checked_at: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+      netdisco:
+        device_ref: "{{ inventory_reads.results[0].json.asset_tag }}"
+        interface: "{{ endpoint.port if sighting.status != 'missing' else none }}"
+        mac: "{{ endpoint.mac | lower }}"
+        vlan: "{{ endpoint.vlan if sighting.status != 'missing' else none }}"
+        observed_at: "{{ sighting.observed_at }}"
+        collected_at: "{{ sighting.collected_at }}"
+        path: "{{ 'access' if endpoint.interface == lab_scope.port_id else 'ambiguous' }}"
+        status: "{{ sighting.status }}"
+        conflicting: "{{ not sighting.unique }}"
+      netbox:
+        device_ref: "{{ inventory_reads.results[0].json.asset_tag }}"
+        interface: "{{ inventory_reads.results[1].json.name }}"
+        mode: "{{ inventory_reads.results[1].json.mode.value }}"
+        vlan: "{{ inventory_reads.results[1].json.untagged_vlan.vid }}"
+        mac: "{{ lab_scope.camera_mac }}"

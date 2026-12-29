@@ -1,0 +1,26 @@
+{
+  "data": {
+    "devices": [
+      {
+        "id": 101,
+        "Caption": "  Synthetic-SW1 ",
+        "IPAddress": "192.0.2.11",
+        "MACAddress": "00-00-5E-00-53-01",
+        "VlanID": 10,
+        "ObservedAt": "2026-01-02T03:04:05Z",
+        "EndpointIP": "198.51.100.21",
+        "Unselected": "UNSELECTED-MARKER"
+      },
+      {
+        "id": 102,
+        "Caption": "Synthetic-SW2",
+        "IPAddress": "192.0.2.12",
+        "MACAddress": "0000.5e00.5302",
+        "VlanID": 20,
+        "ObservedAt": "2026-01-02T03:05:06Z",
+        "EndpointIP": "198.51.100.22",
+        "Unselected": "UNSELECTED-MARKER"
+      }
+    ]
+  }
+}

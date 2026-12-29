@@ -1,7 +1,9 @@
 ---
 # Lab only: a change that cuts the job's own way to a switch is undone by the switch. It closes the management port of an
 # Arista lab switch through the push job's own steps (automation/write/_send.yml), with one minute instead of five.
-#   ansible-playbook lab/cutoff.yml -i 172.31.0.12, -u netops-rw      the password in ANSIBLE_PASSWORD
+#   ansible-playbook lab/cutoff.yml -i 172.31.0.12, -u netops-rw      the password in ANSIBLE_PASSWORD, the recorded host keys
+#                                                                     of the lab switches in KNOWN_HOSTS
+# lab/push_live.py runs it in a runner container.
 - name: Close the management port of a lab switch and wait for the switch to open it again
   hosts: all
   gather_facts: false
@@ -9,7 +11,7 @@
     ansible_connection: ansible.netcommon.network_cli
     ansible_network_os: arista.eos.eos
     ansible_password: "{{ lookup('env', 'ANSIBLE_PASSWORD') }}"
-    ansible_host_key_checking: false
+    ansible_host_key_checking: true
     ansible_command_timeout: 15
     push_minutes: 1
     write: {platform: eos, changes: [], commands: [interface Management1, shutdown]}
@@ -17,6 +19,14 @@
     - name: Require an address of the lab
       ansible.builtin.assert:
         that: inventory_hostname is match('172\\.31\\.0\\.')
+    - name: Trust only the recorded host keys, as a push does (automation/write/_target.yml)
+      delegate_to: localhost
+      vars: {ansible_connection: local, ansible_python_interpreter: "{{ ansible_playbook_python }}"}
+      block:
+        - name: Keep a private SSH directory
+          ansible.builtin.file: {path: "~/.ssh", state: directory, mode: "0700"}
+        - name: Replace the keys that libssh reads
+          ansible.builtin.copy: {content: "{{ lookup('env', 'KNOWN_HOSTS') }}\n", dest: "~/.ssh/known_hosts", mode: "0600"}
     - name: Send it
       ansible.builtin.include_tasks: ../automation/write/_send.yml
     - name: Drop the connection

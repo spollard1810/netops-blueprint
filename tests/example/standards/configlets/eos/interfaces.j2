@@ -9,9 +9,10 @@
       802.1Q Mode: Tagged     switchport trunk native vlan <untagged VLAN>, trunk allowed vlan <tagged>, mode trunk
       802.1Q Mode: Tagged All switchport trunk native vlan <untagged VLAN>, switchport mode trunk
       no mode                 no switchport lines (routed ports, unused ports)
-    Lines are in the order EOS prints them (the compliance view compares in order).
-    Every Ethernet port on the switch must exist in NetBox and the reverse, or a push refuses. -#}
-{% for iface in device.interfaces.all() if iface.name.startswith('Ethernet') and not iface.mgmt_only %}
+    The lines of a port are in the order EOS prints them (the compliance view compares in order).
+    A push never adds or removes a port. One that only the switch or only NetBox has is listed on NetOps > Changed on
+    switches. -#}
+{% for iface in device.interfaces.all() if iface.name.rstrip('0123456789/') == 'Ethernet' and not iface.mgmt_only %}
 interface {{ iface.name }}
 {% if iface.description %}
    description {{ iface.description }}

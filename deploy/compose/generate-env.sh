@@ -21,6 +21,8 @@ set -C
   for key in FLOWS_TOKEN FLOWS_SECRET FLOWS_ADMIN_PW; do
     printf '%s=%s\n' "$key" "$(openssl rand -hex 24)"
   done
+  # Gitea encrypts what it stores of logins with it (services/gitea.yaml).
+  printf 'GITEA_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
   # Gitea Actions instance runner token: Gitea reads it at start, the `ci` runner registers with it.
-  printf 'CI_RUNNER_TOKEN=%s\n' "$(openssl rand -hex 24)"
+  printf 'CI_REGISTRATION_TOKEN=%s\n' "$(openssl rand -hex 24)"
 } > .env

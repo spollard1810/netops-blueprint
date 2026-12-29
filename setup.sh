@@ -4,16 +4,17 @@
 #   sh setup.sh install          install or repair only
 #   sh setup.sh check            only say whether this server is suitable; changes nothing
 #   sh setup.sh onboard          only the onboarding screens
-#   sh setup.sh upgrade          fetch the newest version, back everything up, install it
-#   sh setup.sh rollback         back to the last backup, on this server: for an upgrade that went wrong
+#   RELEASE_URL=... sh setup.sh upgrade    fetch work Git main, have it approved, back everything up, install it
+#   sh setup.sh rollback         back to a backup made before an upgrade; shows them first
 #   sh setup.sh address NAME [CERTIFICATE KEY]    open the web pages by this name instead of the server's number
 #   sh setup.sh apply            after a pull request was merged in Gitea: make this server match it
 #   sh setup.sh access           the same for people and roles only (automation/access.yml), quicker
-#   sh setup.sh push-login       the switch login for configuration pushes: tried first, then stored (docs/intent-push.md)
+#   sh setup.sh push-login [FILE]   verified fingerprints and switch login for configuration pushes (docs/intent-push.md)
 #   sh setup.sh template-password NAME    a password the configuration templates name, for example tacacs
+#   sh setup.sh connect-config KIND [VRF]  print the SNMP and syslog lines for a switch in use, with passwords; KIND: ios, nxos, eos, aoscx, aos (docs/start.md)
 #   sh setup.sh starting-config NAME      print the first configuration of a new switch, with passwords (docs/new-switch.md)
 #   sh setup.sh okta sheet|check|on|off|status    sign in with Okta (docs/okta.md)
-#   sh setup.sh github URL|off|status      keep your settings in a private repository on GitHub (docs/settings.md)
+#   sh setup.sh github URL|off|status      private GitHub Enterprise after acceptance (docs/settings.md)
 #   sh setup.sh flows            add Node-RED, for flows between systems (docs/flows.md)
 #   sh setup.sh restore FOLDER   make this empty server the one whose backups are in FOLDER
 #   sh setup.sh upkeep           what the timer netops-upkeep runs every 15 minutes (tools/setup/upkeep.py)
@@ -31,10 +32,23 @@ case $NO_PROXY in "$inside"*) ;; *) NO_PROXY=$inside${NO_PROXY:+,$NO_PROXY} ;; e
 export NO_PROXY no_proxy="$NO_PROXY"
 [ -z "$proxy" ] || export HTTPS_PROXY="$proxy" https_proxy="$proxy" HTTP_PROXY="$proxy" http_proxy="$proxy"
 action=${1:-all}
-case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login|flows|github|sync) ;; template-password|starting-config) : "${2:?$1 NAME}" ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,22p' "$0" >&2; exit 2 ;; esac
+case $action in all|install|check|onboard|upkeep|upgrade|rollback|apply|address|okta|access|push-login|flows|github|sync) ;; template-password|starting-config|connect-config) : "${2:?$1 NAME}" ;; restore) folder=${2:?restore FOLDER} ;; *) sed -n '2,23p' "$0" >&2; exit 2 ;; esac
 fail() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 say() { printf '== %s\n' "$*"; }
-if [ "$(id -u)" = 0 ]; then as_root() { "$@"; }; else as_root() { sudo "$@"; }; fi
+root=sudo
+[ "$(id -u)" != 0 ] || root=
+as_root() { $root "$@"; }
+
+# `docker compose run --env-from-file` (automation/*.sh) came with Compose 2.34; it builds with buildx, from 0.17 on.
+recent() {
+  for tool in compose:2.34 buildx:0.17; do
+    name=${tool%:*} least=${tool#*:}
+    have=$(docker "$name" version 2> /dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)
+    [ -n "$have$*" ] || continue # not there: `packages` installs it
+    [ "$(printf '%s\n' "$least" "$have" | sort -V | head -1)" = "$least" ] ||
+      fail "needs Docker $name $least or later, this server has ${have:-none}. Ubuntu's: sudo apt-get install docker-$name$([ "$name" = buildx ] || echo -v2)"
+  done
+}
 
 suitable() {
   [ -r /etc/os-release ] || fail 'this is not Ubuntu.'
@@ -43,8 +57,14 @@ suitable() {
   case "$ID $VERSION_ID" in 'ubuntu 24.04'|'ubuntu 26.04') ;; *) fail "needs Ubuntu Server 24.04 or 26.04; this is $PRETTY_NAME." ;; esac
   [ "$(uname -m)" = x86_64 ] || fail "needs a 64-bit Intel or AMD server; this is $(uname -m)."
   [ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ] || fail 'unset DOCKER_HOST and DOCKER_CONTEXT: everything is installed on this server.'
-  # Only a first installation needs the free space and the ports.
-  [ -e state/foundation/compose.env ] && return
+  command -v curl > /dev/null || fail 'curl is missing. Install it first: sudo apt-get install curl'
+  ! command -v docker > /dev/null || recent
+  # The containers read these folders, each as a user of its own. A clone made with umask 077 is closed to them.
+  closed=$(find . deploy automation catalog inventory standards tools -maxdepth 0 ! -perm -005 2> /dev/null | xargs)
+  [ -z "$closed" ] || fail "the services cannot read this folder (closed: $closed). Open it, it holds no passwords; state/ stays closed:
+  chmod o+rx . && chmod -R o+rX deploy automation catalog inventory standards tools"
+  # Only a first installation needs the free space and the ports. A restore that was cut off has used some already.
+  if [ -e state/foundation/compose.env ] || [ -e state/restoring.json ]; then return; fi
   cpus=$(nproc) memory=$(awk '/MemTotal/{print int($2 / 1000000)}' /proc/meminfo) disk=$(df --output=avail -BG . | tail -1 | tr -dc 0-9)
   [ "$cpus" -ge 4 ] || fail "needs 4 CPUs, this server has $cpus."
   [ "$memory" -ge 15 ] || fail "needs 16 GB of memory, this server has $memory GB."
@@ -52,18 +72,28 @@ suitable() {
   used=$(ss -Hlnt | awk '{print $4}' | grep -oE ':(2222|300[01]|5000|8081|8443|800[1-7])$' | sort -u | tr -d ':' | xargs)
   [ -z "$used" ] || fail "these ports are already in use: $used. Use a server for this platform alone."
   for site in https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://docker.gitea.com/v2/ https://pypi.org/simple/pip/ \
-    https://files.pythonhosted.org https://github.com https://galaxy.ansible.com https://registry.opentofu.org http://deb.debian.org; do
+    https://files.pythonhosted.org https://github.com https://registry.opentofu.org http://deb.debian.org; do
     code=0
     curl -s -o /dev/null -m 15 --retry 3 --retry-delay 5 --retry-all-errors "$site" || code=$?
     [ "$code" != 60 ] || fail "$site shows a certificate this server does not trust. Add your company's certificate authority first: docs/server.md, Company certificates."
     [ "$code" = 0 ] || fail "cannot reach $site. The installation downloads from there: have it opened, or name your proxy (HTTPS_PROXY=http://... sh setup.sh)."
   done
+  sh automation/galaxy.sh check || fail 'Ansible collection service unavailable. Check the approved source: docs/server.md, Ansible collection recovery.'
+}
+
+# Runs a command that restarts Docker, and with it every job here: on an installed server while none is at work on a switch.
+restarts() {
+  if [ -f state/foundation/compose.env ] && docker info > /dev/null 2>&1; then
+    sh automation/foundation.sh idle $root "$@"
+  else
+    as_root "$@"
+  fi
 }
 
 packages() {
-  if ! command -v docker > /dev/null || ! docker compose version > /dev/null 2>&1; then
+  if ! command -v docker > /dev/null || ! docker compose version > /dev/null 2>&1 || ! docker buildx version > /dev/null 2>&1; then
     say 'Installing Docker from Ubuntu'
-    as_root env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a ${proxy:+"http_proxy=$proxy" "https_proxy=$proxy"} sh -c \
+    restarts env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a ${proxy:+"http_proxy=$proxy" "https_proxy=$proxy"} sh -c \
       'apt-get -qq update && apt-get -qq -y --no-install-recommends install docker.io docker-buildx docker-compose-v2 git curl openssl openssh-client python3 > /dev/null'
   fi
   unit=/etc/systemd/system/docker.service.d/netops-proxy.conf
@@ -74,7 +104,13 @@ packages() {
       printf '%s\n' "$want" | as_root tee "$unit" > /dev/null
       as_root systemctl daemon-reload
       as_root systemctl reset-failed docker 2> /dev/null || true
-      as_root systemctl restart docker
+      restarts systemctl restart docker
+      # What was running comes back by itself, but not at once; the next step already asks Gitea.
+      waits=0
+      while [ "$waits" -lt 60 ] && [ -n "$(as_root docker ps -q --filter health=starting)" ]; do
+        waits=$((waits + 1))
+        sleep 5
+      done
     fi
   fi
   as_root systemctl enable --quiet --now docker
@@ -86,8 +122,7 @@ packages() {
     # shellcheck disable=SC2016 # expanded by the new shell
     exec sg docker -c 'sh setup.sh '"$action"' "$NETOPS_FOLDER"'
   fi
-  version=$(docker compose version --short | tr -d v)
-  [ "$(printf '2.30\n%s\n' "$version" | sort -V | head -1)" = 2.30 ] || fail "needs Docker Compose 2.30 or later, found $version."
+  recent all
 }
 
 tools() {
@@ -108,6 +143,10 @@ tools() {
 }
 
 timer() {
+  known=
+  for unit in netops-upkeep netops-settings; do
+    [ ! -e "/etc/systemd/system/$unit.timer" ] || [ ! -e state/installed ] || known="$known $unit"
+  done
   # Backups, renewals and alerts. As this user; its Docker membership counts for a service at once.
   as_root tee /etc/systemd/system/netops-upkeep.service > /dev/null << UNIT
 [Unit]
@@ -155,11 +194,23 @@ OnUnitInactiveSec=1min
 WantedBy=timers.target
 UNIT
   as_root systemctl daemon-reload
-  as_root systemctl enable --quiet --now netops-upkeep.timer netops-settings.timer
+  # One that somebody switched off stays off.
+  for unit in netops-upkeep netops-settings; do
+    case " $known " in
+      *" $unit "*)
+        { systemctl is-enabled --quiet "$unit.timer" && systemctl is-active --quiet "$unit.timer"; } ||
+          say "$unit.timer is switched off and stays off. To switch it on: sudo systemctl enable --now $unit.timer" ;;
+      *) as_root systemctl enable --quiet --now "$unit.timer" ;;
+    esac
+  done
 }
 
-case $action in upkeep|sync) PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$action" ;; esac
-case $action in address|okta|access|push-login|template-password|starting-config|flows|github)
+# Whether an installation was completed here once (tools/setup/install.py, in_use). Until then the timers have nothing to
+# look after or to back up.
+used() { [ -e state/installed ] || [ -e state/onboarding.json ]; }
+
+case $action in upkeep|sync) used || exit 0; PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$action" ;; esac
+case $action in address|okta|access|push-login|template-password|starting-config|connect-config|flows|github)
   [ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
   PYTHONPATH=$PWD exec state/venv/bin/python -m tools.setup "$@" ;;
 esac
@@ -192,7 +243,7 @@ if [ "$action" != onboard ]; then
   PYTHONPATH=$PWD state/venv/bin/python -m tools.setup install
 fi
 [ "$action" != install ] || exit 0
-[ -x state/venv/bin/python ] || fail 'nothing is installed yet: run sh setup.sh'
+used || fail 'nothing is installed yet, or not all of it: run sh setup.sh'
 if [ ! -t 0 ] || [ ! -t 1 ]; then
   echo 'Continue in a terminal: sh setup.sh onboard'
   exit 0

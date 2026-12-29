@@ -31,8 +31,11 @@ fi
 key=state/oxidized/secrets/observed-key
 if [ ! -s "$key" ]; then
   mkdir -p "$(dirname "$key")"
-  rm -f "$key" "$key.pub"
-  ssh-keygen -q -t ed25519 -N '' -C oxidized-observed -f "$key"
+  rm -f "$key.new" "$key.new.pub"
+  ssh-keygen -q -t ed25519 -N '' -C oxidized-observed -f "$key.new"
+  mv "$key.new.pub" "$key.pub"
+  (umask 077; cat "$key.new" > "$key") # in place: it is mounted in Oxidized
+  rm "$key.new"
   echo "created $key"
 fi
 secrets=$(mktemp)
@@ -43,10 +46,20 @@ docker compose -p "$project" --env-file "$env_file" -f deploy/compose/compose.ya
   --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo -e HOME=/tmp \
   -e NETOPS_GITEA=http://gitea:3000 -e NETBOX_INTERNAL=http://netbox:8080 --env-from-file "$secrets" \
   --entrypoint python runner -m tools.review_setup
-# NetBox keeps an already scheduled recurring sync even after sync_interval is cleared, and its jobs API is read-only.
-dc exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell -c '
-from core.models import DataSource, Job
+# What NetBox keeps and its API cannot delete: an already scheduled recurring sync even after sync_interval is cleared, and files
+# from before a rule left them out (IGNORE in tools/review_setup.py). One that something in NetBox uses stays.
+said=$(dc exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell -c '
+from core.models import DataFile, DataSource, Job
+from django.apps import apps
 stale = Job.objects.filter(name="Synchronization", status="scheduled", object_id__in=DataSource.objects.filter(
     sync_interval__isnull=True).values_list("pk", flat=True))
 print(f"removed {stale.count()} timer-based data source sync(s)")
-for job in stale: job.delete()' 2>/dev/null | tail -1
+for job in stale: job.delete()
+used = {pk for model in apps.get_models() if hasattr(model, "data_file_id")
+    for pk in model.objects.values_list("data_file_id", flat=True)}
+files = DataFile.objects.filter(source__name="Standards").select_related("source").defer("data")
+left = [file.pk for file in files if file.source._ignore(file.path) and file.pk not in used]
+DataFile.objects.filter(pk__in=left).delete()
+print(f"removed {len(left)} files the standard does not need")')
+[ "$(echo "$said" | grep -c '^removed [0-9]')" = 2 ] || { echo "NetBox was not cleaned up: $said" >&2; exit 1; }
+echo "$said" | grep '^removed [0-9]'

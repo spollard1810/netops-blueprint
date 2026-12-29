@@ -4,7 +4,7 @@ import re
 import socket
 from pathlib import Path
 
-from .services import FOUNDATION, Stopped, run, save, settings, web
+from .services import FOUNDATION, Stopped, run, save, settings, terminal, web
 
 TLS = FOUNDATION / "tls"
 
@@ -43,10 +43,29 @@ def expiring():
         return ""
     days = days_left((TLS / "server.crt").read_text(encoding="utf-8"))
     return (
-        f"the certificate of the web pages ends in {days} days: sh setup.sh address"
+        f"the certificate of the web pages ends in {days} days. With the new one: sh setup.sh address "
+        f"{settings.get('PUBLIC_NAME')} CERTIFICATE KEY"
         if days < 21
         else ""
     )
+
+
+def _kept(name):
+    """Whether the company's certificate stays when only a name is given: it does when it is for that name."""
+    if not settings.get("PUBLIC_TLS"):
+        return False
+    chain = (TLS / "server.crt").read_text(encoding="utf-8")
+    if "does match" in _openssl("x509", "-noout", "-checkhost", name, text=chain):
+        return True
+    said = (
+        f"The certificate here is not for {name}. Without another one the web pages get one of the platform's own, and every "
+        "browser warns until it trusts that"
+    )
+    if not terminal():
+        raise Stopped(f"{said}. Give CERTIFICATE and KEY after the name, or the command in a terminal")
+    if input(f"{said}. Go on without? [y/N] ").strip().lower() not in ("y", "yes"):
+        raise Stopped("Nothing was changed")
+    return False
 
 
 def set_address(name, path=None, key=None):
@@ -72,9 +91,10 @@ def set_address(name, path=None, key=None):
         TLS.chmod(0o755)
         save(TLS / "server.crt", chain, 0o644)
         save(TLS / "server.key", secret, 0o644)
+    own = bool(path) or _kept(name)
     settings.set(
         PUBLIC_NAME=name,
-        PUBLIC_TLS="/tls/server.crt /tls/server.key" if path else "",
+        PUBLIC_TLS="/tls/server.crt /tls/server.key" if own else "",
         GITEA_URL=f"https://{name}:8002/",
         SEMAPHORE_URL=f"https://{name}:8003",
     )

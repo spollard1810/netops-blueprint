@@ -1,45 +1,93 @@
-# Semaphore runner with the local executor: every job runs as a process in this container, which
-# carries the pinned netops install, ansible-core and collections (deploy/runner/Dockerfile).
-# It registers once with the registration token and keeps its own token in the `runner` volume.
-# Networks: default (Semaphore, Gitea, NetBox, Caddy) and mgmt (the device management segment).
+# Semaphore runners with the local executor: a job runs as a process in one of these containers, which carry the pinned
+# netops install, ansible-core and collections (deploy/runner/Dockerfile).
+# A container takes one job, ends, and Docker starts it again (deploy/runner/start.sh). The image is read-only; home, /tmp
+# and the checkout are in memory. So a job finds nothing of the job before it and cannot see the ones beside it. There are
+# four, because each of the four projects in Semaphore runs one job at a time (gitops/semaphore/main.tf).
+# A job runs as another user than its runner, which it could otherwise read: with what the runner signs in to Semaphore with,
+# it would get the next job, of whichever project, and that job's login to OpenBao.
+# What stays:
+#   runner-1 to runner-4   the identity of one runner, for its own container only: two processes with the same identity
+#                          could both run a job. Semaphore knows them as SEMAPHORE_RUNNER_NAME; foundation.sh turns them on.
+#   runner                 for all four: the lock for switch sessions (automation/_lock.yml) and what the API jobs keep
+# Networks: data (Semaphore, Gitea, NetBox), default (Caddy, the internet) and mgmt (the device management segment).
 # Device and API credentials never live here: each job fetches them from OpenBao with its AppRole
 # (variable group BAO_*), trusting Caddy's root CA mounted below.
 # Prerequisite: state/foundation/caddy-root.crt (foundation.sh exports it from Caddy).
+x-runner: &runner
+  extends: {file: services/base.yaml, service: outbound}
+  profiles: [jobs]
+  image: netops/runner:${NETOPS_VERSION:-dev}
+  mem_limit: 1024m # what is written to /tmp and home counts too
+  cpus: 1.0
+  pids_limit: 512
+  read_only: true
+  tmpfs:
+    - /tmp:exec,mode=1777,size=512m
+    - /home/semaphore:mode=0700,uid=1001,gid=0,size=64m
+  # The runner, not its jobs: to start them as their user, to give them their checkout and to stop them. It cannot write to
+  # their home, so a job that ever started as root would fail at once.
+  user: '0:0'
+  cap_add: [CHOWN, KILL, SETGID, SETUID]
+  depends_on: {semaphore: {condition: service_healthy}}
+  networks: [data, default, mgmt]
+  # No health check: Docker calls a container that restarts unhealthy, and `up --wait` would stop at a runner whose job has
+  # just ended. The container ends when the runner does, and foundation.sh waits until Semaphore knows all four.
+x-volumes:
+  - &shared runner:/var/lib/semaphore
+  # The device list NetBox writes (catalog.yml `inventory`).
+  - &inventory inventory:/srv/inventory:ro
+  # Images for switches (docs/firmware.md). Whoever administers the server puts them there.
+  - &firmware {type: bind, source: ../../state/firmware, target: /srv/firmware, read_only: true, bind: {create_host_path: false}}
+  - &root-ca {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
 services:
   runner:
+    <<: *runner
     extends: {file: services/base.yaml, service: built-outbound}
-    profiles: [jobs]
     build:
       context: ../..
       dockerfile: deploy/runner/Dockerfile
-    image: netops/runner:${NETOPS_VERSION:-dev}
-    mem_limit: 1024m
-    cpus: 1.0
-    pids_limit: 512
-    cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
-    depends_on: {semaphore: {condition: service_healthy}}
-    networks: [default, mgmt]
-    environment:
+    environment: &environment
       SEMAPHORE_WEB_ROOT: http://semaphore:3000
+      SEMAPHORE_RUNNER_NAME: netops-runner-1
+      SEMAPHORE_RUNNER_MAX_PARALLEL_TASKS: '1'
       SEMAPHORE_RUNNER_REGISTRATION_TOKEN: ${SEMAPHORE_RUNNER_TOKEN:?}
-    volumes:
-      - runner:/var/lib/semaphore
-      # The device list NetBox writes (catalog.yml `inventory`).
-      - inventory:/srv/inventory:ro
-      # Images for switches (docs/firmware.md). Whoever administers the server puts them there.
-      - {type: bind, source: ../../state/firmware, target: /srv/firmware, read_only: true, bind: {create_host_path: false}}
-      - {type: bind, source: '${CADDY_ROOT:-../../state/foundation/caddy-root.crt}', target: /etc/netops/caddy-root.crt, read_only: true, bind: {create_host_path: false}}
-    healthcheck:
-      # Healthy once registered (token saved) and the runner process is alive; [t] keeps pgrep from matching itself.
-      test: [CMD-SHELL, 'test -s /var/lib/semaphore/runner_token.txt && pgrep -f "semaphore runner star[t]" >/dev/null']
-      interval: 15s
-      start_period: 30s
-      retries: 4
-volumes: {runner: {}, inventory: {}}
+      SEMAPHORE_RUNNER_TOKEN_FILE: /var/lib/runner/token
+      # The user of the jobs, `semaphore` in the image. Without a group above 0 Semaphore would start them as root.
+      SEMAPHORE_PROCESS_UID: '1001'
+      SEMAPHORE_PROCESS_GID: '1001'
+      HOME: /home/semaphore
+      NETOPS_API_ALERT_URL: ${ALERT_TEAMS_URL:-}
+      # How old a reading of Netdisco may be and what counts as an uplink (connectors/netdisco/README.md): the same for
+      # jobs as for NetBox's worker.
+      NETDISCO_MAX_AGE: ${NETDISCO_MAX_AGE:-2400}
+      NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
+      NETDISCO_UPLINK_MACS: ${NETDISCO_UPLINK_MACS:-5}
+      NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
+      # Semaphore starts a job with an empty environment: it gets only what is named here, and its project's own variables.
+      SEMAPHORE_FORWARDED_ENV_VARS: >-
+        ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "GIT_SSL_CAINFO",
+        "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "NETOPS_API_ALERT_URL", "NETDISCO_MAX_AGE", "NETDISCO_QUIET_AGE",
+        "NETDISCO_UPLINK_MACS", "NETDISCO_TIMEZONE"]
+    volumes: ['runner-1:/var/lib/runner', *shared, *inventory, *firmware, *root-ca]
+  runner-2: &next
+    <<: *runner
+    # The image `runner` builds. Building it twice at once fails with Docker's containerd image store.
+    pull_policy: never
+    environment: {<<: *environment, SEMAPHORE_RUNNER_NAME: netops-runner-2}
+    volumes: ['runner-2:/var/lib/runner', *shared, *inventory, *firmware, *root-ca]
+  runner-3:
+    <<: *next
+    environment: {<<: *environment, SEMAPHORE_RUNNER_NAME: netops-runner-3}
+    volumes: ['runner-3:/var/lib/runner', *shared, *inventory, *firmware, *root-ca]
+  runner-4:
+    <<: *next
+    environment: {<<: *environment, SEMAPHORE_RUNNER_NAME: netops-runner-4}
+    volumes: ['runner-4:/var/lib/runner', *shared, *inventory, *firmware, *root-ca]
+volumes: {runner: {}, runner-1: {}, runner-2: {}, runner-3: {}, runner-4: {}, inventory: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}
 networks:
+  data: {internal: true}
   mgmt:
     name: ${MGMT_NETWORK:-netops-mgmt}
     external: true

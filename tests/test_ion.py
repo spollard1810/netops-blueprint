@@ -6,6 +6,8 @@ from ipaddress import ip_network
 from pathlib import Path
 from unittest.mock import patch
 
+import requests
+
 from connectors.ion import connector
 from lab.ion import ROUTER, simulator
 from netops_inventory import onboard
@@ -90,6 +92,49 @@ class Ion(unittest.TestCase):
             },
         )
         self.assertNotIn("CANARY", json.dumps(network))
+
+    def test_a_router_that_cannot_be_read_costs_no_other_its_details(self):
+        asked, real = [], connector.Client.call
+        broken = {
+            "1": ValueError("Palo Alto returned only part of interfaces"),
+            "2": requests.ReadTimeout("port 443"),
+            "3": requests.JSONDecodeError("Expecting value", "<html>", 0),
+        }
+
+        def call(client, method, path, **body):
+            number = path.rpartition("/")[2]
+            asked.append(number)
+            if number in broken:
+                raise broken[number]
+            return real(client, method, path, **body)
+
+        with patch.object(connector.Client, "call", call):
+            found = {number: why for number, _, why in connector.details(["1", "2", "3", ROUTER])}
+            self.assertEqual(
+                found,
+                {
+                    "1": "Palo Alto returned only part of interfaces",
+                    "2": "no answer (ReadTimeout)",
+                    "3": "no answer (JSONDecodeError)",
+                    ROUTER: None,
+                },
+            )
+            # When nothing answers any more, a run must not wait for every router.
+            asked.clear()
+            broken |= {str(n): requests.ConnectTimeout() for n in range(10, 300)}
+            found = [why for _, _, why in connector.details([str(n) for n in range(10, 300)])]
+        self.assertEqual((len(found), asked), (290, ["10", "11", "12"]))
+        self.assertIn("not asked", found[-1])
+
+    def test_a_router_without_a_site_is_an_answer_too(self):
+        def call(client, method, path, **body):
+            if path.endswith("/5"):
+                return {"site_id": connector.UNASSIGNED}
+            raise requests.ReadTimeout
+
+        with patch.object(connector.Client, "call", call):
+            found = [why for _, _, why in connector.details(["1", "2", "5", "3", "4"])]
+        self.assertEqual(found[3:], ["no answer (ReadTimeout)"] * 2)
 
     def test_status(self):
         status = connector.status(DEVICE)

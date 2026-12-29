@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:netops:api-trace:1.0",
+  "title": "One line in the trace of an API job 1.0",
+  "description": "One stage of one transaction, as netops.api_runtime adds it to traces/<transaction_id>.jsonl on the runner. Closed: there is no field for a message, an address, a login or a value of the source, except the key of a record. A field that does not apply is absent. Every change needs a new schema_version; lines without one are older than 1.0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "transaction_id", "correlation_id", "trace_id", "span_id", "time", "stage", "outcome", "source",
+    "integration", "version", "definition_sha256", "profile", "profile_sha256", "data_schema", "code_revision"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "transaction_id": {
+      "description": "The run. Also in the job's log and in every record it made.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "correlation_id": {"description": "The same as transaction_id.", "$ref": "#/properties/transaction_id"},
+    "trace_id": {"description": "transaction_id without hyphens.", "type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "span_id": {"description": "This line.", "type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "parent_span_id": {"description": "The first line of the trace, which has none itself.", "$ref": "#/properties/span_id"},
+    "time": {
+      "description": "When the stage ended, in UTC.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}[+]00:00$"
+    },
+    "duration_ms": {"description": "Since the line before it.", "type": "integer", "minimum": 0},
+    "stage": {
+      "enum": [
+        "ingress", "authentication", "collection", "mapping", "normalization", "validation", "reconciliation", "receipt",
+        "output", "downstream_execution", "failure_handling", "replay"
+      ]
+    },
+    "outcome": {"enum": ["succeeded", "failed", "rejected", "uncertain"]},
+    "code": {
+      "description": "Why the stage did not succeed; hold_resumed when somebody released the profile.",
+      "enum": [
+        "auth_denied", "credential_expired", "provider_unavailable", "rate_limited", "timeout", "connection_failed",
+        "http_error", "schema_invalid", "mapping_invalid", "relationship_missing", "internal", "count_drop", "ids_missing",
+        "run_busy", "suspension_unreadable", "alert_unconfigured", "hold_resumed"
+      ]
+    },
+    "task": {"description": "With ingress: the run's number in Semaphore.", "type": "integer", "minimum": 1},
+    "by": {
+      "description": "With ingress: the account that started the run; absent for a schedule. With hold_resumed: who decided it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "owner": {"description": "With hold_resumed: the owner that the profile names.", "type": "string"},
+    "status": {"description": "HTTP status.", "type": "integer", "minimum": 100, "maximum": 599},
+    "record": {
+      "description": "The source's key of one record, or its digest when the key could be free text.",
+      "type": ["string", "integer"],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+    },
+    "entity": {"description": "What the record describes.", "$ref": "#/$defs/name"},
+    "destination": {"$ref": "#/$defs/name"},
+    "retries": {"type": "integer", "minimum": 0},
+    "count": {"type": "integer", "minimum": 0},
+    "source": {"description": "The connection: the ID of the profile.", "$ref": "#/$defs/id"},
+    "integration": {"$ref": "#/$defs/id"},
+    "version": {"description": "Of the definition.", "type": "string"},
+    "definition_sha256": {"$ref": "#/$defs/sha256"},
+    "profile": {"$ref": "#/$defs/id"},
+    "profile_sha256": {"$ref": "#/$defs/sha256"},
+    "api_version": {"type": "string"},
+    "data_schema": {"description": "Digest of the canonical schema.", "$ref": "#/$defs/digest"},
+    "code_revision": {"description": "Digest of the netops code that ran.", "$ref": "#/$defs/digest"},
+    "release": {"description": "Its version, when it is the installed one.", "type": "string"},
+    "git_head": {"description": "Commit of the checkout the job ran in.", "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,63}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

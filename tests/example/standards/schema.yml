@@ -1,0 +1,209 @@
+# Which values there are (standards/contexts/), and what a platform file may say (standards/platforms/). JSON Schema, draft 2020-12.
+# A change to those files is checked against it before it can be merged (netops_inventory.contexts). NetBox has it too, as the
+# config context profile "Configuration standard", and refuses a value that does not fit.
+#   description   what a person reads when a value does not fit: "has to be <description>"
+#   pattern       NetBox checks patterns but no `format`, so an address has both
+#   x-needs       what the lines of a block are made of. A switch without it is refused; if there is none, the values say so: an
+#                 empty list, or '' for a text
+# A value for a template of your own needs no entry here: give it a name of its own in standards/contexts/ and use that name in the
+# template. With an entry it is checked like the others.
+# Owner: the standards owner (docs/acceptance.md). Version: at the end of $id. A new value raises the number behind the point; a value
+# renamed, removed or made stricter raises the one before it, because files that fitted may not fit any more.
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:netops:standard:1.1
+title: Configuration standard
+description: names with values
+type: object
+x-needs:
+  dns: [dns.servers]
+  ntp: [ntp.servers]
+  logging: [logging.hosts]
+  aaa: [aaa.tacacs]
+  snmp_acl: [snmp.allowed]
+  banner: [banner.login]
+
+properties:
+  snmp:
+    description: names with values, such as contact and location
+    type: object
+    additionalProperties: false
+    properties:
+      contact: {$ref: '#/$defs/text'}
+      location: {$ref: '#/$defs/text'}
+      allowed:
+        description: a list of IPv4 addresses, such as [10.1.1.50, 10.1.1.51]
+        type: array
+        uniqueItems: true
+        items: {$ref: '#/$defs/ipv4'}
+  dns:
+    description: names with values, such as servers
+    type: object
+    additionalProperties: false
+    properties:
+      servers:
+        description: a list of addresses, such as [10.1.1.20, 10.1.1.21]
+        type: array
+        uniqueItems: true
+        items:
+          description: 'an address, such as 10.1.1.20, or with the VRF it is reached in {address: 10.1.1.20, vrf: Mgmt-vrf}'
+          anyOf:
+            - {$ref: '#/$defs/address'}
+            - type: object
+              additionalProperties: false
+              required: [address, vrf]
+              properties: {address: {$ref: '#/$defs/address'}, vrf: {$ref: '#/$defs/vrf'}}
+  ntp:
+    description: names with values, such as servers
+    type: object
+    additionalProperties: false
+    properties:
+      servers: {$ref: '#/$defs/hosts'}
+  logging:
+    description: names with values, such as hosts
+    type: object
+    additionalProperties: false
+    properties:
+      hosts: {$ref: '#/$defs/hosts'}
+  aaa:
+    description: names with values, such as tacacs
+    type: object
+    additionalProperties: false
+    properties:
+      tacacs:
+        description: 'a list of servers, such as [{name: TAC1, address: 10.1.1.40}]'
+        type: array
+        uniqueItems: true
+        items:
+          description: 'a server with name and address, such as {name: TAC1, address: 10.1.1.40}'
+          type: object
+          additionalProperties: false
+          required: [name, address]
+          properties:
+            name:
+              description: a name without blanks, such as TAC1
+              type: string
+              pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$'
+            address: {$ref: '#/$defs/ipv4'}  # the lines say `address ipv4`
+            key:
+              description: the name of a password in OpenBao, never the password itself (small letters, digits, - and _)
+              type: string
+              pattern: '^[a-z][a-z0-9_-]{0,62}$'
+  banner:
+    description: names with values, such as login
+    type: object
+    additionalProperties: false
+    properties:
+      login:
+        description: text; several lines are written with |- behind the name
+        type: string
+        pattern: '^[^\x00-\x09\x0b-\x1f\x7f]*$'
+  # Only for the starting configuration of a new switch (docs/new-switch.md).
+  start:
+    description: names with values, such as server, domain and user
+    type: object
+    additionalProperties: false
+    properties:
+      server: {$ref: '#/$defs/ipv4'}
+      gateway: {$ref: '#/$defs/ipv4'}
+      domain: {$ref: '#/$defs/host'}
+      user:
+        description: a login name, such as localadmin
+        type: string
+        pattern: '^[A-Za-z][A-Za-z0-9._-]{0,31}$'
+  # Only in standards/platforms/PLATFORM.yml; what each key means is at the top of eos.yml there.
+  standard:
+    description: names with values, such as order and blocks
+    type: object
+    additionalProperties: false
+    properties:
+      order: {$ref: '#/$defs/blocks'}
+      push: {$ref: '#/$defs/blocks'}
+      offer: {$ref: '#/$defs/blocks'}
+      blocks:
+        description: 'blocks with their lines, such as ntp: {owns: ''^ntp server ''}; a name has small letters, digits and _'
+        type: object
+        additionalProperties: false
+        patternProperties:
+          '^[a-z][a-z0-9_]{0,30}$':
+            description: 'the lines of a block, such as {owns: ''^ntp server ''}'
+            type: object
+            additionalProperties: false
+            properties:
+              owns: {$ref: '#/$defs/lines'}
+              children: {$ref: '#/$defs/lines'}
+              template: {$ref: '#/$defs/lines'}
+      ignore:
+        description: a list of patterns
+        type: array
+        items: {$ref: '#/$defs/lines'}
+      handover:
+        description: names with values, such as add and remove
+        type: object
+        additionalProperties: false
+        properties:
+          add:
+            description: a list of lines
+            type: array
+            items: {description: a line of the configuration, type: string, minLength: 1}
+          remove:
+            description: a list of patterns
+            type: array
+            items: {$ref: '#/$defs/lines'}
+          inside:
+            description: pairs of patterns, the first line of a block and the lines in it
+            type: object
+            propertyNames: {$ref: '#/$defs/lines'}
+            additionalProperties: {$ref: '#/$defs/lines'}
+
+$defs:
+  text:
+    description: text of up to 200 plain letters, digits and signs, without ? (a switch takes no others)
+    type: string
+    pattern: '^[!->@-~](?:[ ->@-~]{0,198}[!->@-~])?$'
+  ipv4:
+    description: an IPv4 address, such as 10.1.1.10
+    type: string
+    format: ipv4
+    pattern: '^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\.(?=[0-9])|$)){4}$'
+  ipv6:
+    description: an IPv6 address, such as 2001:db8::10
+    type: string
+    format: ipv6
+    pattern: '^[0-9A-Fa-f]*:[0-9A-Fa-f:.]*$'
+  host:
+    description: a host name, such as ntp.example.org
+    type: string
+    # The last part starts with a letter, so a mistyped address is no host name.
+    pattern: '^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'
+  address:
+    description: an address, such as 10.1.1.10
+    anyOf: [{$ref: '#/$defs/ipv4'}, {$ref: '#/$defs/ipv6'}]
+  vrf:
+    description: the name of a VRF, such as Mgmt-vrf
+    type: string
+    pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,31}$'
+  hosts:
+    description: a list of addresses or host names, such as [10.1.1.10, 10.1.1.11]
+    type: array
+    uniqueItems: true
+    items:
+      description: 'an address or a host name, such as 10.1.1.10, or with the VRF it is reached in {address: 10.1.1.10, vrf: Mgmt-vrf}'
+      anyOf:
+        - {$ref: '#/$defs/address'}
+        - {$ref: '#/$defs/host'}
+        - type: object
+          additionalProperties: false
+          required: [address, vrf]
+          properties:
+            address: {anyOf: [{$ref: '#/$defs/address'}, {$ref: '#/$defs/host'}]}
+            vrf: {$ref: '#/$defs/vrf'}
+  blocks:
+    description: a list of names of blocks, such as [ntp, dns]
+    type: array
+    uniqueItems: true
+    items: {description: 'the name of a block: small letters, digits and _', type: string, pattern: '^[a-z][a-z0-9_]{0,30}$'}
+  lines:
+    description: a pattern (regular expression) for lines, such as '^ntp server '
+    type: string
+    minLength: 1
+    format: regex

@@ -1,5 +1,6 @@
 # Shared defaults, pulled in with `extends`. Never started on its own: this file is not included.
-#   runtime         every service
+#   runtime         every service. It starts without any of root's capabilities; what an image cannot do without is in
+#                   its own file (cap_add).
 #   built           an image built here
 #   outbound        talks to the internet: company proxy (NETOPS_PROXY in compose.env, written by setup.sh) and
 #                   company certificates. For jobs, CI and alerts, and where people sign in with Okta. No other service
@@ -10,6 +11,9 @@
 services:
   runtime:
     restart: unless-stopped
+    # Only here: Compose 2 of Ubuntu refuses a list with the same line twice.
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
     logging: {driver: local, options: {max-size: 10m, max-file: '3'}}
     pids_limit: 256
     mem_limit: 512m

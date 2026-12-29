@@ -32,8 +32,9 @@
         - name: Run bounded job from the checked-out project
           ansible.builtin.command:
             chdir: "{{ root }}"
-            argv: "{{ ['netops', '--inventory', catalog.inventory] + catalog.jobs[operation].argv + (['--approve', approval] if approval | default('') else []) }}"
-          environment: "{{ job_env }}"
+            argv: >-
+              {{ job_login + ['netops', '--inventory', catalog.inventory] + catalog.jobs[operation].argv
+                 + (['--approve', approval] if approval | default('') else []) }}
           register: outcome
           changed_when: operation == 'backup' or (approval | default('') != '' and 'already converged' not in outcome.stdout)
           failed_when: outcome.rc not in [0, 2]

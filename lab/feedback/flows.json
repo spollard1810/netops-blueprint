@@ -1,0 +1,39 @@
+[
+  {"id":"a111111111111111","type":"tab","label":"Camera VLAN replay (lab only)","disabled":false},
+  {"id":"a222222222222222","type":"http in","z":"a111111111111111","name":"Validated lab event","method":"post","url":"/replay","x":130,"y":100,"wires":[["a555555555555555"]]},
+  {
+    "id":"a555555555555555","type":"switch","z":"a111111111111111","name":"Primary location only",
+    "property":"payload.source","propertyType":"msg","rules":[{"t":"eq","v":"urn:lab:netdisco","vt":"str"},{"t":"else"}],
+    "checkall":"false","outputs":2,"x":360,"y":100,"wires":[["a333333333333333"],["a666666666666666"]]
+  },
+  {"id":"a666666666666666","type":"http response","z":"a111111111111111","name":"No launch","statusCode":"403","x":600,"y":160,"wires":[]},
+  {
+    "id":"a333333333333333","type":"change","z":"a111111111111111","name":"Request endpoint validation",
+    "rules":[
+      {"t":"set","p":"payload","pt":"msg","to":"{\"schema_version\":\"1.0\",\"operation\":\"endpoint.validate\",\"idempotency_key\":payload.source & ':' & payload.id & ':endpoint.validate',\"parameters\":{\"device_ref\":payload.data.device_ref,\"interface\":payload.data.interface,\"correlation_id\":payload.correlationid}}","tot":"jsonata"}
+    ],
+    "x":630,"y":100,"wires":[["a444444444444444"]]
+  },
+  {"id":"a444444444444444","type":"http response","z":"a111111111111111","name":"Return request only","x":900,"y":100,"wires":[]},
+  {"id":"c111111111111111","type":"http in","z":"a111111111111111","name":"Validated observation pair","method":"post","url":"/compare","x":155,"y":260,"wires":[["c222222222222222"]]},
+  {
+    "id":"c222222222222222","type":"change","z":"a111111111111111","name":"Check provider, endpoint and freshness",
+    "rules":[
+      {"t":"set","p":"session","pt":"msg","to":"payload.secondary.source = 'urn:lab:clearpass'","tot":"jsonata"},
+      {"t":"set","p":"udt","pt":"msg","to":"payload.secondary.source = 'urn:lab:solarwinds-udt'","tot":"jsonata"},
+      {"t":"set","p":"current","pt":"msg","to":"($now := $toMillis(payload.checked_at); $fresh := function($e){$toMillis($e.time) <= $now and $toMillis($e.time) >= $now - 180000}; $fresh(payload.primary) and $fresh(payload.secondary))","tot":"jsonata"},
+      {"t":"set","p":"samePort","pt":"msg","to":"payload.primary.data.device_ref = payload.secondary.data.device_ref and payload.primary.data.interface = payload.secondary.data.interface","tot":"jsonata"},
+      {"t":"set","p":"comparison","pt":"msg","to":"payload.primary.source != 'urn:lab:netdisco' or $not(session or udt) ? 'unsupported' : udt and $not($env('LAB_UDT_COMPARE') = '1') ? 'disabled' : payload.primary.data.mac_address != payload.secondary.data.mac_address ? 'unrelated' : $not(current) ? 'stale' : session and payload.secondary.data.state != 'authenticated' ? 'ended' : $not(samePort) or (udt and payload.primary.data.vlan != payload.secondary.data.vlan) ? 'conflict' : session ? 'authenticated' : 'agreement'","tot":"jsonata"},
+      {"t":"set","p":"payload","pt":"msg","to":"{\"primary\":payload.primary.source,\"primary_id\":payload.primary.id,\"secondary\":payload.secondary.source,\"secondary_id\":payload.secondary.id,\"outcome\":comparison,\"authentication\":comparison = 'authenticated' ? payload.secondary.data.method : null}","tot":"jsonata"}
+    ],"x":495,"y":260,"wires":[["c333333333333333"]]
+  },
+  {"id":"d111111111111111","type":"http in","z":"a111111111111111","name":"Synthetic monitoring alert","method":"post","url":"/incident","x":150,"y":360,"wires":[["d222222222222222"]]},
+  {
+    "id":"d222222222222222","type":"change","z":"a111111111111111","name":"Keep alert; attach context only",
+    "rules":[
+      {"t":"set","p":"relation","pt":"msg","to":"($a := payload.alert; $o := payload.observation; $at := $toMillis(payload.checked_at); $recent := function($t){$toMillis($t) <= $at and $toMillis($t) >= $at - 180000}; $not($exists($o.data)) ? 'unknown' : $a.source != 'urn:lab:solarwinds' or $o.source != 'urn:lab:netdisco' or $a.data.device_ref != $o.data.device_ref or $a.data.interface != $o.data.interface ? 'unrelated' : $recent($a.time) and $recent($o.time) ? 'same_port' : 'outside_time_window')","tot":"jsonata"},
+      {"t":"set","p":"payload","pt":"msg","to":"{\"alert\":payload.alert,\"checked_at\":payload.checked_at,\"relation\":relation,\"context\":relation = 'same_port' ? payload.observation : null}","tot":"jsonata"}
+    ],"x":495,"y":360,"wires":[["c333333333333333"]]
+  },
+  {"id":"c333333333333333","type":"http response","z":"a111111111111111","name":"Evidence only","x":805,"y":260,"wires":[]}
+]

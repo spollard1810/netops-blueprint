@@ -13,18 +13,27 @@ def slug(value):
 
 
 def every(nb, path, **params):
-    rows = []
+    """All rows by ID. Every page starts after the last ID of the one before, not at a row number: what somebody adds or
+    deletes in NetBox meanwhile cannot make another row appear twice or not at all."""
+    rows, start = [], 0
     while True:
-        page = nb.api("GET", path, params={**params, "limit": 500, "offset": len(rows)})
-        rows += page["results"]
+        page = nb.api("GET", path, params={**params, "limit": 500, "start": start})
+        ids = [row["id"] for row in page["results"]]
+        if ids != sorted(set(ids)) or min(ids, default=start) < start or (page["next"] and not ids):
+            raise ValueError(
+                f"NetBox {path}: the answer does not go on after the last ID; it needs NetBox 4.6"
+            )
+        rows.extend(page["results"])
         if not page["next"]:
             return rows
+        start = ids[-1] + 1
 
 
 class NetBox:
-    def __init__(self, apply=False):
+    def __init__(self, apply=False, token="NETBOX_TOKEN"):
+        """`token`: the environment variable that holds it."""
         self.url = endpoint("NETBOX_URL") + "/api/"
-        token = os.environ["NETBOX_TOKEN"]
+        token = os.environ[token]
         self.headers = {"Authorization": ("Bearer " if token.startswith("nbt_") else "Token ") + token}
         self.apply = apply
         self.actions = []
@@ -37,7 +46,9 @@ class NetBox:
         except Refusal as answer:
             # NetBox names the field and the reason; a 401 or 403 has nothing useful in it.
             reason = answer.detail if answer.status == 400 else f"HTTP {answer.status}"
-            raise RuntimeError(f"NetBox {method} {path}: {reason}") from None
+            problem = RuntimeError(f"NetBox {method} {path}: {reason}")
+            problem.status, problem.detail = answer.status, answer.detail
+            raise problem from None
 
     def one(self, path, **query):
         if any(isinstance(v, int) and v < 0 for v in query.values()):
@@ -108,16 +119,7 @@ class NetBox:
         for path, items in groups.items():
             existing = {}
             if tid > 0:
-                offset = 0
-                while True:
-                    page = self.api(
-                        "GET", path, params={"device_type_id": tid, "limit": 100, "offset": offset}
-                    )
-                    for record in page["results"]:
-                        existing[record["name"]] = record
-                    if not page["next"]:
-                        break
-                    offset += len(page["results"])
+                existing = {row["name"]: row for row in every(self, path, device_type_id=tid)}
             pending = []
             for item in items:
                 previous = existing.get(item["name"])

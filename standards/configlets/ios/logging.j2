@@ -1,3 +1,9 @@
-{% for host in (logging | default({})).hosts | default([]) %}
-logging host {{ host }}
+{# Your log servers, and this platform: with that line it hears at once of a change somebody makes on the switch (docs/start.md). #}
+{% set hosts = (logging | default({})).hosts | default([]) %}
+{% for host in hosts %}
+logging host {{ host.address | default(host) }}{% if host.vrf %} vrf {{ host.vrf }}{% endif %}
 {% endfor %}
+{% set here = (start | default({})).server %}
+{% if here and here not in hosts and here not in hosts | map(attribute='address') %}
+logging host {{ here }}
+{% endif %}

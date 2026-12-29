@@ -46,6 +46,7 @@ The server must reach `auth.apps.paloaltonetworks.com` and `api.sase.paloaltonet
 | `has no access to Prisma SD-WAN` | the account lacks an SD-WAN role in this tenant |
 | `returned only part of ...` | a list came back incomplete; nothing is written, run it again |
 | `not assigned to a site` | the router is claimed but not deployed; it is imported without details |
+| `no answer`, `not asked` | Palo Alto's cloud did not answer about this router, or about three in a row. The router itself is imported; its details wait for the next run |
 
 ## Checked against
 

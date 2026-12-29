@@ -5,6 +5,7 @@ from pathlib import Path
 
 from netops import Refused
 from netops_inventory.model import inventory
+from netops_inventory.placement import Hold
 
 # Command modules (netops/commands/<name>.py); each lists the subcommands it owns in NAMES.
 MODULES = (
@@ -64,7 +65,7 @@ def main():
         return run(args)
     except KeyboardInterrupt:
         return 130
-    except Refused as exc:
+    except (Refused, Hold) as exc:
         print(f"{args.cmd} refused: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:

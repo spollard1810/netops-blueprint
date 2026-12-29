@@ -30,5 +30,8 @@ COPY deploy/compose/oxidized/sanitize.rb /usr/local/bin/oxidized-sanitize
 # Same owner and mode as in the NetBox image: whichever container starts first creates the shared volume.
 RUN install -d -m 2775 -g root /srv/inventory && chmod 755 /usr/local/bin/oxidized-entrypoint /usr/local/bin/archive-hook /usr/local/bin/oxidized-sanitize /usr/local/bin/targets /usr/local/bin/cloudvision-read \
     && chmod -R a+rX /etc/oxidized
+# The filters come with Oxidized: another version may know fewer passwords.
+COPY deploy/compose/oxidized/sanitize_check.py /tmp/sanitize_check.py
+RUN /opt/netops/venv/bin/python -B /tmp/sanitize_check.py && rm /tmp/sanitize_check.py
 ENTRYPOINT ["/usr/bin/dumb-init", "--", "/usr/local/bin/oxidized-entrypoint"]
 CMD []

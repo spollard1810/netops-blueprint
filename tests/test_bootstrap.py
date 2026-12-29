@@ -2,12 +2,12 @@ import os
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
+from test_intent import reviewed_window
 
 from connectors.solarwinds import connector as swis
 from netops import bootstrap, camera_sync, collectors, refresh
@@ -20,6 +20,8 @@ LIB = Path("catalog")
 SW = DEV[7]
 FACTS = load(EX / "facts.json")
 BASE = b"""hostname access-02
+archive
+ path flash:netops-archive
 snmp-server host 198.51.100.40 version 3 priv netops_events mac-notification
 interface GigabitEthernet1/0/2
  switchport mode access
@@ -115,7 +117,7 @@ class Brownfield(unittest.TestCase):
             )
 
         return {
-            name: {"info": info(name), "config": config.decode().replace("access-02", name)}
+            name: {"info": info(name), "config": config.decode().replace("access-02", name) + "end\n"}
             for name, config in configs.items()
         }
 
@@ -123,6 +125,7 @@ class Brownfield(unittest.TestCase):
     @patch("netops.backup.save", return_value="backup-id")
     def test_approved_delta_and_drift(self, save, health):
         policy = dict(self.policy, mode="live", switches={SW.name: self.pin}, bridges=[])
+        window = reviewed_window(self, SW.name, self.pin["serial"])
 
         def gate(config, approval=None, **kwargs):
             return bootstrap.execute(
@@ -136,42 +139,58 @@ class Brownfield(unittest.TestCase):
         self.assertEqual(first["peers"], [])
         plan = gate(BASE)
         self.assertEqual(
-            plan["write"],
-            {
-                "asset": SW.name,
-                "ticket": "CHG-3100",
-                "platform": "ios",
-                "lines": [
-                    "snmp-server enable traps mac-notification change",
-                    "mac address-table notification change",
-                ],
-                "blocks": [
-                    {
-                        "parents": ["interface GigabitEthernet1/0/2"],
-                        "lines": [
-                            "snmp trap mac-notification change added",
-                            "snmp trap mac-notification change removed",
-                        ],
-                    }
-                ],
-            },
+            plan["write"]["changes"],
+            [
+                {
+                    "parents": [],
+                    "lines": [
+                        "snmp-server enable traps mac-notification change",
+                        "mac address-table notification change",
+                    ],
+                },
+                {
+                    "parents": ["interface GigabitEthernet1/0/2"],
+                    "lines": [
+                        "snmp trap mac-notification change added",
+                        "snmp trap mac-notification change removed",
+                    ],
+                },
+            ],
         )
+        self.assertEqual((plan["write"]["minutes"], plan["know"]), (5, []))
+        self.assertIn("no mac address-table notification change", plan["rollback"])
+        self.assertEqual(plan["plan"]["window"]["ticket"], "CHG-1")
+        self.assertEqual(plan["plan"]["revision"], "b" * 40)
+        self.assertEqual(plan["plan"]["reviewed"]["policy"]["ticket"], "CHG-3100")
+        with self.assertRaisesRegex(ValueError, "for CHG-3100, not CHG-1"):
+            gate(BASE, ticket="CHG-1")
+        with self.assertRaisesRegex(ValueError, "no configuration archive"):
+            gate(BASE.replace(b"archive\n path flash:netops-archive\n", b""))
+        moving = b"ntp clock-period 17179869\n"
+        self.assertEqual(gate(BASE + moving)["sha256"], plan["sha256"])
         digest = plan["sha256"]
-        self.assertEqual(plan["config_sha256"], sha256(BASE).hexdigest())
         with self.assertRaises(ValueError):
             gate(BASE, "0" * 64)
         with self.assertRaises(ValueError):
             gate(BASE + b"! drift\nsnmp-server host 192.0.2.33 version 3 priv other\n", digest)
+        row = window.read_text(encoding="utf-8")
+        window.write_text(row.replace("9999-01-01", "2000-01-02"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "outside change window"):
+            gate(BASE, gate(BASE)["sha256"])
+        window.write_text(row, encoding="utf-8")
         save.assert_not_called()
         self.assertEqual(gate(BASE, digest)["backup"], "backup-id")
-        self.assertEqual(save.call_args.args[1], BASE)
+        self.assertEqual(
+            save.call_args.args[1].decode(), self.raw(**{SW.name: BASE})[SW.name]["config"]
+        )
+        self.assertEqual(save.call_args.kwargs["facts"].serial, self.pin["serial"], "for the receipt")
         done = gate(AFTER)
         self.assertTrue(done["converged"])
-        self.assertEqual((done["write"]["lines"], done["write"]["blocks"]), ([], []))
+        self.assertEqual(done["write"]["changes"], [])
         self.assertTrue(gate(AFTER, done["sha256"])["converged"])
         self.assertEqual(save.call_count, 1)
         self.assertEqual(gate(AFTER, verify=True)["status"], "verified running config")
-        with self.assertRaisesRegex(RuntimeError, "verification"):
+        with self.assertRaisesRegex(ValueError, "verification"):
             gate(BASE, verify=True)
         wrong = self.raw(**{SW.name: BASE})
         wrong[SW.name]["info"] = wrong[SW.name]["info"].replace("LAB1007", "LAB0000")
@@ -180,6 +199,9 @@ class Brownfield(unittest.TestCase):
 
     @patch("netops.bootstrap._health")
     def test_follow_on_waves_need_converged_peers(self, health):
+        reviewed_window(
+            self, "access-01", "LAB1000"
+        )  # not the installation's own, which may name a switch like this
         policy = dict(
             self.policy,
             mode="live",
@@ -189,9 +211,10 @@ class Brownfield(unittest.TestCase):
         self.assertEqual([peer["name"] for peer in found["peers"]], [SW.name])
         self.assertEqual(found["peers"][0]["observe"]["config"], "show running-config")
         observed = self.raw(**{"access-01": BASE.replace(b"1/0/2", b"1/0/1"), SW.name: BASE})
-        with self.assertRaisesRegex(ValueError, "earlier wave"):
+        port = next(iter(policy["switches"][SW.name]["ports"]))
+        with self.assertRaisesRegex(ValueError, rf"earlier wave.* missing on {port}\..*by review"):
             bootstrap.execute(policy, self.devices, LIB, "access-01", observed)
-        observed[SW.name]["config"] = AFTER.decode().replace("access-02", SW.name)
+        observed |= self.raw(**{SW.name: AFTER})
         found = bootstrap.execute(policy, self.devices, LIB, "access-01", observed)
         self.assertFalse(found["converged"])
         with self.assertRaises(KeyError):
@@ -222,23 +245,35 @@ class Brownfield(unittest.TestCase):
         request.assert_not_called()
         observed.return_value = 120
         login = reply({"api_key": "short-lived"})
-        room = reply({"queued": 0, "running": 1})
         recent = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+        old = "2020-01-01 00:00:00"
+        running = {"status": "queued", "backend": "gone", "entered_stamp": old, "username": None}
         request.side_effect = [
             login,
-            reply({"queued": 19, "running": 1}),
+            reply([{"status": "queued", "backend": "nd-backend"}]),
             login,
-            room,
-            reply([{"status": "queued"}]),
-            login,
-            room,
             reply([{"status": "done", "entered_stamp": recent}]),
             login,
-            room,
+            reply([{"status": "queued", "entered_stamp": recent, "username": "netops"}]),
+            login,
+            reply([{"status": "queued", "backend": None, "entered_stamp": old, "username": "netops"}]),
+            reply({"success": True}),
+            login,  # of the round that has just begun
+            reply([{"status": "queued", "backend": None, "entered_stamp": recent, "username": None}]),
+            reply({"success": True}),
+            login,  # had by a container that is gone
+            reply([running | {"started_stamp": old}]),
+            reply({"success": True}),
+            login,
+            reply([running | {"started_stamp": recent}]),
+            login,
             reply([]),
             reply({"success": True}),
         ]
-        self.assertEqual([run() for _ in range(4)], ["deferred", "pending", "cooldown", "queued"])
+        self.assertEqual(
+            [run() for _ in range(8)],
+            ["pending", "cooldown", "cooldown", "queued", "queued", "queued", "pending", "queued"],
+        )
         self.assertEqual(
             request.call_args.kwargs["json"], [{"device": SW.address, "action": "macsuck"}]
         )
@@ -266,12 +301,13 @@ class Brownfield(unittest.TestCase):
         NETDISCO_PASSWORD="fixture",
     )
     @patch("netops.refresh.source.request", autospec=True)
-    @patch("netops.refresh.netdisco.query", autospec=True)
-    def test_discover_asks_only_for_devices_netdisco_does_not_know(self, query, request):
+    @patch("netops.refresh.netdisco.addresses", autospec=True)
+    def test_discover_asks_only_for_devices_netdisco_does_not_know(self, addresses, request):
         new, *known = DEV[:4]
-        rows = [{"address": device.address} for device in known]
-        gone = {"address": "192.0.2.200"}
-        query.side_effect = [[*rows, gone], [*rows, gone]]
+        # Netdisco polls one of them under another of its addresses; NetBox has its management address.
+        rows = {device.address: {device.address} for device in known[1:]}
+        rows["198.51.100.4"] = {"198.51.100.4", known[0].address}
+        addresses.return_value = rows | {"192.0.2.200": {"192.0.2.200"}}
         request.side_effect = [
             SimpleNamespace(json=lambda: {"api_key": "short-lived"}),
             SimpleNamespace(json=lambda: {"success": True}),
@@ -284,9 +320,22 @@ class Brownfield(unittest.TestCase):
             (result["requested"], result["in_netdisco_only"]), ([new.name], ["192.0.2.200"])
         )
         request.reset_mock()
-        query.side_effect = [rows, rows]
+        addresses.return_value = rows
         self.assertEqual(refresh.discover(known)["requested"], [])
         request.assert_not_called()
+
+    @patch.dict(os.environ, NETDISCO_URL="https://netdisco.invalid")
+    @patch("netops.refresh._login", return_value={})
+    @patch("netops.refresh.source.request")
+    @patch("netops.refresh.netdisco.addresses", return_value={})
+    def test_unresponsive_devices_cannot_starve_discovery(self, addresses, request, login):
+        request.return_value.json.return_value = {"success": True}
+        devices = DEV[:4]
+        with patch("netops.refresh.time.time", side_effect=[0, 900]):
+            first = refresh.discover(devices, limit=3)
+            second = refresh.discover(reversed(devices), limit=3)
+        self.assertEqual(set(first["requested"] + second["requested"]), {d.name for d in devices})
+        self.assertEqual((first["next_run"], second["next_run"]), (1, 3))
 
     def test_missing_discovery_or_wrong_serial(self):
         for result in (
@@ -295,7 +344,7 @@ class Brownfield(unittest.TestCase):
             [{"serial": self.pin["serial"], "age": None}],
         ):
             with (
-                patch("netops.refresh.netdisco.query", return_value=result),
+                patch("netops.refresh.netdisco._query", return_value=result),
                 self.assertRaises(ValueError),
             ):
                 refresh.observed(SW, self.pin["serial"])

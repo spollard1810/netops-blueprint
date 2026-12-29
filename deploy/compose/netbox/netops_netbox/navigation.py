@@ -8,6 +8,11 @@ menu = PluginMenu(
             "Changes",
             (
                 PluginMenuItem(
+                    link="plugins:netops_netbox:changed_on_switches",
+                    link_text="Changed on switches",
+                    permissions=["dcim.view_device", "core.view_datafile"],
+                ),
+                PluginMenuItem(
                     link="plugins:netops_netbox:branch_changes",
                     link_text="Changes in this branch",
                     permissions=["dcim.view_device", "core.view_datafile"],

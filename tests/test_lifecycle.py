@@ -6,10 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
+from test_intent import reviewed_window
 
 from lab.swis import simulator
 from netops import change, provision, solarwinds
-from netops_inventory.model import inventory, load
+from netops_inventory.model import Facts, inventory, load
 
 ROOT = Path("examples")
 DEVICES = inventory(ROOT / "inventory.yml")
@@ -103,16 +104,20 @@ class Enrollment(unittest.TestCase):
         version = "Arista DCS-7050SX3-48YC8-F\nSerial number: LAB1013\nSoftware image version: 4.32.2F"
 
         def raw(name, info=version):
-            return {"info": info, "config": f"hostname {name}\n"}
+            return {"info": info, "config": f"hostname {name}\nend\n"}
 
         def gate(observed, digest=None, **kwargs):
             return provision.identity(ORDER, MODEL, LIB, digest, observed, **kwargs)
 
+        window = reviewed_window(self, ORDER.device.name, ORDER.serial)
         old, new = ORDER.previous_hostname, ORDER.device.name
         self.assertEqual(gate(None)["target"]["network_os"], "arista.eos.eos")
         plan = gate(raw(old))
-        self.assertEqual(plan["write"]["lines"], ["hostname leaf-03"])
-        self.assertEqual(plan["write"]["hostname"], new)
+        self.assertEqual(plan["write"]["commands"], ["hostname leaf-03"])
+        self.assertEqual((plan["rollback"], plan["write"]["minutes"]), (f"hostname {old}\n", 5))
+        self.assertEqual(plan["plan"]["window"]["ticket"], "CHG-1")
+        self.assertEqual(plan["plan"]["revision"], "b" * 40)
+        self.assertEqual(plan["plan"]["reviewed"]["request"]["ticket"], ORDER.ticket)
         self.assertFalse(plan["converged"])
         approval = plan["sha256"]
         for bad in (raw("other"), raw(old, version.replace("LAB1013", "LAB0000"))):
@@ -120,11 +125,17 @@ class Enrollment(unittest.TestCase):
                 gate(bad, approval)
         with self.assertRaises(ValueError):
             gate(raw(old), "0" * 64)
+        row = window.read_text(encoding="utf-8")
+        window.write_text("[]\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no reviewed change window"):
+            gate(raw(old), gate(raw(old))["sha256"])
+        window.write_text(row, encoding="utf-8")
         save.assert_not_called()
         save.return_value = "b" * 40
         result = gate(raw(old), approval)
         self.assertEqual(result["backup"], save.return_value)
-        self.assertEqual(save.call_args.args[1], f"hostname {old}\n".encode())
+        self.assertEqual(save.call_args.args[1].decode(), raw(old)["config"])
+        self.assertEqual(save.call_args.kwargs["facts"].serial, ORDER.serial, "for the receipt")
         admission.side_effect = [AUTHORITY, {**AUTHORITY, "netbox_id": 15}]
         with self.assertRaisesRegex(ValueError, "changed during backup"):
             gate(raw(old), approval)
@@ -132,9 +143,35 @@ class Enrollment(unittest.TestCase):
         save.reset_mock()
         done = gate(raw(new))
         self.assertTrue(done["converged"])
-        self.assertEqual(done["write"]["lines"], [])
+        self.assertEqual(done["write"]["commands"], [])
         self.assertTrue(gate(raw(new), done["sha256"])["converged"])
         save.assert_not_called()
-        self.assertEqual(gate(raw(new), verify=True)["status"], "verified running hostname")
-        with self.assertRaisesRegex(RuntimeError, "verification"):
+        self.assertEqual(gate(raw(new), verify=True)["status"], "verified running config")
+        with self.assertRaisesRegex(ValueError, f"unexpected running hostname {old}"):
             gate(raw(old), verify=True)
+
+    @patch("netops.provision.admission", return_value=AUTHORITY)
+    def test_a_switch_that_cannot_undo_a_new_name_says_so(self, admission):
+        nexus = replace(ORDER, device=replace(ORDER.device, platform="nxos"))
+        info = "Cisco Nexus Operating System (NX-OS) Software\n  NXOS: version 10.3(4a)\n"
+        chassis = 'NAME: "Chassis", DESCR: "x"\nPID: DCS-7050SX3-48YC8-F , VID: V01 , SN: LAB1013\n'
+        raw = {
+            "info": info,
+            "hardware": chassis,
+            "config": f"hostname {ORDER.previous_hostname}\nend\n",
+        }
+        with patch("netops.provision.definition"):
+            plan = provision.identity(nexus, MODEL, LIB, None, raw)
+        self.assertIn("cannot undo a change by itself", plan["know"][0])
+        self.assertNotIn("minutes", plan["write"])
+        catalyst = replace(ORDER, device=replace(ORDER.device, platform="ios"))
+        facts = Facts("DCS-7050SX3-48YC8-F", ORDER.serial, "17.12.04")
+        with (
+            patch("netops.provision.definition"),
+            patch("netops.collectors.switch_facts", return_value=facts),
+            self.assertRaisesRegex(ValueError, "no configuration archive"),
+        ):
+            provision.identity(catalyst, MODEL, LIB, None, raw)
+        with self.assertRaisesRegex(ValueError, "by hand"):
+            aruba = replace(ORDER, device=replace(ORDER.device, platform="aos"))
+            provision.identity(aruba, MODEL, LIB, None, None)

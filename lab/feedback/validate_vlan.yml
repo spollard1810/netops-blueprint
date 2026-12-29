@@ -1,0 +1,60 @@
+---
+- name: Validate one synthetic camera location without device access
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load the source selected by the lab, never by the request
+      ansible.builtin.import_tasks: source.yml
+
+    - name: Require a scoped request and both sources
+      ansible.builtin.assert:
+        that:
+          - correlation_id is string and correlation_id is match('^[a-zA-Z0-9_-]{1,64}\\Z')
+          - evidence.netbox is mapping and evidence.netdisco is mapping
+          - device_ref == evidence.netbox.device_ref
+          - interface == evidence.netbox.interface
+          - evidence.netbox.vlan is integer and 1 <= evidence.netbox.vlan <= 4094
+          - >-
+            (evidence.netdisco.status | default('active') == 'missing' and evidence.netdisco.vlan is none)
+            or (evidence.netdisco.vlan is integer and 1 <= evidence.netdisco.vlan <= 4094)
+        fail_msg: Invalid request or incomplete evidence; no conclusion
+        quiet: true
+
+    - name: Return a business outcome separate from execution success
+      vars:
+        intent: "{{ evidence.netbox }}"
+        observed: "{{ evidence.netdisco }}"
+        utc_format: '%Y-%m-%dT%H:%M:%SZ'
+        age: "{{ ((evidence.checked_at | to_datetime(utc_format)) - (observed.observed_at | to_datetime(utc_format))).total_seconds() }}"
+        assessment: >-
+          {%- if observed.status | default('active') == 'missing' -%}unknown:mac_absent
+          {%- elif observed.status | default('active') == 'stale' -%}stale:switch_not_reporting
+          {%- elif not 0 <= age <= 180 -%}stale:outside_time_window
+          {%- elif observed.conflicting | default(false) -%}conflicting:multiple_locations
+          {%- elif observed.mac != intent.mac -%}ambiguous:other_endpoint
+          {%- elif observed.device_ref != device_ref or observed.interface != interface -%}ambiguous:other_port
+          {%- elif intent.mode != 'access' or observed.path != 'access' -%}ambiguous:not_direct_access
+          {%- elif observed.vlan != intent.vlan -%}discrepancy:vlan_differs
+          {%- else -%}compliant:vlan_matches
+          {%- endif -%}
+        outcome: "{{ assessment.split(':')[0] }}"
+      ansible.builtin.set_stats:
+        per_host: false
+        aggregate: false
+        data:
+          endpoint_validation:
+            schema_version: '1.1'
+            source: netdisco
+            observed_interface: "{{ observed.interface }}"
+            collected_at: "{{ observed.collected_at }}"
+            correlation_id: "{{ correlation_id }}"
+            device_ref: "{{ device_ref }}"
+            interface: "{{ interface }}"
+            expected_vlan: "{{ intent.vlan }}"
+            observed_vlan: "{{ observed.vlan }}"
+            observed_at: "{{ observed.observed_at }}"
+            checked_at: "{{ evidence.checked_at }}"
+            outcome: "{{ outcome }}"
+            reason: "{{ assessment.split(':')[1] }}"
+            compliant: "{{ (outcome == 'compliant') if outcome in ['compliant', 'discrepancy'] else none }}"

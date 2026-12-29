@@ -2,8 +2,8 @@
 
 An import only has the name a source gives a model ("Cisco Catalyst 9300"), which often says neither the variant nor the
 ports. Oxidized reads the exact part number and serial number at every backup (observed-state, facts/<device>.yml) and
-Netdisco the port names. This fills in what is empty. It overwrites nothing: where NetBox has another value, a person
-decides, so it is reported.
+Netdisco the port names. This fills in what is empty, and replaces only the firmware and a model that is no more than the
+source's text for it. Where NetBox has another serial number or model, a person decides, so it is reported.
 """
 
 import re
@@ -47,22 +47,25 @@ class Completion:
 
     def run(self, devices, facts, ports):
         """`devices`: netops_inventory.model.Device; `facts`: {name: facts/<name>.yml}; `ports`: {address: [name]}."""
-        rows = {row["name"]: row for row in every(self.nb, "dcim/devices")}
-        serials = {row["serial"]: name for name, row in rows.items() if row.get("serial")}
+        every_row = every(self.nb, "dcim/devices")
+        # A name counts once per site: a planned or retired device may have the one of a switch that runs elsewhere.
+        rows = {(row["name"], row["site"]["slug"]): row for row in every_row}
+        serials = {row["serial"]: row for row in every_row if row.get("serial")}
         have = {}
         for item in every(self.nb, "dcim/interfaces", fields="id,name,device"):
             have.setdefault(item["device"]["id"], set()).add(item["name"])
         for device in devices:
-            row = rows.get(device.name)
-            if row is None or not collectors.switch(device):
+            row = rows.get((device.name, device.site))
+            if row is None or row["status"]["value"] != "active" or not collectors.switch(device):
                 continue
             said = facts.get(device.name)
-            if not said or self.today - date.fromisoformat(said["checked"]) > RECENT:
+            if not said or not self.today - RECENT <= date.fromisoformat(said["checked"]) <= self.today:
                 self.report["not_read_yet"].append(device.name)
                 continue
-            owner = serials.setdefault(said["serial"], device.name)
-            if owner != device.name:
-                self.differs(device, "serial number", f"already on {owner}", said["serial"])
+            owner = serials.setdefault(said["serial"], row)
+            if owner["id"] != row["id"]:
+                where = f"already on {owner['name']} ({owner['site']['slug']})"
+                self.differs(device, "serial number", where, said["serial"])
                 continue
             if row.get("serial") and row["serial"] != said["serial"]:
                 # Another switch answers at this address. Its model and ports are not this record's.

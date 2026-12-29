@@ -1,5 +1,4 @@
 {#- Port template `dot1x-monitor`: like `dot1x`, but nobody is locked out: whoever fails gets in as before, and ClearPass shows
-    it. Start with this one. #}
-{% include 'standards/ports/ios/dot1x.j2' %}
-
+    it. Start with this one. That line is the first, so the port is open also while the others come in. #}
  authentication open
+{% include 'standards/ports/ios/dot1x.j2' %}

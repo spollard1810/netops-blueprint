@@ -45,6 +45,10 @@ locals {
     } },
   )
 
+  # Which of them run is a reviewed setting. var.schedules: what an older version noted before there was this file.
+  running_file = "${path.module}/../../inventory/schedules.yml"
+  running      = toset(fileexists(local.running_file) ? tolist(yamldecode(file(local.running_file)).schedules) : tolist(var.schedules))
+
   schedules = { for key, t in local.templates : key => local.jobs[t.job].schedule
   if can(local.jobs[t.job].schedule) && key == t.job }
 
@@ -107,12 +111,13 @@ resource "semaphoreui_project_environment" "openbao" {
   for_each   = local.projects
   project_id = semaphoreui_project.this[each.key].id
   name       = "openbao"
-  environment = {
+  environment = merge({
     BAO_ADDR           = var.bao_addr
     BAO_CACERT         = "/etc/netops/caddy-root.crt"
     BAO_ROLE_ID        = var.bao_role_ids[each.key]
     REQUESTS_CA_BUNDLE = "/etc/netops/ca-bundle.crt"
-  }
+    # Who counts as a person for a port action (apps/automation/netops/actions.py).
+  }, each.key == "act" ? { NETOPS_PEOPLE = join(",", var.people) } : {})
   secrets = [{ name = "BAO_SECRET_ID", type = "env", value = "set-in-semaphore-ui" }]
   lifecycle {
     ignore_changes = [secrets]
@@ -146,5 +151,5 @@ resource "semaphoreui_project_schedule" "job" {
   template_id = semaphoreui_project_template.job[each.key].id
   name        = each.key
   cron_format = each.value
-  enabled     = contains(var.schedules, each.key)
+  enabled     = contains(local.running, each.key)
 }

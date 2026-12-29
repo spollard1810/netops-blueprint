@@ -7,7 +7,6 @@ device with a blocking problem is reported and never contacted.
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from datetime import date
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 
@@ -31,28 +30,74 @@ def _settings(path):
         <= set(settings)
         <= {
             "management_networks",
+            "import_bounds",
+            "import_moves",
             "site_owner",
             "new_host_keys",
             "start_with",
-            "cloudvision_exceptions",
+            "cloudvision_exceptions",  # does nothing any more; older settings files must still be read
             "read_from_cloudvision",
             "change_approval",
             "placeholder_descriptions",
+            "port_actions",
         }
     ):
         raise ValueError(
-            f"{path}: expected management_networks, optionally site_owner, new_host_keys, start_with, "
-            "cloudvision_exceptions, read_from_cloudvision, change_approval and placeholder_descriptions"
+            f"{path}: expected management_networks, optionally import_bounds, import_moves, site_owner, new_host_keys, "
+            "start_with, read_from_cloudvision, change_approval, port_actions and placeholder_descriptions"
         )
-    listed = settings.get("cloudvision_exceptions") or {}
-    if not isinstance(listed, dict) or not all(type(day) is date for day in listed.values()):
-        raise ValueError(
-            f"{path}: cloudvision_exceptions needs a last day per switch: {{access-01: 2026-01-31}}"
-        )
+    grants = settings.get("port_actions", {})
+    if not isinstance(grants, dict):
+        raise ValueError(f"{path}: port_actions needs a list of operations per switch")
+    for name, actions in grants.items():
+        identifier(name)
+        # `description` does nothing any more; older settings files must still be read.
+        if not isinstance(actions, list) or not all(
+            action in ("description", "bounce", "poe", "cable") for action in actions
+        ):
+            raise ValueError(f"{path}: port_actions for {name} must list only bounce, poe or cable")
+    sources = {"solarwinds", "ion", "meraki"}
+    bounds = settings.get("import_bounds", {})
+    if not isinstance(bounds, dict) or any(
+        source not in sources
+        or not isinstance(pair, list)
+        or len(pair) != 2
+        or any(type(n) is not int for n in pair)
+        or not 0 < pair[0] <= pair[1]
+        for source, pair in bounds.items()
+    ):
+        raise ValueError(f"{path}: import_bounds needs [minimum, maximum] per source")
+    moves = settings.get("import_moves", {})
+    if not isinstance(moves, dict) or any(
+        source not in sources or type(n) is not int or n < 0 for source, n in moves.items()
+    ):
+        raise ValueError(f"{path}: import_moves needs the most devices one run may move, per source")
     # Whether backups may record a new switch's SSH key on first contact; deploy/compose/oxidized/targets.sh does it.
     if settings.get("new_host_keys", "record") not in ("record", "refuse"):
         raise ValueError(f"{path}: new_host_keys must be record or refuse")
     return settings
+
+
+def check_count(path, source, count, *, writing=False):
+    """Total visible to the login, before filtering unsupported models or pilot scope. A run that writes needs a
+    reviewed range for it (`import_bounds`); a report does not."""
+    limits = _settings(path).get("import_bounds", {}).get(source)
+    if writing and not limits:
+        raise ValueError(
+            f"{source} quarantined: read {count}, but {path} has no import_bounds for it; no writes. Add "
+            f"import_bounds: {{{source}: [fewest, most]}} with the records you expect this login to see, and have it "
+            "reviewed (sh setup.sh onboard, Import and compare). The report without --apply needs none."
+        )
+    if limits and not limits[0] <= count <= limits[1]:
+        raise ValueError(
+            f"{source} quarantined: read {count}, expected {limits[0]} to {limits[1]}; no writes"
+        )
+
+
+def reviewed_limits(path, source):
+    """(whether the source has import_bounds, the most devices one import may move (`import_moves`) or None)"""
+    settings = _settings(path)
+    return source in settings.get("import_bounds", {}), settings.get("import_moves", {}).get(source)
 
 
 def source_owns_site(path):
@@ -61,15 +106,6 @@ def source_owns_site(path):
     if owner not in ("source", "netbox"):
         raise ValueError(f"{path}: site_owner must be source or netbox")
     return owner == "source"
-
-
-def cloudvision_exception(path, name, today=None):
-    """Whether this switch may be changed from here although CloudVision manages it (`cloudvision_exceptions`: {switch
-    name: last day})."""
-    if not Path(path).is_file():
-        return False
-    listed = _settings(Path(path)).get("cloudvision_exceptions") or {}
-    return name in listed and (today or date.today()) <= listed[name]
 
 
 def read_from_cloudvision(path):
@@ -100,6 +136,13 @@ def start_with(path):
     return {slug(str(name)) for name in names}
 
 
+def port_actions(path, name):
+    """No grant is implicit in a switch login or membership of an inventory."""
+    if not Path(path).is_file():
+        return ()
+    return _settings(Path(path)).get("port_actions", {}).get(name, ())
+
+
 def placeholder_descriptions(path):
     """Port descriptions that say nothing, which an automatic one may replace (`placeholder_descriptions`)."""
     words = (
@@ -114,9 +157,14 @@ def networks(path):
     """The management networks in inventory/onboarding.yml (examples/onboarding.yml)."""
     settings = _settings(path)
     result = [ip_network(item) for item in settings["management_networks"] or []]
-    if not result or any(network.prefixlen == 0 for network in result):
-        raise ValueError(f"{path}: management_networks must list specific networks")
+    if not result or any(too_broad(network) for network in result):
+        raise ValueError(f"{path}: management_networks must list specific networks, /8 or narrower")
     return result
+
+
+def too_broad(network):
+    """Whether a network is too large to be anybody's management network."""
+    return network.prefixlen < 8
 
 
 def _address(value, allowed):

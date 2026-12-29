@@ -1,0 +1,64 @@
+{
+  "enclosure": "",
+  "name": "device-v1",
+  "description": "",
+  "fieldDefinitions": [
+    {
+      "decimalSymbol": "",
+      "ifNullValue": "",
+      "hopType": "String",
+      "precision": -1,
+      "roundingType": "half_even",
+      "length": -1,
+      "name": "device.name",
+      "currencySymbol": "",
+      "comment": "",
+      "formatMask": "",
+      "groupingSymbol": "",
+      "trimType": 0
+    },
+    {
+      "decimalSymbol": "",
+      "ifNullValue": "",
+      "hopType": "Internet Address",
+      "precision": -1,
+      "roundingType": "half_even",
+      "length": -1,
+      "name": "device.management_ip",
+      "currencySymbol": "",
+      "comment": "",
+      "formatMask": "",
+      "groupingSymbol": "",
+      "trimType": 0
+    },
+    {
+      "decimalSymbol": "",
+      "ifNullValue": "",
+      "hopType": "String",
+      "precision": -1,
+      "roundingType": "half_even",
+      "length": -1,
+      "name": "endpoint.mac.addr",
+      "currencySymbol": "",
+      "comment": "",
+      "formatMask": "",
+      "groupingSymbol": "",
+      "trimType": 0
+    },
+    {
+      "decimalSymbol": "",
+      "ifNullValue": "",
+      "hopType": "Integer",
+      "precision": -1,
+      "roundingType": "half_even",
+      "length": -1,
+      "name": "vlan.id",
+      "currencySymbol": "",
+      "comment": "",
+      "formatMask": "",
+      "groupingSymbol": "",
+      "trimType": 0
+    }
+  ],
+  "separator": ""
+}

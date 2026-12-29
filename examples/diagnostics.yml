@@ -1,0 +1,6 @@
+# In private settings, match the role slugs and Netdisco HTTPS origin to your installation.
+camera: camera
+recorder: nvr
+switches: [access-switch]
+netdisco: https://netdisco.example.org
+readers: {}

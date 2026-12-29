@@ -2,12 +2,15 @@
 services:
   gitea:
     extends: {file: services/base.yaml, service: outbound}
-    image: docker.gitea.com/gitea:1.25.5@sha256:f846d26a4fc389c5806a580a765e00bfdd1fd181e6f2060da98ea2669d914472
+    image: docker.gitea.com/gitea:28.5.0@sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d
     profiles: [git]
+    # Its start scripts and sshd run as root, Gitea itself does not. KILL: to stop it; SYS_CHROOT: for sshd.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID, SYS_CHROOT]
     mem_limit: 768m
     depends_on: {db-init: {condition: service_completed_successfully}}
     ports: ['127.0.0.1:3000:3000', '127.0.0.1:2222:22']
     volumes: [git:/data]
+    networks: [default, data, ci, flows]
     environment:
       GITEA__database__DB_TYPE: postgres
       GITEA__database__HOST: postgres:5432
@@ -19,7 +22,22 @@ services:
       GITEA__service__DISABLE_REGISTRATION: 'true'
       GITEA__service__REQUIRE_SIGNIN_VIEW: 'true'
       GITEA__security__INSTALL_LOCK: 'true'
+      # Encrypts two-factor logins, the logins of webhooks and the secrets of Actions. The image writes it into a new app.ini
+      # only: a server installed before it keeps Gitea's built-in key, because with another one none of these can be read.
+      SECRET_KEY: ${GITEA_SECRET_KEY:-}
+      # The log shows the address of the person, which Caddy passes on, not Caddy's.
+      GITEA__security__REVERSE_PROXY_TRUSTED_PROXIES: '*'
       GITEA__repository__DEFAULT_PRIVATE: private
+      # Repositories, forks and organizations are made by an administrator, as the setup does; a push never makes one.
+      GITEA__repository__MAX_CREATION_LIMIT: '0'
+      GITEA__repository__ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT: 'false'
+      GITEA__repository__ENABLE_PUSH_CREATE_USER: 'false'
+      GITEA__repository__ENABLE_PUSH_CREATE_ORG: 'false'
+      GITEA__admin__DISABLE_REGULAR_ORG_CREATION: 'true'
+      # Rights go by the name of an account (automation/access.yml), so nobody gives their own another one.
+      GITEA__admin__USER_DISABLED_FEATURES: change_username
+      # All but repo.actions: a new repository runs no jobs. The setup turns them on for network/blueprint only.
+      GITEA__repository__DEFAULT_REPO_UNITS: repo.code,repo.releases,repo.issues,repo.pulls,repo.wiki,repo.projects,repo.packages
       # Okta sign-in is an auth source `sh setup.sh okta on` adds. A first sign-in makes an account that sees nothing until
       # someone adds it to a team. If the name is taken, the person must know that account's password.
       GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: 'true'
@@ -28,14 +46,22 @@ services:
       GITEA__oauth2_client__OPENID_CONNECT_SCOPES: profile email
       # Actions: the `ci` runner (services/ci.yaml) registers with this instance token. `uses:` resolves
       # against this Gitea only, never public GitHub; the workflows use shell steps.
-      # Webhooks may call NetBox only (tools/review_setup.py: a push to main syncs NetBox's data sources).
-      GITEA__webhook__ALLOWED_HOST_LIST: netbox
       GITEA__actions__ENABLED: 'true'
       GITEA__actions__DEFAULT_ACTIONS_URL: self
-      GITEA_RUNNER_REGISTRATION_TOKEN: ${CI_RUNNER_TOKEN:?}
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${CI_REGISTRATION_TOKEN:?}
+      # Webhooks reach private addresses on port 8080 and nothing else: that is NetBox, which syncs its data sources after a
+      # push to main (tools/review_setup.py). Gitea takes no name for a private address. The empty entry replaces an older
+      # rule in app.ini, which would win.
+      GITEA__security__EGRESS_MODE: strict
+      GITEA__security__ALLOWED_HOST_LIST: private:8080
+      GITEA__webhook__ALLOWED_HOST_LIST: ''
     healthcheck:
       test: [CMD, curl, -fsS, -o, /dev/null, 'http://127.0.0.1:3000/api/healthz']
       interval: 15s
       start_period: 60s
       retries: 6
+networks:
+  data: {internal: true}
+  ci: {}
+  flows: {}
 volumes: {git: {}}

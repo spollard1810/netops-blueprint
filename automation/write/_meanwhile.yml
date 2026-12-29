@@ -1,0 +1,29 @@
+---
+# Tell this job's lines from what somebody else typed on the switch since push_before (netops.change.meanwhile). The caller has just
+# read the switch (_observe.yml). Both configurations hold passwords: they go to netops on stdin, and nothing is logged.
+#   push_reached    after a failure: how many changes were sent, and how many of them the switch took (_undo.yml)
+#   push_meanwhile  others (in words), ours, undo (the commands that take back ours), stuck, by_hand and needed
+#   push_seen       everything of somebody else's any look has found, to name what is lost when the switch puts all back
+- name: Let netops tell this job's lines from somebody else's
+  ansible.builtin.command:
+    chdir: "{{ write_root }}"
+    argv: "{{ write_argv[:3] + ['meanwhile', inventory_hostname] }}"
+    stdin: "{{ {'before': push_before, 'now': write_observation[inventory_hostname].config, 'write': write | combine(push_reached | default({}))} | to_json }}"
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+  register: push_told
+
+- name: Require its answer
+  ansible.builtin.assert:
+    that: push_told.rc == 0
+    fail_msg: "{{ push_told.stderr }}"
+    quiet: true
+
+- name: Keep what it says
+  ansible.builtin.set_fact:
+    push_meanwhile: "{{ push_told.stdout | from_json }}"
+    push_seen: "{{ push_seen | default([]) | union((push_told.stdout | from_json).others) }}"
+  no_log: true

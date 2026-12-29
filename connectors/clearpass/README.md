@@ -12,13 +12,14 @@ appears or changes, and it can only add a label. It cannot create an endpoint or
 
 - A device ClearPass calls a **Network Camera** is in the camera list, also when nobody entered it in NetBox.
 - An endpoint has no type until ClearPass sends something about it, so after the start it takes a while until most do.
-- When ClearPass stops sending, the last known types stay.
+- When ClearPass stops sending, the last known types stay, marked **stale** once their message is over 24 hours old.
 
 ## Set it up
 
 1. In the onboarding (`sh setup.sh onboard`), step **ClearPass**: enter the addresses of your ClearPass servers, or of the
    SIEM. Messages from any other address are dropped.
-2. In ClearPass, **Administration > External Servers > Syslog Targets**: this server, port `5140`, UDP or TCP.
+2. In ClearPass, **Administration > External Servers > Syslog Targets**: this server, port `5140`, TCP. UDP works too, but
+   there anybody can write ClearPass's address on a message.
 3. **Syslog Export Filters**, a new filter:
 
    | Setting | Value |
@@ -43,8 +44,10 @@ How often ClearPass sends is its cluster-wide parameter *Syslog Export Interval*
 **Operations > Jobs > Endpoint types** in NetBox says how many endpoints ClearPass has named and which columns it does not
 send. `sh automation/foundation.sh exec syslog sh -c 'tail /srv/syslog/clearpass*'` shows the last messages.
 
-The last 24 hours are kept. Plain syslog is not encrypted and has no login; whoever can send with one
-of the listed addresses could give a device a wrong label, nothing more.
+The last 24 hours are kept. Plain syslog is not encrypted and has no login: whoever can send with one of the listed
+addresses can give an endpoint a wrong type. It then enters or leaves the camera list, gets another suggested description
+(`CAM:`, `AP:`), and [flows](../../docs/flows.md) are told the wrong type. Its location and the switch stay as they are. So no
+flow may act on a port because of the type alone, and your firewall should let only ClearPass or the SIEM reach port 5140.
 
 ## Your mapping
 

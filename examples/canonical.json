@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "composite": false,
+  "transaction_id": "019b731c-8a21-7f32-b482-123456789abc",
+  "source": {"id": "synthetic-api-a", "record_id": "1001", "origin": "urn:synthetic:api-a"},
+  "mapping": {"id": "synthetic-api-a-input", "version": "1.0.0"},
+  "observation": {"timestamp": "2026-12-27T15:00:00Z"},
+  "collected_at": "2026-12-27T15:00:05Z",
+  "device": {"name": "synthetic-sw1", "management_ip": "192.0.2.10"},
+  "endpoint": {"mac": {"addr": "02:00:00:00:01:01"}},
+  "vlan": {"id": 110},
+  "site": {"name": "synthetic-site"}
+}

@@ -1,0 +1,25 @@
+---
+# Type `boot system` lines (boot_lines) and require that the switch then shows exactly boot_wanted. Included by _firmware.yml.
+# Whether the switch took them is seen in its configuration; some models answer with a warning although they did.
+- name: Type them on EOS (eos_command)
+  when: write.platform == 'eos'
+  arista.eos.eos_command:
+    commands: "{{ ['configure'] + boot_lines + ['end'] }}"
+  register: boot_eos
+- name: Type them on IOS (ios_command)
+  when: write.platform == 'ios'
+  cisco.ios.ios_command:
+    commands: "{{ ['configure terminal'] + boot_lines + ['end'] }}"
+  register: boot_ios
+- name: Capture the device state
+  ansible.builtin.include_tasks: _observe.yml
+- name: Require that the switch starts from what was planned
+  ansible.builtin.assert:
+    that: starts == boot_wanted
+    fail_msg: >-
+      the switch shows {{ starts | join('; ') or 'no boot system line' }} instead of {{ boot_wanted | join('; ') or 'none' }}. It said:
+      {{ (boot_eos if write.platform == 'eos' else boot_ios).stdout | select | join(' ') }}
+  vars:
+    # The same as netops.firmware.starts.
+    starts: >-
+      {{ write_observation[inventory_hostname].config | regex_findall('(?m)^(?:! )?(boot system .*?)\s*$') | map('replace', 'flash:/', 'flash:') | list }}

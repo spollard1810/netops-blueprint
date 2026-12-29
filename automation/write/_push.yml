@@ -1,9 +1,13 @@
 ---
-# Send the planned lines, log in again and read the switch back, require it to match NetBox and only then confirm the
-# change; until then the switch undoes it by itself (_send.yml). The new login matters: the open session would not notice a
-# change that keeps everybody else out. On any failure undo it at once, require running to equal startup again and fail.
-# Runs on the target; saving is the caller's step.
-- name: Send the reviewed lines and require the switch to match NetBox
+# Send the planned lines, log in again, read the switch back and require what was planned; only then confirm the change. Until then
+# the switch puts its old configuration back by itself (_send.yml). The new login matters: the open session would not notice a
+# change that keeps everybody else out. On any failure take the change back (_undo.yml) and fail.
+# Runs on the target; saving is the caller's step (_persist.yml).
+- name: Keep the configuration from before, to tell this job's lines from somebody else's
+  ansible.builtin.set_fact:
+    push_before: "{{ (write_observation | default(hostvars['localhost'].write_observation))[inventory_hostname].config }}"
+  no_log: true
+- name: Send the reviewed lines and require the switch to have them
   block:
     - name: Send the reviewed lines
       ansible.builtin.include_tasks: _send.yml
@@ -21,29 +25,15 @@
       ansible.builtin.meta: reset_connection
     - name: Capture the device state
       ansible.builtin.include_tasks: _observe.yml
-    - name: Let netops compare the switch with NetBox again
+    # Known now, it can still be named when the switch is lost after this.
+    - name: Look for what somebody else typed meanwhile
+      ansible.builtin.include_tasks: _meanwhile.yml
+    - name: Let netops require what was planned
       ansible.builtin.include_tasks: _gate.yml
       vars:
         gate_flags: "{{ ['--verify'] + write.verify | default([]) }}"
-    - name: Confirm on EOS (eos_command)
-      when: write.platform == 'eos' and write.restore is not defined
-      arista.eos.eos_command:
-        commands: ["configure session {{ push_session }} commit"]
-      register: push_confirmed
-    - name: Confirm on IOS (ios_command)
-      when: write.platform == 'ios'
-      cisco.ios.ios_command:
-        commands: [show archive config rollback timer, configure confirm, show archive config rollback timer]
-      register: push_confirmed_ios
-    - name: Require that the switch kept the change
-      ansible.builtin.assert:
-        that:
-          - >-
-            write.platform != 'eos' or write.restore is defined
-            or push_confirmed.stdout | select('search', '(?m)^% ') | list | length == 0
-          - write.platform != 'ios' or push_confirmed_ios.stdout[0] is not search('(?i)no rollback confirmed change')
-          - write.platform != 'ios' or push_confirmed_ios.stdout[2] is search('(?i)no rollback confirmed change')
-        fail_msg: the switch had already undone the change, because reading it back took too long
+    - name: Confirm the change
+      ansible.builtin.include_tasks: _confirm.yml
   rescue:
     - name: Keep the reason
       ansible.builtin.set_fact:
@@ -52,45 +42,8 @@
               + (ansible_failed_result.results | default([]) | selectattr('failed', 'defined')
                  | selectattr('failed') | map(attribute='msg') | list)) | select | join('; ')
              | regex_replace('(?i)\b(key|password|secret|community)( \d)? [^\s<]\S*', '\1 <secret hidden>') }}
-    # Nobody knows which login works now. The old one does again once the switch has undone everything.
-    - name: Wait until the switch has undone the handover
-      when: write.login is defined
-      ansible.builtin.pause:
-        seconds: "{{ push_minutes | default(5) | int * 60 + 30 }}"
-    - name: Take the old login
-      when: write.login is defined
-      ansible.builtin.set_fact:
-        ansible_user: "{{ hostvars['localhost'].device_login.DEVICE_USER }}"
-        ansible_password: "{{ hostvars['localhost'].device_login.DEVICE_PASSWORD }}"
-      no_log: true
-    # The failed session may still sit in a configuration mode.
-    - name: Open a new session
-      ansible.builtin.meta: reset_connection
-    # Fails when there is nothing left to undo; the comparison below decides.
-    - name: Undo on EOS (eos_command)
-      when: write.platform == 'eos' and push_session is defined
-      arista.eos.eos_command:
-        commands: ["configure session {{ push_session }} abort"]
-      failed_when: false
-    - name: Undo on IOS (ios_command)
-      when: write.platform == 'ios' and push_sent is defined
-      cisco.ios.ios_command:
-        commands: [configure revert now]
-      failed_when: false
-    - name: Wait until EOS has put the configuration back (eos_command)
-      when: write.platform == 'eos'
-      arista.eos.eos_command:
-        commands: [show running-config diffs]
-      register: push_left
-      until: push_left.stdout[0] | default('x') | trim == ''
-      retries: 10
-      delay: 3
-      failed_when: false
-      no_log: true
-    - name: Require the switch to be as it was before the push
-      ansible.builtin.include_tasks: _persist.yml
-      vars:
-        persist_rollback: true
+    - name: Take the change back
+      ansible.builtin.include_tasks: _undo.yml
     - name: Report the failed push
       ansible.builtin.fail:
-        msg: "Push failed and was rolled back; running equals startup and nothing was saved. {{ push_failure }}"
+        msg: "{{ push_undone }} {{ push_failure }}"

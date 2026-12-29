@@ -5,11 +5,30 @@
 # persist_save true: after the verified read-back, save running to startup with the vendor module
 #   (`write memory` / `copy running-config startup-config`), then require running and startup to match, then ask
 #   Oxidized to fetch the switch now so NetBox's config views show the change within a minute.
+#   After _push.yml the switch is read once more first. What somebody else typed since the job read it (persist_others) was
+#   not reviewed: then the change stays confirmed and is not saved, and those lines are named.
 # persist_rollback true: after a failed push was rolled back, require running to equal startup again.
 # The comparison is the vendor module's own (diff_against: startup) in check mode: read-only, two show commands.
 # Its diff holds configuration, so nothing here is logged.
+- name: Look for what somebody else typed since the job read the switch
+  when: persist_save | default(false) and push_before is defined
+  block:
+    - name: Capture the device state
+      ansible.builtin.include_tasks: _observe.yml
+    - name: Look for what somebody else typed meanwhile
+      ansible.builtin.include_tasks: _meanwhile.yml
+    - name: Keep those lines
+      ansible.builtin.set_fact:
+        persist_others: "{{ push_meanwhile.others }}"
+    - name: Say why nothing is saved
+      when: persist_others | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          not saved: {{ inventory_hostname }}: the change is on the switch and stays, but somebody else typed something meanwhile:
+          {{ persist_others | join('; ') }}. Look at that, then save on the switch
+
 - name: Save the running configuration to startup
-  when: persist_save | default(false)
+  when: persist_save | default(false) and persist_others | default([]) | length == 0
   block:
     - name: Save on IOS (ios_config)
       when: write.platform == 'ios'
@@ -27,22 +46,27 @@
       when: write.platform == 'aoscx'
       arubanetworks.aoscx.aoscx_config:
         save_when: always
-    - name: Save on AOS-Switch (arubaoss_config)
-      when: write.platform == 'aos'
-      arubanetworks.aos_switch.arubaoss_config:
-        save_when: always
 
 - name: Compare running and startup configuration
+  when: not (persist_save | default(false) and persist_others | default([]) | length > 0)
   check_mode: true
   diff: true
   no_log: true
   block:
-    # IOS prints size banners that differ between the two outputs; they are not configuration.
+    # What differs without anybody's change: size banners, the clock correction older Catalysts write into the running
+    # configuration, and a certificate, which startup only names by its file (nvram:IOS-Self-Sig#1.cer).
     - name: Compare on IOS (ios_config)
       when: write.platform == 'ios'
       cisco.ios.ios_config:
         diff_against: startup
-        diff_ignore_lines: ['^Building configuration', '^Current configuration :', '^Using \d+ out of \d+ bytes']
+        diff_ignore_lines:
+          - '^Building configuration'
+          - '^Current configuration :'
+          - '^Using \d+ out of \d+ bytes'
+          - '^ntp clock-period '
+          - '^certificate '
+          - '^[0-9A-F]{2,8}( [0-9A-F]{2,8})*$'
+          - '^quit$'
       register: persist_ios
     - name: Compare on NX-OS (nxos_config)
       when: write.platform == 'nxos'
@@ -67,14 +91,17 @@
 
 # Modules return a `diff` (before: startup, after: running) only when the two differ; EOS leaves `changed` false.
 - name: Require running and startup configuration to match
+  when: not (persist_save | default(false) and persist_others | default([]) | length > 0)
   vars:
-    persist_saved_msg: save did not reach startup; the change is live but not persistent, reconcile before retrying
+    persist_saved_msg: >-
+      saved, but running and startup differ: the save did not reach startup, or somebody typed something in this moment. The change
+      is on the switch; compare the two there before it restarts
     persist_unsaved_msg: >-
       running configuration has unsaved changes (someone else, or an earlier failed save); have the device owner
       review and save or discard them, then replan
     persist_rollback_msg: >-
-      the push failed and the rollback did not restore the switch: running still differs from startup. Nothing was
-      saved. Compare running with startup on the switch, or reload it to return to the saved configuration
+      Push failed and was rolled back, but running and startup differ: somebody saved or typed something while the push was at work.
+      Compare the two on the switch before it restarts. {{ push_failure | default('') }}
     persist_compared: >-
       {{ [persist_ios, persist_nxos, persist_eos, persist_aoscx, persist_aos]
          | rejectattr('skipped', 'defined') | list }}
@@ -89,7 +116,7 @@
     success_msg: "{{ 'saved to startup' if persist_save | default(false) else 'no unsaved changes' }}"
 
 # oxidized-trigger (deploy/compose/oxidized/trigger.Caddyfile) only accepts "fetch switch X now". The change is
-# already verified and saved, so a failed request only delays the views until Oxidized's next hourly fetch.
+# already verified, so a failed request only delays the views until Oxidized's next hourly fetch.
 - name: Ask Oxidized to fetch the switch now
   when: persist_save | default(false) and write.login is not defined
   block:
@@ -107,6 +134,6 @@
       when: persist_fetch.status | default(0) != 200
       ansible.builtin.debug:
         msg: >-
-          The switch is changed and saved, but Oxidized did not take the fetch request
+          The switch is changed, but Oxidized did not take the fetch request
           ({{ persist_fetch.msg | default(persist_fetch.status) }}). NetBox's Running config, Config history and
           Standard compliance show the change after Oxidized's next hourly fetch.

@@ -4,6 +4,7 @@ import os
 from dataclasses import replace
 from unittest.mock import patch
 
+from connectors.netdisco import connector as netdisco
 from lab.swis import simulator
 from netops import provision, solarwinds
 
@@ -32,4 +33,8 @@ def exercise(root, devices, api):
         assert len(state.pollers) == 4 and len(state.nodes) == 14
         repeat = solarwinds.enroll(replace(order, node_id=14), hardware, devices, None)["plan"]
         assert not repeat["create"] and not repeat["pollers"] and not repeat["bind"]
-    print("Planned admission, monitoring gate, HTTPS SWIS enrollment passed")
+    # Registering a ticket cannot manufacture an independent observation or a polling grant.
+    assert not netdisco.topology()["switches"]
+    print(
+        "Planned admission, monitoring gate, HTTPS SWIS enrollment and empty Netdisco inventory passed"
+    )

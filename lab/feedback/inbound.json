@@ -1,0 +1,102 @@
+[
+  {
+    "id": "e100000000000001",
+    "type": "tab",
+    "label": "Isolated mapping: inbound (lab only)",
+    "disabled": false
+  },
+  {
+    "id": "e1a0000000000001",
+    "type": "http in",
+    "z": "e100000000000001",
+    "name": "Source A",
+    "method": "post",
+    "url": "/source-a",
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "e1a0000000000002"
+      ]
+    ]
+  },
+  {
+    "id": "e1a0000000000002",
+    "type": "change",
+    "z": "e100000000000001",
+    "name": "Source A to canonical",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"schema_version\":\"1.0\",\"composite\":false,\"transaction_id\":payload.transaction_id,\"source\":{\"id\":\"synthetic-api-a\",\"record_id\":payload.row.NodeID,\"origin\":\"urn:synthetic:api-a\"},\"mapping\":{\"id\":\"synthetic-api-a-input\",\"version\":\"1.0.0\"},\"observation\":{\"timestamp\":payload.row.Seen},\"collected_at\":payload.collected_at,\"device\":{\"name\":$type(payload.row.Caption) = 'string' ? $trim(payload.row.Caption) : payload.row.Caption,\"management_ip\":payload.row.IPAddress},\"endpoint\":{\"mac\":{\"addr\":$type(payload.row.MACAddress) = 'string' ? $lowercase($replace(payload.row.MACAddress, '-', ':')) : payload.row.MACAddress}},\"vlan\":{\"id\":$contains(payload.row.VlanID, /^[0-9]+$/) ? $number(payload.row.VlanID) : payload.row.VlanID},\"site\":$exists(payload.row.Location) ? {\"name\":payload.row.Location}}",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 380,
+    "y": 100,
+    "wires": [
+      [
+        "e1a0000000000003"
+      ]
+    ]
+  },
+  {
+    "id": "e1a0000000000003",
+    "type": "http response",
+    "z": "e100000000000001",
+    "name": "Canonical A",
+    "statusCode": "200",
+    "x": 630,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "e1b0000000000001",
+    "type": "http in",
+    "z": "e100000000000001",
+    "name": "Source B",
+    "method": "post",
+    "url": "/source-b",
+    "x": 130,
+    "y": 200,
+    "wires": [
+      [
+        "e1b0000000000002"
+      ]
+    ]
+  },
+  {
+    "id": "e1b0000000000002",
+    "type": "change",
+    "z": "e100000000000001",
+    "name": "Source B to canonical",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"schema_version\":\"1.0\",\"composite\":false,\"transaction_id\":payload.transaction_id,\"source\":{\"id\":\"synthetic-api-b\",\"record_id\":payload.row.key,\"origin\":\"urn:synthetic:api-b\"},\"mapping\":{\"id\":\"synthetic-api-b-input\",\"version\":\"1.0.0\"},\"observation\":{\"timestamp\":payload.row.details.seen},\"collected_at\":payload.collected_at,\"device\":{\"name\":payload.row.details.name,\"management_ip\":payload.row.details.management},\"endpoint\":{\"mac\":{\"addr\":$type(payload.row.details.mac) = 'string' ? $lowercase($replace(payload.row.details.mac, '-', ':')) : payload.row.details.mac}},\"vlan\":{\"id\":payload.row.details.vlan},\"site\":$exists(payload.row.details.site) ? {\"name\":payload.row.details.site}}",
+        "tot": "jsonata"
+      }
+    ],
+    "x": 380,
+    "y": 200,
+    "wires": [
+      [
+        "e1b0000000000003"
+      ]
+    ]
+  },
+  {
+    "id": "e1b0000000000003",
+    "type": "http response",
+    "z": "e100000000000001",
+    "name": "Canonical B",
+    "statusCode": "200",
+    "x": 630,
+    "y": 200,
+    "wires": []
+  }
+]

@@ -1,0 +1,25 @@
+---
+controller_roles:
+  - name: admin
+    groups: [local/admins]
+  - name: default
+    groups: []
+  - name: endpoint_reader
+    users: [local/engineer, local/feedback]
+    runners: [rte]
+    credentials: ['(?!)']
+    options:
+      showDesigner: false
+      showSettings: false
+      showAllJobLogs: false
+      showArtifacts: true
+      showDebugButtons: false
+      allowJobDeletion: false
+      allowJobRelaunch: false
+      allowScheduledJobs: false
+      allowVerboseMode: false
+      allowCheckMode: false
+      allowStoredJobs: false
+      allowApiTokens: false
+      allowChat: false
+      allowMcp: false

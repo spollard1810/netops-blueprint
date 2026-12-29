@@ -1,5 +1,9 @@
 # What the platform may contact (meaning of every line: examples/onboarding.yml). This copy covers the closed lab.
 management_networks: [172.31.0.0/24]
+import_bounds: {solarwinds: [1, 10]}  # lab: the simulated SolarWinds of lab/onboard_live.sh
 site_owner: source
 new_host_keys: record
-change_approval: same_person  # lab: its proofs merge as one account
+change_approval: second_person
+port_actions:
+  lab-sw1: [bounce, cable]
+  lab-ios1: [bounce, poe, cable]

@@ -1,12 +1,12 @@
 """`sh setup.sh starting-config NAME`: the starting configuration of a new switch with its passwords (docs/new-switch.md).
 
 NetBox renders it (standards/start.j2); the passwords come from OpenBao, stored before with `template-password`. It is printed
-and kept nowhere.
+and kept nowhere. Only for an empty switch: pasted into one that is in use it puts back what people changed there.
 """
 
-from netops.sections import SECRET
+from netops.sections import SECRET, example_lines, not_empty
 
-from .services import Stopped, Vault, netbox
+from .services import Stopped, Vault, inside, netbox
 
 TEMPLATE = "Starting configuration"
 
@@ -28,12 +28,27 @@ def main(name):
         raise Stopped(f"NetBox has no device {name}")
     if not templates:
         raise Stopped("NetBox does not have the template yet: sh setup.sh apply")
-    if not devices[0]["primary_ip4"]:
+    device = devices[0]
+    backups = inside("oxidized", "ls", "/var/lib/oxidized/archive-state").split()
+    tags = {tag["slug"] for tag in device["tags"]}
+    # NetBox finds the name in any case; a switch that is backed up has it in small letters (netops_inventory.listing).
+    archived = f"{device['name'].lower()}.json" in backups
+    if why := not_empty(device["status"]["value"], tags, archived):
+        raise Stopped(
+            f"No starting configuration for {name}: {why}. The last configuration of a switch is in the archive: "
+            "docs/server.md, Read an archived configuration"
+        )
+    if not device["primary_ip4"]:
         raise Stopped(f"Give {name} its management address in NetBox first (primary IPv4)")
-    if devices[0]["primary_ip4"]["address"].endswith("/32"):
+    if device["primary_ip4"]["address"].endswith("/32"):
         raise Stopped(
             f"The address of {name} has no network: enter it with its mask in NetBox, for example /24"
         )
     body = {"config_template_id": templates[0]["id"], "for_push": True}
-    text = nb.call("POST", f"dcim/devices/{devices[0]['id']}/render-config/", body)["content"]
+    text = nb.call("POST", f"dcim/devices/{device['id']}/render-config/", body)["content"]
+    if lines := example_lines(text):
+        raise Stopped(
+            "The standard still has values from its examples. Put yours into standards/contexts first (docs/new-switch.md):\n  "
+            + "\n  ".join(lines)
+        )
     print(filled(text, Vault().get("templates/write")))

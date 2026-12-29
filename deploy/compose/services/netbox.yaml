@@ -17,7 +17,6 @@ x-nb: &nb
     # What may be contacted and who approves (inventory/onboarding.yml), and who is who (automation/access.yml).
     - &settings {type: bind, source: ../../inventory, target: /srv/settings, read_only: true, bind: {create_host_path: false}}
     - &people {type: bind, source: ../../automation, target: /srv/automation, read_only: true, bind: {create_host_path: false}}
-  secrets: [netbox_semaphore_token]
   environment: &nb-env
     SEMAPHORE_INTERNAL: http://semaphore:3000
     SEMAPHORE_URL: ${SEMAPHORE_URL:-https://semaphore.netops.internal:8443}
@@ -28,6 +27,10 @@ x-nb: &nb
     DB_NAME: netbox
     MEDIA_ROOT: /opt/netbox/netbox/media
     DB_USER: netbox
+    # The image's pool keeps four connections for every branch that anybody opened, until PostgreSQL has none left for any
+    # service (about 25 branches). And every job runs in a copy of the worker: with a pool all of them would share the
+    # connections made at its start, and once the database was restarted every job fails.
+    DB_POOL: 'False'
     DB_PASSWORD: ${NB_DB:?}
     REDIS_HOST: cache
     REDIS_CACHE_HOST: cache
@@ -59,15 +62,18 @@ services:
       db-init: {condition: service_completed_successfully}
       cache: {condition: service_healthy}
     ports: ['127.0.0.1:8081:8080']
+    networks: [default, data, flows]
     healthcheck:
       test: [CMD, /opt/netbox/health.sh]
       interval: 15s
-      start_period: 180s
+      # The first start makes the whole database, and a new version changes it: minutes, on a busy server many.
+      start_period: 600s
       retries: 8
   worker: &worker
     <<: *nb
     # The image `netbox` builds. Building it twice at once fails with Docker's containerd image store.
     pull_policy: never
+    networks: [data, flows]
     depends_on: {netbox: {condition: service_healthy}}
     # What NetBox does by itself: imports, endpoints, compliance, webhooks. A lock left by the worker before (after a power
     # cut or a reboot) would keep this one from starting recurring jobs for up to 10 minutes, so it is removed first.
@@ -81,7 +87,9 @@ services:
         queue = redis.Redis(env["REDIS_HOST"], db=int(env["REDIS_DATABASE"]), password=env["REDIS_PASSWORD"])
         for lock in queue.scan_iter("rq:scheduler-lock:*"):
             queue.delete(lock)
-        ' && exec /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py rqworker
+        ' && exec /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py rqworker --worker-class netops_netbox.worker.Worker
+    # A job that is at work may end first. What takes longer is closed at the next start (netops_netbox/worker.py).
+    stop_grace_period: 150s
     environment:
       <<: *nb-env
       # Endpoint sync (netops_netbox/jobs.py): Netdisco's database, read-only role. Set NETBOX_NETDISCO_DSN= (empty)
@@ -92,6 +100,8 @@ services:
       NETDISCO_QUIET_AGE: ${NETDISCO_QUIET_AGE:-86400}
       NETDISCO_UPLINK_MACS: ${NETDISCO_UPLINK_MACS:-5}
       NETDISCO_TIMEZONE: ${NETDISCO_TIMEZONE:-UTC}
+      # This company's own lines on top of the shipped mappings (docs/connectors.md), as the jobs in Semaphore read them.
+      NETOPS_MAPPINGS: /srv/settings/mappings
       # Webhooks to Node-RED (netops_netbox/events.py), once `sh setup.sh flows` turned it on.
       FLOWS_URL: ${FLOWS_URL:-}
       FLOWS_TOKEN: ${FLOWS_TOKEN:-}
@@ -114,7 +124,12 @@ services:
   scripts:
     <<: *worker
     depends_on: {worker: {condition: service_healthy}}
-    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker, scripts]
+    networks: [default, data, flows]
+    secrets: [netbox_semaphore_token]
+    command: [/opt/netbox/venv/bin/python, /opt/netbox/netbox/manage.py, rqworker, --worker-class, netops_netbox.worker.Worker, scripts]
+networks:
+  data: {internal: true}
+  flows: {}
 volumes: {media: {}, inventory: {}, syslog: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}

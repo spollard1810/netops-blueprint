@@ -1,6 +1,7 @@
 # Which firmware your switches should have (docs/firmware.md). Copy to inventory/firmware.yml by pull request.
 # The name on the left is the beginning of the part number; the longest that fits counts. The SHA-512 is on the download page
-# of Cisco or Arista. The file itself goes to state/firmware/ on the server.
+# of Cisco or Arista. The file itself goes to state/firmware/ on the server. A switch that has a newer version already is left
+# alone; `older: true` in a rule wants this version there too.
 C9300:
   version: 17.12.4
   file: cat9k_iosxe.17.12.04.SPA.bin

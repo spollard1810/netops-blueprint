@@ -2,12 +2,11 @@
 
 import re
 from dataclasses import asdict, dataclass
-from hashlib import sha256
 from ipaddress import ip_address
 
 from netops_inventory.model import Device, Facts, load
 
-from . import backup, change, collectors, netbox
+from . import Refused, change, collectors, intent, netbox, sections
 from .catalog import definition
 
 
@@ -55,7 +54,8 @@ def read(path, devices, library):
         raise ValueError("expected approved management interface")
     for other in devices:
         if other.name == device.name:
-            ports = {"transit_ports": other.transit_ports}  # documented cabling, not part of a ticket
+            # Documented cabling is not part of a ticket.
+            ports = {"transit_ports": other.transit_ports, "ap_ports": other.ap_ports}
             if asdict(other) != asdict(device) | ports | {"source_id": str(order.node_id)}:
                 raise ValueError("existing inventory requires an exact reviewed NodeID and identity")
         elif (
@@ -155,69 +155,48 @@ def admission(order, hardware, tag):
         raise ValueError("incomplete NetBox record")
     row = api.api("GET", f"dcim/devices/{registration_plan['device_id']}")
     if row["status"]["value"] != "active" or tag not in {t["slug"] for t in row["tags"]}:
-        raise ValueError("missing explicit NetBox approval")
+        raise Refused("missing explicit NetBox approval")
     return {"netbox": api.url, "netbox_id": row["id"], "tag": tag}
 
 
 def _hostname(config):
-    return collectors.field(
-        r'^hostname[ \t]+"?([a-zA-Z][a-zA-Z0-9-]{0,30})"?[ \t]*\r?$', config.decode()
-    )
+    return collectors.field(r'^hostname[ \t]+"?([a-zA-Z][a-zA-Z0-9-]{0,30})"?[ \t]*\r?$', config)
 
 
 def identity(order, hardware, library, approval, raw=None, *, verify=False):
-    """Gate one hostname change; return Ansible vars. With an approval also archive the old config."""
-
+    """Gate one hostname change like every push (netops.intent.gate): change window, commit, archive, digest."""
     device = order.device
     if not order.previous_hostname:
-        raise ValueError("no approved identity change")
+        raise Refused("no approved identity change")
+    if device.platform == "aos":
+        raise Refused("nobody has set a hostname on an ArubaOS-Switch with this job yet: do it by hand")
     if raw is None:
-        return {"target": change.target(device)}
+        return intent.gate(device, None, None, None)
     authority = admission(order, hardware, "identity-approved")
 
-    def observe():
-        facts, config = change.observed(device, raw)
+    def work(facts, config):
         definition(library, device, facts)
         if facts.serial != order.serial:
-            raise ValueError("wrong chassis")
-        return _hostname(config), config
+            raise Refused("wrong chassis")
+        current = _hostname(config)
+        if current != device.name and (verify or current != order.previous_hostname):
+            raise Refused(f"unexpected running hostname {current}")
+        lines = [] if current == device.name else [f"hostname {device.name}"]
+        if lines:
+            sections.refuse_without_undo(device.platform, config)
+        return {
+            "blocks": ["hostname"],
+            "running": current,
+            "intended": device.name,
+            "changes": [{"parents": [], "lines": lines}] if lines else [],
+            "rollback": [{"parents": [], "lines": [f"hostname {current}"]}] if lines else [],
+            "reviewed": authority | {"request": asdict(order)},
+        }
 
-    current, config = observe()
-    if verify:
-        if current != device.name:
-            raise RuntimeError("hostname verification failed; reconcile running configuration")
-        return {"status": "verified running hostname", "ticket": order.ticket}
-    if current not in {order.previous_hostname, device.name}:
-        raise ValueError("unexpected running hostname")
-    desired = f'hostname "{device.name}"' if device.platform == "aos" else f"hostname {device.name}"
-    plan = {
-        "stage": "identity",
-        **authority,
-        "request": asdict(order),
-        "before": current,
-        "commands": [] if current == device.name else [desired],
-    }
-    revision = None
-    if approval:
-        change.authorize(plan, approval)
-        if plan["commands"]:
-            revision = backup.save(device, config)
-            if admission(order, hardware, "identity-approved") != authority:
-                raise ValueError("approval or identity changed during backup")
-    return {
-        "sha256": change.digest(plan),
-        "plan": plan,
-        "converged": not plan["commands"],
-        "config_sha256": sha256(config).hexdigest(),
-        "backup": revision,
-        "write": {
-            "asset": device.name,
-            "ticket": order.ticket,
-            "platform": device.platform,
-            "hostname": device.name,
-            "lines": plan["commands"],
-        },
-    }
+    result = intent.gate(device, raw, approval, work, verify=verify)
+    if result.get("backup") and admission(order, hardware, "identity-approved") != authority:
+        raise ValueError("approval or identity changed during backup")
+    return result
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ python -m lab.apply_check
 
 import subprocess
 
+from lab import release_review
 from tools.setup import services
 from tools.setup.services import ROOT, git, netbox
 
@@ -23,9 +24,11 @@ def tags():
 
 def main():
     text = (ROOT / FILE).read_text(encoding="utf-8") + f"  - {{name: {TAG}, slug: {TAG}}}\n"
+    release_review.operator()
     # As in the browser: this folder learns nothing of it.
     follow, services.follow = services.follow, lambda: None
-    services.publish({FILE: text}, "A tag for the check")
+    with release_review.reviewing({FILE: text.encode()}):
+        services.publish({FILE: text}, "A tag for the check")
     services.follow = follow
     expect(
         "neither this folder nor NetBox has it", (TAG in (ROOT / FILE).read_text(), tags()), (False, 0)

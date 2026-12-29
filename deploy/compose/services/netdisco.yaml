@@ -22,13 +22,16 @@ services:
     user: postgres
     command: [/home/netdisco/bin/netdisco-env, /home/netdisco/bin/netdisco-updatedb.sh]
     environment: *nd
+    networks: [data]
   nd-grants:
+    extends: {file: services/base.yaml, service: runtime}
     image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     restart: 'no'
     profiles: [netdisco]
     depends_on: {nd-init: {condition: service_completed_successfully}}
     environment: {PGPASSWORD: '${ND_DB:?}'}
     volumes: ['./netdisco/grants.sql:/grants.sql:ro']
+    networks: [data]
     command: [psql, -X, -v, ON_ERROR_STOP=1, -h, postgres, -U, netdisco, -d, netdisco, -f, /grants.sql]
   nd-web:
     extends: {file: services/base.yaml, service: runtime}
@@ -40,6 +43,7 @@ services:
     environment: *nd
     volumes: [./netdisco:/home/netdisco/environments:ro]
     ports: ['127.0.0.1:5000:5000']
+    networks: [default, data]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:5000/health']
       interval: 15s
@@ -55,7 +59,7 @@ services:
       NETDISCO_RO_COMMUNITY: ${NETDISCO_RO_COMMUNITY:-}
       NETDISCO_WITH_CONFIGURATION: ${NETDISCO_WITH_CONFIGURATION:-}
     volumes: [./netdisco:/home/netdisco/environments:ro]
-    networks: [default, mgmt]
+    networks: [data, mgmt]
     # 16 workers of about 100 MB; reading a switch is mostly waiting for it.
     mem_limit: 2560m
     cpus: 2.0
@@ -66,6 +70,7 @@ services:
       start_period: 60s
       retries: 6
 networks:
+  data: {internal: true}
   mgmt:
     name: ${MGMT_NETWORK:-netops-mgmt}
     external: true

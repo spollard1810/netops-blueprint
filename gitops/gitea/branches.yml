@@ -1,6 +1,7 @@
 # Gitea branch protection, as code. `sh automation/gitea-objects.sh plan` prints every difference to Gitea and a
 # plan sha256; `sh automation/gitea-objects.sh apply <sha256>` applies exactly that plan. Keys are Gitea's API
-# field names (BranchProtection); a field not listed here keeps whatever Gitea has.
+# field names (BranchProtection); a field not listed here keeps whatever Gitea has, and so does a protection that
+# is stricter there.
 #
 # <owner>/<repository>:
 #   <branch>: {field: value, ...}
@@ -8,14 +9,25 @@ network/blueprint:
   main:
     # Nobody pushes to main, administrators included: every change is a pull request.
     enable_push: false
-    # The check must pass before the merge button works (name: "<workflow> / <job> (<event>)").
+    # Nobody merges either. The platform does it, within a minute after an approval (tools/setup/yours.py, services.py), and
+    # looks first at what Gitea does not: an approval given for another target branch counts for nothing, and the check is
+    # the run of exactly this commit, not a status that anybody who may write can post under the same name.
+    enable_merge_whitelist: true
+    merge_whitelist_usernames: [bootstrap]
+    # The check must pass before the merge works (name: "<workflow> / <job> (<event>)").
     enable_status_check: true
     status_check_contexts:
       - offline-acceptance / acceptance (pull_request)
-    # 0: the author merges once the checks pass. 1: another person must approve the pull request first.
-    required_approvals: 0
+    # Somebody other than the author, with write access, approves the very commit that is merged: at least 1.
+    required_approvals: 1
+    # Only the people in automation/access.yml approve, no service account (tools/gitea.py puts the names in).
+    enable_approvals_whitelist: true
     dismiss_stale_approvals: true
+    ignore_stale_approvals: true
     block_on_rejected_reviews: true
+    # Administrators cannot merge past these rules either, and nobody is excepted from them.
+    block_admin_merge_override: true
+    enable_bypass_allowlist: false
     # The checks must have run against the current main.
     block_on_outdated_branch: true
 network/settings:
@@ -25,10 +37,32 @@ network/settings:
     enable_status_check: true
     status_check_contexts:
       - netops / check
-    # 1: somebody other than the author must approve.
-    required_approvals: 0
+    # As above: somebody other than the author approves, then the platform merges.
+    enable_merge_whitelist: true
+    merge_whitelist_usernames: [bootstrap]
+    required_approvals: 1
+    enable_approvals_whitelist: true
     dismiss_stale_approvals: true
+    ignore_stale_approvals: true
     block_on_rejected_reviews: true
+    block_admin_merge_override: true
+    enable_bypass_allowlist: false
+network/flows:
+  main:
+    # Node-RED runs what is here within a minute. Its own account brings what somebody deployed there; its sign-in decides who
+    # may (docs/flows.md). Everything else is a pull request, approved and merged as above.
+    enable_push: true
+    enable_push_whitelist: true
+    push_whitelist_usernames: [netops-flows]
+    enable_merge_whitelist: true
+    merge_whitelist_usernames: [bootstrap]
+    required_approvals: 1
+    enable_approvals_whitelist: true
+    dismiss_stale_approvals: true
+    ignore_stale_approvals: true
+    block_on_rejected_reviews: true
+    block_admin_merge_override: true
+    enable_bypass_allowlist: false
 network/observed-state:
   main:
     # Only the Oxidized deploy key writes here (netops.observed); people read it.

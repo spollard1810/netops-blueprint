@@ -6,16 +6,15 @@ from importlib import import_module
 from pathlib import Path
 
 from netops_inventory import onboard
+from netops_inventory.source import Refusal
 
 from .. import Refused, branches
 from ..netbox import NetBox, every
-from ..onboarding import Import
+from ..onboarding import SOURCES, Import
 from ..router_details import Details
 from . import emit
 
 NAMES = ("onboard",)
-# Source -> the custom field that ties a NetBox device to its record there (gitops/netbox/custom-fields.yml).
-SOURCES = {"solarwinds": "orion_key", "ion": "ion_element", "meraki": "meraki_serial"}
 
 
 def register(job):
@@ -60,8 +59,14 @@ def _checked(args, mappings=None):
         )
     try:
         return _run(args, mappings)
-    except ValueError as error:
-        # Raised by the mapping, the settings and the connector's own checks; none of them holds a login.
+    except json.JSONDecodeError:
+        raise Refused(
+            f"{args.source} answered with something else than data, as the page of a proxy or a sign-in; no writes. Check "
+            "its address"
+        ) from None
+    except (ValueError, Refusal) as error:
+        # Raised by the mapping, the settings and the connector's own checks; none of them holds a login. A refusal says
+        # only the HTTP status.
         raise Refused(str(error)) from None
 
 
@@ -75,11 +80,10 @@ def _run(args, mappings=None):
         absent = []
     else:
         rows, absent = connector.read(fields)
-    placed = onboard.place(
-        connector.records(rows, fields),
-        onboard.networks(args.settings),
-        onboard.start_with(args.settings),
-    )
+        onboard.check_count(args.settings, args.source, len(rows), writing=args.apply)
+    only = onboard.start_with(args.settings)
+    placed = onboard.place(connector.records(rows, fields), onboard.networks(args.settings), only)
+    bounded, max_moves = onboard.reviewed_limits(args.settings, args.source)
     nb = NetBox(args.apply)
     importer = Import(
         nb,
@@ -87,17 +91,26 @@ def _run(args, mappings=None):
         args.library,
         move=onboard.source_owns_site(args.settings),
         key=SOURCES[args.source],
+        reviewed_additions=bounded or only is not None,
+        max_moves=max_moves,
     )
     report = {"written": args.apply, "missing_source_fields": absent, **importer.run(placed)}
-    if hasattr(connector, "details") and not args.sample:
-        report["details"] = _details(nb, connector, importer, placed)
-    emit(report)
+    try:
+        if hasattr(connector, "details") and not args.sample:
+            report["details"] = _details(nb, connector, importer, placed)
+    finally:
+        emit(report)  # the devices are written: that is said also when their details end in an error
     return 0
 
 
 def _details(nb, connector, importer, placed):
     """Interfaces, addresses, networks and circuits of the devices that made it into NetBox."""
-    known = {d["id"]: importer.keys[d["id"]] for d in placed["devices"] if d["id"] in importer.keys}
+    held = {d["id"] for d in importer.report["held_back"]}
+    known = {
+        d["id"]: importer.keys[d["id"]]
+        for d in placed["devices"]
+        if d["id"] not in held and d["id"] in importer.keys
+    }
     writer = Details(nb, every)
     failed = {}
     for number, network, reason in connector.details(known):

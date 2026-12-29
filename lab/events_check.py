@@ -1,8 +1,10 @@
 """The webhooks to Node-RED inside a throwaway NetBox: `manage.py shell < lab/events_check.py` (lab/netbox_checks.sh)."""
 
 import json
+import logging
 import os
 import threading
+import time
 from datetime import timedelta
 from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -26,23 +28,45 @@ def expect(label, actual, wanted):
     print("ok", label)
 
 
-GOT = []
+GOT, ANSWERS, FOLLOWED, LOGGED = [], [], [], []
+TOKEN = "flows-marker-41ab"
 
 
 class Hook(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        GOT.append(body | {"token": self.headers["Authorization"]})
-        self.send_response(202)
+        login = self.headers["Authorization"]
+        GOT.append(body | {"token": login})
+        status = ANSWERS.pop(0) if ANSWERS else 202
+        # A failing server that sends back what it got, in the status line and in the body.
+        self.send_response(status, login if status >= 300 else None)
+        if status == 302:
+            self.send_header("Location", "/elsewhere")
+        self.end_headers()
+        if status >= 300:
+            self.wfile.write(login.encode())
+
+    def do_GET(self):
+        FOLLOWED.append(self.path)
+        self.send_response(200)
         self.end_headers()
 
     def log_message(self, *_):
         pass
 
 
+class Keep(logging.Handler):
+    def emit(self, record):
+        LOGGED.append(self.format(record))
+
+
+logging.getLogger("netops.events").addHandler(Keep())
 server = HTTPServer(("127.0.0.1", 0), Hook)
 threading.Thread(target=server.serve_forever, daemon=True).start()
-os.environ |= {"FLOWS_URL": f"http://127.0.0.1:{server.server_port}/hook/endpoint", "FLOWS_TOKEN": "t"}
+os.environ |= {
+    "FLOWS_URL": f"http://127.0.0.1:{server.server_port}/hook/endpoint",
+    "FLOWS_TOKEN": TOKEN,
+}
 events.SETTINGS = "/src/examples/onboarding.yml"
 
 field = CustomField.objects.create(name="cam_mac", type="text")
@@ -97,7 +121,7 @@ expect("the first run tells nobody: everything is new", run((PC, "Gi3"), minutes
 said = run((PC, "Gi3"), (CAM, "Gi1"), minutes=3)
 expect("only what is new is told", list(said), [("new", CAM)])
 message = said["new", CAM]
-expect("with the token", message.pop("token"), "Bearer t")
+expect("with the token", message.pop("token"), f"Bearer {TOKEN}")
 expect(
     "where it is, what it is and a better description",
     message,
@@ -113,10 +137,10 @@ expect(
     [{"switch": "sw1", "port": "Gi1"}, "door, ask Ana", None],
 )
 said = run((PC, "Gi3"), (CAM, "Gi3"), minutes=9)
-expect("two on one port do not name it", said["moved", CAM]["suggestion"], None)
+expect("two on one port are inferred, not a move a flow may act on", said, {})
 said = run((PC, "Gi5"), (CAM, "Gi4"), minutes=12, neighbors=[("sw1", "Gi4", "AP: ", "ap-1", "")])
 expect("nor does one behind an access point", said["moved", CAM]["suggestion"], None)
-expect("an automatic description is replaced", said["moved", PC]["suggestion"], "DEV: 02")
+expect("a description with a mark stays: people write those too", said["moved", PC]["suggestion"], None)
 said = run((CAM, "Gi4"), minutes=15)
 expect("one that is gone is told, without a suggestion", said["missing", PC]["suggestion"], None)
 
@@ -148,9 +172,58 @@ with patch.object(connector, "_query", side_effect=answers.get):
             ("10.0.0.1", "Up1", "SW: ", "10.0.0.2", "x", "E1"),
         ],
     )
+
+
+def round_of(*links, answers=()):
+    """One run of neighbors(); the names it sent, and what it logged."""
+    GOT.clear()
+    LOGGED.clear()
+    ANSWERS[:] = answers
+    with patch.object(
+        events, "_neighbors", return_value=[("sw1", port, "AP: ", name, "") for port, name in links]
+    ):
+        events.neighbors()
+    return [m["name"] for m in GOT], list(LOGGED)
+
+
+Interface.objects.filter(name="Gi5").update(description="")
+three = (("Gi3", "ap-3"), ("Gi4", "ap-4"), ("Gi5", "ap-5"))
+with patch.object(events, "RETRY", 1):
+    expect(
+        "a run that fails half way says how far it got, once, without what came back",
+        round_of(*three, answers=(202, 500)),
+        (
+            ["ap-3", "ap-4"],
+            ["Node-RED failed (500): of 3 messages 1 delivered, 1 unknown, 1 not delivered"],
+        ),
+    )
+expect("nothing is sent again at once", round_of(*three), ([], []))
+time.sleep(2)
+expect("later only what certainly never arrived, not what may have", round_of(*three), (["ap-5"], []))
+with patch.object(events, "RETRY", 1):
+    expect(
+        "a redirect is a failure",
+        round_of(("Gi3", "ap-6"), answers=(302,)),
+        (["ap-6"], ["Node-RED failed (302): of 1 messages 0 delivered, 1 unknown, 0 not delivered"]),
+    )
+    expect("and is not followed", FOLLOWED, [])
+    expect(
+        "a refused login delivers nothing",
+        round_of(("Gi4", "ap-7"), answers=(401,)),
+        (["ap-7"], ["Node-RED failed (401): of 1 messages 0 delivered, 0 unknown, 1 not delivered"]),
+    )
+time.sleep(2)
+expect("so it is due again", round_of(("Gi4", "ap-7")), (["ap-7"], []))
+
 server.shutdown()
 server.server_close()
 GOT.clear()
+LOGGED.clear()
 run((CAM, "Gi1"), minutes=18)
 expect("a Node-RED that is down does not stop the sync", GOT, [])
+expect(
+    "and the lost message is counted",
+    LOGGED,
+    ["Node-RED failed (URLError): of 1 messages 0 delivered, 0 unknown, 1 not delivered"],
+)
 print("EVENTS PASSED")

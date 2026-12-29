@@ -8,10 +8,11 @@ standard:
     hostname: {owns: '^hostname '}
     dns: {owns: '^ip name-server '}
     vlans: {owns: '^vlan \d', children: '^\s+name '}
-    # Physical ports only (the configlet's `physical` prefixes must select the same ports), without the dedicated
-    # management port (GigabitEthernet0/0 on Catalyst 9000/3850, FastEthernet0 on 2960; NetBox: Management only).
+    # Physical ports of any speed (the configlet must select the same ones), without the dedicated management port
+    # (GigabitEthernet0/0 on Catalyst 9000/3850, FastEthernet0 on 2960, FastEthernet1 on 4500-X; NetBox: Management only)
+    # and AppGigabitEthernet, which leads to programs on the switch itself.
     interfaces:
-      owns: '^interface (?!(?:GigabitEthernet0/0|FastEthernet0)$)(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|TwentyFiveGigE|FortyGigabitEthernet|HundredGigE)\d+(?:/\d+)*$'
+      owns: '^interface (?!(?:GigabitEthernet0/0|FastEthernet[01])$|[Aa]pp)[A-Za-z]*(?:Ethernet|GigE)\d+(?:/\d+)*$'
       children: '^\s+(?:description |shutdown$|switchport (?:access vlan|mode|trunk (?:allowed|native) vlan) )'
       template: '^\s+(?:authentication |access-session |dot1x |mab(?: |$)|service-policy type control |switchport (?:voice vlan|port-security)|spanning-tree |storm-control |device-tracking |ip (?:dhcp snooping|arp inspection|verify source))'
     aaa: {owns: '^tacacs server '}
@@ -41,7 +42,7 @@ standard:
       - '^ip (?:name-server|domain|domain-name|domain name|domain-list) '
       - '^banner '
       - '^mac address-table notification '
-      - '^ip access-list standard SNMP-ACL$'
+      - '^ip access-list standard (?:SNMP-ACL|NETOPS-SNMP)$'
       - '^username '
     inside:
       '^line ': '^\s+(?:login authentication |authorization |accounting |access-class )'

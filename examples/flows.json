@@ -3,7 +3,7 @@
         "id": "netopsaction0001",
         "type": "subflow",
         "name": "Port action",
-        "info": "Starts one action on one switch port and waits for the end. It takes `msg.payload.switch` and `msg.payload.port`, and `msg.payload.text` for a description. The rules are in the job, not here: docs/actions.md. A refusal goes to a catch node, with the reason.",
+        "info": "Preview starts no job. Choose a live action only after checking the Debug panel. Input: msg.payload.switch and port. Output: msg.result, including details by command for Show. Wire Catch for refused or failed jobs. Descriptions are not for flows: they come from NetBox.",
         "category": "NetOps",
         "in": [{"x": 60, "y": 80, "wires": [{"id": "netopsaction0002"}]}],
         "out": [{"x": 460, "y": 80, "wires": [{"id": "netopsaction0002", "port": 0}]}],
@@ -11,14 +11,14 @@
             {
                 "name": "action",
                 "type": "str",
-                "value": "port_show",
+                "value": "preview",
                 "ui": {
                     "label": {"en-US": "Action"},
                     "type": "select",
                     "opts": {
                         "opts": [
+                            {"l": {"en-US": "Preview only (no job)"}, "v": "preview"},
                             {"l": {"en-US": "Show the port"}, "v": "port_show"},
-                            {"l": {"en-US": "Set the description"}, "v": "port_description"},
                             {"l": {"en-US": "Restart the port"}, "v": "port_bounce"}
                         ]
                     }
@@ -35,7 +35,7 @@
         "type": "function",
         "z": "netopsaction0001",
         "name": "start it and wait",
-        "func": "const { switch: name, port, text } = msg.payload;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `${name} ${port}` });\ntry {\n    msg.result = await global.get(\"netops\").action(env.get(\"action\"), { switch: name, port, text });\n    node.status({ fill: \"green\", shape: \"dot\", text: `${name} ${port}: done` });\n    return msg;\n} catch (problem) {\n    node.status({ fill: \"red\", shape: \"ring\", text: problem.message.slice(0, 80) });\n    node.error(`${name} ${port}: ${problem.message}`, msg);\n}\n",
+        "func": "const { switch: name, port } = msg.payload || {};\nif (!name || !port) return node.error('A switch and port are required', msg);\nconst action = env.get('action');\nif (msg.preview === true || action === 'preview') {\n    msg.result = { status: 'preview', switch: name, port };\n    node.status({ fill: 'grey', shape: 'ring', text: 'preview only' });\n    return msg;\n}\nnode.status({ fill: 'blue', shape: 'dot', text: name + ' ' + port });\ntry {\n    msg.result = await global.get('netops').action(action, { switch: name, port });\n    node.status({ fill: 'green', shape: 'dot', text: name + ' ' + port + ': done' });\n    return msg;\n} catch (problem) {\n    node.status({ fill: 'red', shape: 'ring', text: problem.message.slice(0, 80) });\n    node.error(name + ' ' + port + ': ' + problem.message, msg);\n}\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -59,9 +59,24 @@
     {
         "id": "netopsnames00001",
         "type": "tab",
-        "label": "Port descriptions",
+        "label": "New devices on ports",
         "disabled": false,
-        "info": "NetBox says that a device was plugged in or moved, or that a port leads to an access point or a switch, and suggests a description. This sets it on the switch. Descriptions somebody wrote are never replaced."
+        "info": "Looks at the port on which NetBox saw a camera, an access point or a switch. Preview only: use the sample button and inspect Debug. Select what to include with the Switch block. Then change Port action to Show the port and Deploy."
+    },
+    {
+        "id": "netopssample0001",
+        "type": "inject",
+        "z": "netopsnames00001",
+        "name": "Try a camera (preview)",
+        "props": [{"p": "payload"}, {"p": "preview", "v": "true", "vt": "bool"}],
+        "payload": "{\"event\":\"new\",\"kind\":\"camera\",\"name\":\"lobby\",\"switch\":\"lab-sample\",\"port\":\"GigabitEthernet1/0/1\"}",
+        "payloadType": "json",
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "x": 150,
+        "y": 200,
+        "wires": [["netopsnames00004"]]
     },
     {
         "id": "netopsnames00002",
@@ -74,7 +89,7 @@
         "swaggerDoc": "",
         "x": 140,
         "y": 100,
-        "wires": [["netopsnames00003", "netopsnames00004"]]
+        "wires": [["netopsnames00003", "netopsnames00009"]]
     },
     {
         "id": "netopsnames00003",
@@ -88,46 +103,64 @@
         "wires": []
     },
     {
-        "id": "netopsnames00004",
-        "type": "function",
+        "id": "netopsnames00009",
+        "type": "switch",
         "z": "netopsnames00001",
-        "name": "which devices name their port",
-        "func": "// CAM cameras, AP access points, SW links between switches.\n// Add \"DEV\" for everything else that has a host name. Think first: then every laptop that\n// changes its desk changes the configuration of a switch.\nconst use = [\"CAM\", \"AP\", \"SW\"];\n\nconst { suggestion, switch: name, port } = msg.payload;\nif (!suggestion || !use.includes(suggestion.split(\":\")[0])) return null;\nmsg.payload = { switch: name, port, text: suggestion };\nreturn msg;\n",
+        "name": "not when it has gone",
+        "property": "payload.event",
+        "propertyType": "msg",
+        "rules": [{"t": "neq", "v": "missing", "vt": "str"}],
+        "checkall": "true",
+        "repair": false,
         "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 140,
-        "wires": [["netopsnames00005"]]
+        "x": 380,
+        "y": 120,
+        "wires": [["netopsnames00004"]]
+    },
+    {
+        "id": "netopsnames00004",
+        "type": "switch",
+        "z": "netopsnames00001",
+        "name": "Camera / AP / switch",
+        "property": "payload.kind",
+        "propertyType": "msg",
+        "rules": [
+            {"t": "eq", "v": "camera", "vt": "str"},
+            {"t": "eq", "v": "access point", "vt": "str"},
+            {"t": "eq", "v": "switch", "vt": "str"}
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 3,
+        "x": 610,
+        "y": 160,
+        "wires": [["netopsnames00005"], ["netopsnames00005"], ["netopsnames00005"]]
     },
     {
         "id": "netopsnames00005",
         "type": "subflow:netopsaction0001",
         "z": "netopsnames00001",
-        "name": "set the description",
-        "env": [{"name": "action", "value": "port_description", "type": "str"}],
-        "x": 700,
-        "y": 140,
+        "name": "Port action",
+        "env": [{"name": "action", "value": "preview", "type": "str"}],
+        "x": 820,
+        "y": 160,
         "wires": [["netopsnames00006"]]
     },
     {
         "id": "netopsnames00006",
         "type": "debug",
         "z": "netopsnames00001",
-        "name": "done",
+        "name": "Result",
         "active": true,
         "tosidebar": true,
         "console": false,
         "tostatus": false,
-        "complete": "payload",
+        "complete": "result",
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 890,
-        "y": 140,
+        "x": 990,
+        "y": 160,
         "wires": []
     },
     {
@@ -194,7 +227,7 @@
         "type": "function",
         "z": "netopsmail000001",
         "name": "which switch, what happened",
-        "func": "const { switch: address, message } = msg.payload;\nconst found = await global.get(\"netops\").netbox(`ipam/ip-addresses/?address=${address}`);\nconst name = found.results[0]?.assigned_object?.device?.name || address;\nmsg.topic = `${name}: ${message.replace(/^<\\d+>\\s*/, \"\").slice(0, 120)}`;\nmsg.from = env.get(\"ALERT_FROM\");\nmsg.payload = `${name} (${address}) says:\\n\\n${message}\\n`;\nreturn msg;\n",
+        "func": "const { switch: address, message } = msg.payload;\nconst found = await global.get(\"netops\").netbox(`ipam/ip-addresses/?address=${encodeURIComponent(address)}`);\n// Never the first of several: the same address in two VRFs is two switches.\nconst device = found.count === 1 && found.results[0].assigned_object?.device?.name;\nconst note = found.count > 1 ? `, which NetBox has ${found.count} times,` : \"\";\nmsg.topic = `${device || address}: ${message.replace(/^<\\d+>\\s*/, \"\").slice(0, 120)}`;\nmsg.from = env.get(\"ALERT_FROM\");\nmsg.payload = `${device ? `${device} (${address})` : address}${note} says:\\n\\n${message}\\n`;\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,

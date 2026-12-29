@@ -120,9 +120,12 @@ def _ask(method, url, **kwargs):
 
 
 def check():
+    return _check(*answers())
+
+
+def _check(issuer, apps):
     """Everything that can be known without a person signing in. The issuer, {app: (id, secret)} and Okta's addresses when all
     is well."""
-    issuer, apps = answers()
     reply = _ask("GET", issuer + "/.well-known/openid-configuration")
     try:
         config = reply.json()
@@ -212,14 +215,55 @@ def _gitea(*args):
     return inside("gitea", "gitea", "admin", "auth", *args, user="git")
 
 
-def _gitea_source(condition="true"):
-    """The number of Gitea's Okta sign-in, or ""."""
-    rows = sql("gitea", f"SELECT id FROM login_source WHERE name = 'okta' AND {condition}")
-    return rows[0][0] if rows else ""
+def _gitea_source(on=False):
+    """The number of Gitea's Okta sign-in, or ""; with `on` only while it is switched on."""
+    for line in _gitea("list").splitlines():  # ID, Name, Type, Enabled
+        if (cells := line.split())[1:2] == ["okta"] and (cells[-1] == "true" or not on):
+            return cells[0]
+    return ""
+
+
+# Gitea's command line takes a client secret only as an argument, which every program on this server can read. And it cannot
+# switch an OpenID sign-in off (only LDAP) and refuses to delete one that people have used. So these two go into its table.
+def _gitea_table():
+    """Refuse, before anything is changed, when that table is not the one _switch_gitea was written for."""
+    found = sql(
+        "gitea",
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'login_source'",
+    )
+    expected = {"name": "character varying", "is_active": "boolean", "cfg": "text"}
+    if not expected.items() <= {row[0]: row[1] for row in found}.items():
+        raise Stopped(
+            "This Gitea keeps its sign-ins in another form than this version knows. Nothing was changed. In Gitea itself: "
+            "Site Administration > Identity & Access > Authentication Sources"
+        )
+
+
+def _switch_gitea(secret):
+    """Give Gitea's Okta sign-in this secret and switch it on; "": only switch it off. The people's accounts stay linked, so
+    `on` gives everyone the same account back."""
+    change = "is_active = false"
+    if secret:
+        with_secret = "jsonb_set(cfg::jsonb, '{ClientSecret}', to_jsonb(:'secret'::text))::text"
+        change = f"is_active = true, cfg = {with_secret}"
+    lines = (
+        r"\getenv secret OKTA_SECRET",
+        f"UPDATE login_source SET {change} WHERE name = 'okta';",
+        "",
+    )
+    inside(
+        *("postgres", "psql", "-U", "postgres", "-d", "gitea", "-v", "ON_ERROR_STOP=1"),
+        env={"OKTA_SECRET": secret},
+        data="\n".join(lines),
+    )
+    if bool(_gitea_source(on=True)) != bool(secret):
+        raise Stopped("Gitea did not take the change of its Okta sign-in: docker compose logs gitea")
 
 
 def _apply(issuer, apps, endpoints):
     """Write the settings of all for these apps (none: local accounts only) and restart what changed."""
+    if "gitea" in apps:
+        _gitea_table()
 
     def pair(app):
         return apps.get(app, ("", ""))
@@ -263,22 +307,23 @@ def _apply(issuer, apps, endpoints):
     if "gitea" in apps:
         how = ("update-oauth", "--id", source) if source else ("add-oauth",)
         _gitea(
-            *(*how, "--name", "okta", "--provider", "openidConnect"),
-            *("--key", pair("gitea")[0], "--secret", pair("gitea")[1]),
+            *(*how, "--name", "okta", "--provider", "openidConnect", "--key", pair("gitea")[0]),
             *("--auto-discover-url", issuer + "/.well-known/openid-configuration"),
             *(part for scope in SCOPES for part in ("--scopes", scope)),
         )
-    # Gitea refuses to delete a sign-in that people have used, and its command line cannot switch one off. Their
-    # accounts stay linked, so `on` gives everyone the same account back.
-    active = "true" if "gitea" in apps else "false"
-    sql("gitea", f"UPDATE login_source SET is_active = {active} WHERE name = 'okta'")
-    if source:  # a running Gitea keeps the previous secret
-        compose("restart", "gitea")
+    if source or "gitea" in apps:
+        _switch_gitea(pair("gitea")[1])
+        compose("restart", "gitea")  # a running Gitea keeps the previous secret
         compose("up", "-d", "--wait", "--wait-timeout", "600", "gitea")
 
 
 def on():
-    issuer, apps, endpoints = check()
+    from .migration import approved
+
+    issuer, apps = answers()
+    approved("okta", {"issuer": issuer, "clients": {app: pair[0] for app, pair in apps.items()}})
+    issuer, apps, endpoints = _check(issuer, apps)
+    approved("okta", {"issuer": issuer, "clients": {app: pair[0] for app, pair in apps.items()}})
     print("Restarting the applications; this takes a few minutes", flush=True)
     _apply(issuer, apps, endpoints)
     print("\nOkta sign-in is on. Try it, best in a private browser window:")
@@ -300,7 +345,7 @@ def status():
     issuer = settings.get("OKTA_ISSUER")
     used = {
         "netbox": settings.get("NETBOX_OKTA_CLIENT_ID"),
-        "gitea": _gitea_source("is_active"),
+        "gitea": _gitea_source(on=True),
         "semaphore": settings.get("SEMAPHORE_OIDC_PROVIDERS"),
         "flows": settings.get("FLOWS_OKTA_CLIENT_ID"),
     }

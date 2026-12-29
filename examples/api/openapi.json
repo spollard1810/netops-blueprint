@@ -1,0 +1,62 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Synthetic device inventory (redacted)",
+    "version": "2.0"
+  },
+  "paths": {
+    "/devices": {
+      "get": {
+        "summary": "List managed devices",
+        "responses": {
+          "200": {
+            "description": "Device inventory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DeviceList": {
+        "type": "object",
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["devices"],
+            "properties": {
+              "devices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "required": ["id", "Caption", "IPAddress", "MACAddress", "VlanID", "ObservedAt"],
+        "properties": {
+          "id": {"type": "integer"},
+          "Caption": {"type": "string"},
+          "IPAddress": {"type": "string"},
+          "MACAddress": {"type": "string"},
+          "VlanID": {"type": "integer"},
+          "ObservedAt": {"type": "string"},
+          "EndpointIP": {"type": "string"},
+          "Unselected": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "id": "device_inventory",
+  "version": "1.0.0",
+  "profile": "inventory_read",
+  "operation": {
+    "method": "GET",
+    "path": "/devices",
+    "status": "200",
+    "media": "application/json",
+    "api_version": "2.0",
+    "records": "data.devices",
+    "fields": [
+      {"path": "id", "type": "integer", "required": true},
+      {"path": "Caption", "type": "string", "required": true},
+      {"path": "IPAddress", "type": "string", "required": true},
+      {"path": "MACAddress", "type": "string", "required": true},
+      {"path": "VlanID", "type": "integer", "required": true},
+      {"path": "ObservedAt", "type": "string", "required": true},
+      {"path": "EndpointIP", "type": "string", "required": false},
+      {"path": "Unselected", "type": "string", "required": false}
+    ]
+  },
+  "overrides": {
+    "Caption": {"label": "Name"}
+  },
+  "identity": "id",
+  "mappings": [
+    {
+      "source": "Caption",
+      "destination": "device.name",
+      "transforms": [{"name": "trim"}, {"name": "lowercase"}]
+    },
+    {
+      "source": "IPAddress",
+      "destination": "device.management_ip",
+      "transforms": [{"name": "validate_ip"}]
+    },
+    {
+      "source": "MACAddress",
+      "destination": "endpoint.mac.addr",
+      "transforms": [{"name": "normalize_mac"}]
+    },
+    {
+      "source": "VlanID",
+      "destination": "vlan.id",
+      "transforms": [{"name": "validate_vlan"}]
+    },
+    {
+      "source": "ObservedAt",
+      "destination": "observation.timestamp",
+      "transforms": []
+    }
+  ],
+  "request": {
+    "query": {},
+    "headers": {},
+    "timeout": 10,
+    "rate": 1,
+    "pagination": {"mode": "none", "max_pages": 1}
+  }
+}

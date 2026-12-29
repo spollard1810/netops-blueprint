@@ -6,8 +6,7 @@
 - name: Name the reviewed target endpoint
   ansible.builtin.command:
     chdir: "{{ write_root }}"
-    argv: "{{ write_argv + ['--emit-vars'] + write_approve }}"
-  environment: "{{ job_env }}"
+    argv: "{{ job_login + write_argv + ['--emit-vars'] + write_approve }}"
   check_mode: false
   changed_when: false
   register: write_first
@@ -53,8 +52,13 @@
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
     ansible_host_key_checking: true
     ansible_command_timeout: 90
+    # How long Ansible keeps a connection nothing uses. By default it drops it after 30 seconds, about as long as an archive takes;
+    # a step that needs it in just that moment fails.
+    ansible_connect_timeout: 300
     ansible_ssh_common_args: "-o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ job_env.KNOWN_HOSTS }}"
     write_observe: "{{ item.observe }}"
+    # Switches whose state a plan for this one depends on: the job `bootstrap`.
+    write_peers: "{{ (write_first.stdout | from_json).peers | default([]) | map(attribute='name') | list }}"
     write_root: "{{ write_root }}"
     write_argv: "{{ write_argv }}"
     write_approve: "{{ write_approve }}"

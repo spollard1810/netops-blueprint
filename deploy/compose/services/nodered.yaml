@@ -1,5 +1,5 @@
 # Node-RED: flows people draw, for what connects systems (docs/flows.md). Optional: sh setup.sh flows. It starts port actions in
-# Semaphore, where the rules are, and reads NetBox. It has no login to a switch and is not on the management network.
+# Semaphore, where the rules are, and reads NetBox. It has no login to a switch.
 # Settings and sign-in: nodered/*.js. The flows themselves: Gitea, repository network/flows.
 services:
   node-red:
@@ -7,14 +7,14 @@ services:
     profiles: [flows]
     build: {context: ./nodered}
     image: netops/node-red:${NETOPS_VERSION:-dev}
-    init: true
+    networks: [flows]
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
     tmpfs: ['/tmp:mode=1777,size=64m']
     environment:
       HOME: /tmp
       NODE_EXTRA_CA_CERTS: /etc/netops/ca-bundle.crt
+      # Whoever draws a flow can read the environment of Node-RED. What is named FLOWS_ and the proxy are taken out of it before
+      # the first flow runs (nodered/start.sh); so no `init`, which would keep them all.
       FLOWS_REMOTE: http://gitea:3000/network/flows.git
       FLOWS_TOKEN: ${FLOWS_TOKEN:-}
       FLOWS_SECRET: ${FLOWS_SECRET:-}
@@ -36,10 +36,14 @@ services:
       - flows:/data
       - {type: bind, source: ../../automation, target: /srv/automation, read_only: true, bind: {create_host_path: false}}
     healthcheck:
-      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:1880/']
+      # -Y off: this wget would ask the company's proxy, whatever no_proxy says.
+      test: [CMD, wget, -Y, 'off', -q, -O, /dev/null, 'http://127.0.0.1:1880/']
       interval: 15s
       start_period: 60s
       retries: 6
+# What Node-RED can reach: the services that say `flows` too, and outside of Docker all that this server reaches (mail server,
+# ticket system, also the switches).
+networks: {flows: {}}
 volumes: {flows: {}}
 secrets:
   company-ca: {file: /etc/ssl/certs/ca-certificates.crt}

@@ -65,6 +65,14 @@ expect("a held-back node creates no site", Site.objects.filter(slug="datacenter"
 report = run(one, two, server)
 expect("a second run writes nothing", (writes, report["created"]), ([], {}))
 
+try:
+    run(node(8, Site="Unexpected"))
+except ValueError as problem:
+    expect("lost links are quarantined", "missing 2 of 2" in str(problem), True)
+else:
+    raise SystemExit("FAIL replaced the inventory with an unrelated device")
+expect("no sites or devices written on quarantine", (writes, Device.objects.count()), ([], 2))
+
 report = run(one | {"custom.Floor": "4"}, two, server)
 sw1.refresh_from_db()
 expect(
@@ -117,7 +125,7 @@ reasons = {row["id"]: row["reasons"] for row in report["held_back"]}
 expect("two nodes with one address", reasons["9"], ["address used by several devices"])
 expect("two nodes with one name", reasons["5"], ["name used by several devices"])
 Device.objects.filter(name="sw-2").update(custom_field_data={})
-report = run(one, server, node(7) | {"SysName": "sw-2"})
+report = run(one, server, node(4, Site="Pier"), node(7) | {"SysName": "sw-2"})
 expect(
     "name in NetBox with another address",
     report["held_back"][-1]["reasons"],

@@ -2,8 +2,8 @@
 # Apply gitops/netbox/*.yml with the pinned netbox.netbox collection. Native objects only; no NetBox plugins or table writes.
 # Plan:  ansible-playbook -i localhost, automation/netbox-objects.yml --check --diff
 # Apply: ansible-playbook -i localhost, automation/netbox-objects.yml -e approval=<plan sha256 printed by the plan>
-# Without `approval` (or with --check) every task runs in check mode. An existing object with another definition
-# appears as a diff that a human must review; apply is refused unless the reviewed data digest matches.
+# Without `approval` (or with --check) nothing is changed. An existing object with another definition appears as a diff that
+# a human must review. The digest covers the definitions and those diffs, so apply is refused when either changed since.
 # Environment: NETBOX_URL, NETBOX_TOKEN (write token: the operator, or the job from OpenBao), optional
 # NETBOX_VALIDATE_CERTS (default true), SEMAPHORE_URL and OBSERVED_URL (https links for
 # custom-links.yml; OBSERVED_URL = the observed-state repository in Gitea, e.g. https://gitea.example/network/observed-state).
@@ -30,61 +30,43 @@
       ansible.builtin.include_vars:
         dir: "{{ playbook_dir }}/../gitops/netbox"
         extensions: [yml]
-    - name: Compute the plan digest over target and definitions
-      ansible.builtin.set_fact:
-        plan_sha256: >-
-          {{ (netbox_url ~ '|' ~ ({'custom_field_choice_sets': custom_field_choice_sets, 'custom_fields': custom_fields,
-          'custom_links': custom_links, 'tags': netbox_tags, 'config_templates': config_templates,
-          'export_templates': export_templates} | to_json(sort_keys=True))) | hash('sha256') }}
-    - name: Require a trusted target, https links and an exact approval
+    - name: Require a trusted target and https links
       ansible.builtin.assert:
         that:
           - netbox_url is match('^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$')
           - netbox_token | length > 0
           - semaphore_url == '' or semaphore_url is match('^https://[a-zA-Z0-9.:/_-]+$')
           - observed_url == '' or observed_url is match('^https://[a-zA-Z0-9.:/_-]+$')
-          - approval | default('') in ['', plan_sha256]
-        fail_msg: approval must equal the plan sha256 of the reviewed definitions and target
+        fail_msg: NETBOX_URL and NETBOX_TOKEN are needed, and links start with https://
+    - name: See what NetBox has
+      ansible.builtin.include_tasks: _netbox-objects.yml
+      vars: {look: true}
+    - name: Take together what differs
+      ansible.builtin.set_fact:
+        differences: "{{ differences | default([]) + [{'name': item[0] ~ ' ' ~ (item[1]['item'].data | default(item[1]['item'])).name, 'before': item[1].diff.before, 'after': item[1].diff.after}] }}"
+      loop: >-
+        {{ ['choices'] | product(found_choices.results | select('changed')) | list + ['field'] | product(found_fields.results | select('changed')) | list
+        + ['link'] | product(found_links.results | select('changed')) | list + ['tag'] | product(found_tags.results | select('changed')) | list
+        + ['config template'] | product(found_templates.results | select('changed')) | list
+        + ['export template'] | product(found_exports.results | select('changed')) | list }}
+      loop_control: {label: "{{ item[0] }}"}
+    - name: Compute the plan digest over target, definitions and what differs in NetBox
+      ansible.builtin.set_fact:
+        plan_sha256: >-
+          {{ (netbox_url ~ '|' ~ ({'custom_field_choice_sets': custom_field_choice_sets, 'custom_fields': custom_fields,
+          'custom_links': custom_links, 'tags': netbox_tags, 'config_templates': config_templates,
+          'export_templates': export_templates, 'differences': differences | default([])} | to_json(sort_keys=True))) | hash('sha256') }}
+    - name: Require an exact approval
+      ansible.builtin.assert:
+        that: approval | default('') in ['', plan_sha256]
+        fail_msg: approval must equal the plan sha256 of the reviewed definitions, target and differences; NetBox may have changed since
     - name: Show the plan digest
       ansible.builtin.debug:
         msg: "{{ 'plan only; review the diff, then apply with -e approval=' ~ plan_sha256 if plan_only else 'applying reviewed plan ' ~ plan_sha256 }}"
-    - name: Custom field choice sets
-      netbox.netbox.netbox_custom_field_choice_set:
-        data: "{{ item }}"
-      loop: "{{ custom_field_choice_sets }}"
-      loop_control: {label: "{{ item.name }}"}
-      check_mode: "{{ plan_only }}"
-    - name: Custom fields
-      netbox.netbox.netbox_custom_field:
-        data: "{{ item }}"
-      loop: "{{ custom_fields }}"
-      loop_control: {label: "{{ item.name }}"}
-      check_mode: "{{ plan_only }}"
-      register: done_fields
-      # A plan on a fresh NetBox cannot resolve a choice set that this same apply creates first.
-      failed_when: done_fields.failed | default(false) and not (plan_only and done_fields.msg | default('') is search('Could not resolve id of choice_set'))
-    - name: Custom links
-      netbox.netbox.netbox_custom_link:
-        data: "{{ item.data }}"
-      loop: "{{ custom_links }}"
-      loop_control: {label: "{{ item.data.name }}"}
-      when: item.requires is not defined or (vars[item.requires] | default('')) != ''
-      check_mode: "{{ plan_only }}"
-    - name: Tags
-      netbox.netbox.netbox_tag:
-        data: "{{ item }}"
-      loop: "{{ netbox_tags }}"
-      loop_control: {label: "{{ item.name }}"}
-      check_mode: "{{ plan_only }}"
-    - name: Config templates
-      netbox.netbox.netbox_config_template:
-        data: "{{ item }}"
-      loop: "{{ config_templates }}"
-      loop_control: {label: "{{ item.name }}"}
-      check_mode: "{{ plan_only }}"
-    - name: Export templates
-      netbox.netbox.netbox_export_template:
-        data: "{{ item }}"
-      loop: "{{ export_templates }}"
-      loop_control: {label: "{{ item.name }}"}
-      check_mode: "{{ plan_only }}"
+    - name: Show what differs, for the installer
+      ansible.builtin.debug:
+        msg: "differences={{ differences | default([]) | to_json | b64encode }}"
+    - name: Apply
+      ansible.builtin.include_tasks: _netbox-objects.yml
+      vars: {look: false}
+      when: not plan_only

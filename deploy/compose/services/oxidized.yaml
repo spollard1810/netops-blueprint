@@ -18,11 +18,11 @@ services:
     build:
       context: ../..
       dockerfile: deploy/compose/oxidized/Dockerfile
-    image: netops/oxidized:1.0.0
+    image: netops/oxidized:${NETOPS_VERSION:-dev}
     read_only: true
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
-    security_opt: ['no-new-privileges:true']
+    # Its start script runs as root, Oxidized does not. KILL: to stop it, also when no switch is left to back up
+    # (oxidized/targets.sh).
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     networks: [default, mgmt]
     # 1,300 switches an hour: 20 sessions at once and about one second of work for each result.
     mem_limit: 1024m
@@ -58,16 +58,12 @@ services:
   oxidized-trigger:
     extends: {file: services/base.yaml, service: runtime}
     profiles: [oxidized]
-    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     network_mode: service:oxidized
     depends_on: {oxidized: {condition: service_started, restart: true}}
     mem_limit: 64m
     cpus: 0.25
     read_only: true
-    cap_drop: [ALL]
-    # The caddy binary carries this file capability; without it in the bounding set the binary cannot start.
-    cap_add: [NET_BIND_SERVICE]
-    security_opt: ['no-new-privileges:true']
     tmpfs: [/tmp]
     environment: {XDG_DATA_HOME: /tmp/data, XDG_CONFIG_HOME: /tmp/config}
     volumes:

@@ -147,7 +147,12 @@ class WriteTests(unittest.TestCase):
 
     def test_a_paged_or_rejected_read_is_not_a_configuration(self):
         device = next(d for d in DEV if d.name == "leaf-01")
-        for config in ("no hostname here", "hostname x\n --More-- ", "% Invalid input\nhostname x"):
+        for config in (
+            "no hostname here",
+            "hostname x\n --More-- ",
+            "% Invalid input\nhostname x",
+            "hostname x\nvlan 1",
+        ):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 change.observed(device, {"info": SWITCH["eos"][0], "config": config})
 

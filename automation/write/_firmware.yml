@@ -4,10 +4,15 @@
 #   install  Catalyst 9000: `install activate auto-abort-timer`. The switch goes back by itself unless `install commit` comes
 #   boot     older Catalyst: boot system, reload
 #   eos      Arista: boot system, reload
+# Before the restart the switch must be as it was archived, for the copy can take half an hour (_untouched.yml).
 - name: Capture the device state
   ansible.builtin.include_tasks: _observe.yml
 - name: Let netops require the reviewed plan and archive the configuration
   ansible.builtin.include_tasks: _gate.yml
+- name: Keep the configuration that is archived now
+  ansible.builtin.set_fact:
+    push_before: "{{ write_observation[inventory_hostname].config }}"
+  no_log: true
 - name: Keep the archive's commit
   ansible.builtin.set_fact:
     write_backup: "{{ write_result.backup }}"
@@ -38,23 +43,67 @@
 - name: Install
   when: write.step == 'install'
   block:
+    - name: Look at the switch again after the copy, before anything changes what it starts
+      ansible.builtin.include_tasks: _untouched.yml
     - name: Unpack it (Catalyst 9000)
       when: write.mode == 'install'
       ansible.netcommon.cli_command:
         command: "install add file flash:{{ write.file }}"
       register: firmware_added
       failed_when: "'SUCCESS' not in firmware_added.stdout | default('')"
-    - name: Start from it (Arista)
-      when: write.mode == 'eos'
-      arista.eos.eos_config:
-        lines: ["boot system flash:{{ write.file }}"]
-        save_when: always
-    - name: Start from it (older Catalyst)
-      when: write.mode == 'boot'
-      cisco.ios.ios_config:
-        lines: ["boot system flash:{{ write.file }}"]
-        before: [no boot system]
-        save_when: always
+    - name: Look at the switch again after unpacking (Catalyst 9000)
+      when: write.mode == 'install'
+      ansible.builtin.include_tasks: _untouched.yml
+    # These are saved, for the switch restarts now. Until then they are taken back when anything is not as planned.
+    - name: Start from it (Arista, older Catalyst)
+      when: write.boot | length > 0
+      block:
+        - name: Give it the first place
+          ansible.builtin.include_tasks: _boot.yml
+          vars:
+            boot_lines: "{{ write.boot }}"
+            boot_wanted: "{{ write.starts }}"
+        - name: Save that, unless somebody else typed something meanwhile
+          ansible.builtin.include_tasks: _persist.yml
+          vars:
+            persist_save: true
+        - name: Do not restart a switch somebody is working on
+          ansible.builtin.assert:
+            that: persist_others == []
+            fail_msg: "somebody typed something on the switch in this moment: {{ persist_others | join('; ') }}"
+      rescue:
+        - name: Keep the reason
+          ansible.builtin.set_fact:
+            firmware_failure: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+        - name: Bring back what it started from
+          block:
+            - name: Type the old lines
+              ansible.builtin.include_tasks: _boot.yml
+              vars:
+                boot_lines: "{{ write.back }}"
+                boot_wanted: "{{ write.started }}"
+            - name: Save that, unless somebody else typed something meanwhile
+              ansible.builtin.include_tasks: _persist.yml
+              vars:
+                persist_save: true
+            - name: Note that it is as before
+              ansible.builtin.set_fact:
+                firmware_back: true
+          rescue:
+            - name: Say why not
+              ansible.builtin.debug:
+                msg: "{{ ansible_failed_result.msg | default('see the failed task above') }}"
+        - name: Report it
+          ansible.builtin.fail:
+            msg: >-
+              not restarted, {{ 'and the switch starts from what it did before' if firmware_back is defined
+                 else 'but look at `show boot` on the switch before anybody restarts it: its boot lines could not be brought back' }}{{
+              '; nothing was saved, because somebody else is at work on it' if persist_others | default([]) else '' }}: {{ firmware_failure }}
+    - name: Note what the switch does without the job
+      ansible.builtin.set_fact:
+        write_state: >-
+          The switch was told to restart with {{ write.version }}. {{ 'It goes back by itself after ' ~ write.undo ~ ' minutes, unless somebody types `install commit`'
+          if write.mode == 'install' else 'It does not go back by itself: look at its console' }}
     # The connection ends here, with or without an answer.
     - name: Restart
       ansible.netcommon.cli_command:
@@ -111,3 +160,7 @@
     command: install commit
   register: firmware_kept
   failed_when: "'SUCCESS' not in firmware_kept.stdout | default('')"
+- name: Note that it is there for good
+  when: write.step == 'install'
+  ansible.builtin.set_fact:
+    write_state: "The switch runs {{ write.version }} and keeps it"

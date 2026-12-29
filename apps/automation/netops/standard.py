@@ -3,7 +3,7 @@
     platforms/PLATFORM.yml                  the blocks of a platform and which running-config lines each one owns
     configlets/PLATFORM/BLOCK.j2            the lines of one block
     configlets/PLATFORM/BLOCK.MODEL.j2      the same for one model: C9300-48P uses BLOCK.c9300-48p.j2, else BLOCK.c9300.j2
-    contexts/global.yml, site-SITE.yml, role-ROLE.yml   the values, from general to specific
+    contexts/                               the values, and schema.yml, which says what they look like (netops_inventory.contexts)
 
 The names decide; nothing lists the files. standards/root.j2 follows the same rules in NetBox, which has the final word.
 Here they are applied to files, so that a change can be tried on every switch before it is merged.
@@ -11,6 +11,7 @@ Here they are applied to files, so that a change can be tried on every switch be
 
 import re
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,54 +19,42 @@ import yaml
 from jinja2 import FileSystemLoader
 from jinja2.sandbox import SandboxedEnvironment
 
-from . import Refused, sections
+from netops_inventory import contexts
+from netops_inventory.onboard import slug
 
-# File name prefix -> (what NetBox assigns the config context to, weight: the heavier one wins).
-KINDS = {"site": ("sites", 3000), "role": ("roles", 3500)}
+from . import Refused, catalog, sections
+
+# The platforms NetBox can compare, and how netbox-config-diff calls each one (tools/standards.py tells it).
+DRIVERS = {"eos": "arista_eos", "ios": "cisco_iosxe", "nxos": "cisco_nxos"}
+# What the first template of a platform is added to.
+EMPTY = """# {0}: NetBox config context "Standard - platform {0}" (assigned to NetBox platform {0}).
+# Same keys as standards/platforms/eos.yml. This platform is only compared: a push has no rules for it (netops/sections.py).
+standard:
+  order: []
+  push: []
+  blocks: {{}}
+"""
 NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
 TOPICS = 40  # of what no template covers
 SHOWN = 12  # differing lines per block
 
 
-def contexts(root):
-    """[{name, file, weight, sites|roles|platforms: [slug]}] for every file with values, the lightest first."""
-    found = []
-    for path in sorted((Path(root) / "standards/platforms").glob("*.yml")):
-        found.append((f"platform {path.stem}", path, 2000, {"platforms": [path.stem]}))
-    for path in sorted((Path(root) / "standards/contexts").glob("*.yml")):
-        kind, _, slug = path.stem.partition("-")
-        if path.stem == "global":
-            found.append(("global", path, 1000, {}))
-        elif kind in KINDS and slug:
-            assign, weight = KINDS[kind]
-            found.append((f"{kind} {slug}", path, weight, {assign: [slug]}))
-        else:
-            raise ValueError(f"{path.name}: name it global.yml, site-SITE.yml or role-ROLE.yml")
-    return [
-        {"name": f"Standard - {name}", "file": path.relative_to(root).as_posix(), "weight": weight}
-        | where
-        for name, path, weight, where in sorted(found, key=lambda item: item[2])
-    ]
+def values(root, platform, site, role=None, model=None):
+    """What the files give for one device; everything by its short name in NetBox."""
+    return contexts.Contexts(root).merged(platform, site, role, model).values
 
 
-def merge(base, overlay):
-    """NetBox's rule for config contexts: mappings merge, everything else is replaced."""
-    for key, value in overlay.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict):
-            merge(base[key], value)
-        else:
-            base[key] = value
-    return base
+def device_type(library, device):
+    """The short name of the device's model in NetBox, as netops.hardware makes it."""
+    found = catalog.exact(library, device.platform, device.model)
+    return found["slug"] if found else slug(f"{catalog.vendor(device.platform)} {device.model}")
 
 
-def values(root, platform, site, role=None):
-    here, merged = {"platforms": platform, "sites": site, "roles": role}, {}
-    for entry in contexts(root):
-        if all(here[key] in entry[key] for key in here if key in entry):
-            merge(
-                merged, yaml.safe_load((Path(root) / entry["file"]).read_text(encoding="utf-8")) or {}
-            )
-    return merged
+def explain(root, device, library):
+    """The values of one switch, each with the file and line it comes from and what it replaced there."""
+    files = contexts.Contexts(root)
+    merged = files.merged(device.platform, device.site, device.role, device_type(library, device))
+    return {"switch": device.name, "values": contexts.explain(merged), "note": merged.note}
 
 
 def render(root, device, context):
@@ -87,10 +76,12 @@ def record(name, platform, site, role, model, **more):
     )
 
 
-def compare(root, devices, configs, facts):
+def compare(root, devices, configs, facts, library=Path("catalog")):
     """How every switch meets the standard in `root`. Blocks NetBox pushes are left out: Branch preview shows those."""
+    files = contexts.Contexts(root)
+    merged = cache(files.merged)
     blocks = defaultdict(lambda: {"same": 0, "different": 0, "lines": defaultdict(list)})
-    result = {"switches": 0, "in_standard": 0, "not_read_yet": []}
+    result = {"switches": 0, "in_standard": 0, "not_read_yet": [], "note": files.flat}
     lines, topics = {}, defaultdict(lambda: defaultdict(int))
     for device in devices:
         if not (Path(root) / f"standards/platforms/{device.platform}.yml").is_file():
@@ -98,24 +89,27 @@ def compare(root, devices, configs, facts):
         if device.name not in configs or device.name not in facts:
             result["not_read_yet"].append(device.name)
             continue
-        context = values(root, device.platform, device.site, device.role)
+        model = device_type(library, device)
+        context = merged(device.platform, device.site, device.role, model).values
         standard = context["standard"]
         names = [name for name in standard["order"] if name not in standard.get("push", [])]
-        have = sections.owned(configs[device.name], standard, names)
+        config = sections.spelled(configs[device.name], device.name)
+        have = sections.owned(config, standard, names)
         target = record(
             device.name, device.platform, device.site, device.role, facts[device.name]["model"]
         )
         equal = True
         for name in names:
             only = context | {"standard": standard | {"order": [name]}}
-            want = render(root, target, only).splitlines()
+            want = sections.comparable(render(root, target, only))
+            has = sections.comparable(sections.text({name: have[name]}))
             block = blocks[f"{device.platform}/{name}"]
-            if want == have[name]:
+            if want == has:
                 block["same"] += 1
                 continue
             equal, block["different"] = False, block["different"] + 1
-            found = [f"missing: {line.strip()}" for line in want if line not in have[name]]
-            found += [f"not in the standard: {line.strip()}" for line in have[name] if line not in want]
+            found = [f"missing: {line.strip()}" for line in want if line not in has]
+            found += [f"not in the standard: {line.strip()}" for line in has if line not in want]
             for line in found or ["the same lines in another order"]:
                 block["lines"][line].append(device.name)
         result["switches"] += 1
@@ -164,13 +158,13 @@ def _topic(head, line):
 
 def draft(root, platform, name, starts, config, absent=False):
     """{path: text} that adds block `name`: the lines of `config` that start with `starts`, or, with `absent`, the rule
-    that no switch may have such lines."""
+    that no switch may have such lines. The first block of a platform brings the file of the platform with it."""
     path = Path(root) / f"standards/platforms/{platform}.yml"
-    if not path.is_file():
-        raise Refused(f"there is no standard for platform {platform}")
+    if platform not in DRIVERS:
+        raise Refused(f"NetBox can compare only {', '.join(DRIVERS)}, not {platform}")
     if not NAME.fullmatch(name):
         raise Refused("name the block with small letters, digits and _, for example ntp or no_http")
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8") if path.is_file() else EMPTY.format(platform)
     before = yaml.safe_load(text)
     standard = before["standard"]
     if name in standard["blocks"]:
@@ -195,10 +189,19 @@ def draft(root, platform, name, starts, config, absent=False):
         if any("<" in line and "hidden>" in line for line in lines):
             raise Refused("a line holds a password, which does not belong in the standard")
         body = "\n".join(lines) + "\n"
+        # Somebody with one switch could write a template that puts a stored password on all of them.
+        if sections.SECRET.search(body) or re.search(r"\{%[-+]?\s*endraw", body):
+            raise Refused("a line looks like a part of a template: add this block by hand")
         if re.search(r"\{[{%#]", body):
             body = "{% raw %}\n" + body + "{% endraw %}\n"
     quoted = owns.replace("'", "''")
-    new = re.sub(r"(?m)^(  order: \[.*)\]$", rf"\g<1>, {name}]", text, count=1)
+    new = re.sub(
+        r"(?m)^  order: \[(.*)\]$",
+        lambda found: f"  order: [{', '.join(filter(None, (found[1], name)))}]",
+        text,
+        count=1,
+    )
+    new = re.sub(r"(?m)^  blocks: \{\}$", "  blocks:", new, count=1)
     # After the last block, whatever follows the blocks.
     new = re.sub(
         r"(?m)^(  blocks:\n(?:(?:    .*)?\n)*)",
