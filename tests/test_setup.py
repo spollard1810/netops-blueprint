@@ -1785,8 +1785,11 @@ class CollectionSource(unittest.TestCase):
             (self.root / folder).mkdir()
         shipped = Path(__file__).resolve().parents[1] / "automation"
         shutil.copyfile(shipped / "galaxy.sh", self.root / "automation" / "galaxy.sh")
-        files = hashlib.sha256(b"{}").hexdigest()
-        pins = f"collections:\n  - {{name: acme.demo, version: 1.0.0, files: {files}}}\n"
+        listed = f"{hashlib.sha256(b'Synthetic.').hexdigest()}  ./README.md\n"
+        files = hashlib.sha256(listed.encode()).hexdigest()
+        pins = (
+            f"collections:\n  - {{name: acme.demo, version: 1.0.0, files: {files}, tag: acme/demo@v}}\n"
+        )
         (self.root / "automation" / "collections.yml").write_text(pins)
         self.tool("sleep", "exit 0")
 
@@ -1805,6 +1808,7 @@ class CollectionSource(unittest.TestCase):
         info = {"namespace": "acme", "name": "demo", "version": "1.0.0", "dependencies": {}}
         (path / "MANIFEST.json").write_text(json.dumps({"collection_info": info}))
         (path / "FILES.json").write_text("{}")
+        (path / "README.md").write_text("Synthetic.")
 
     def galaxy(self, *args):
         path = f"{self.root / 'bin'}:{os.environ['PATH']}"
@@ -1817,34 +1821,40 @@ class CollectionSource(unittest.TestCase):
             timeout=120,
         )
 
-    def stubs(self):
-        """A curl and an ansible-galaxy that reach only the mirror, and record what they were asked."""
-        for name in ("curl", "ansible-galaxy"):
+    def stubs(self, up="mirror.invalid", answer="503"):
+        """A curl and an ansible-galaxy that reach only one server, and record what they were asked."""
+        for name, failed in (
+            ("curl", f"printf ' {answer}'"),
+            ("ansible-galaxy", f"echo '(HTTP Code: {answer},'"),
+        ):
             self.tool(
                 name,
-                f'echo "{name} $*" >> "{self.log}"\n'
-                """case "$*" in *https://mirror.invalid/*) echo '"available_versions"' ;; *) exit 22 ;; esac""",
+                f'case "$*" in *--offline*) ;; *) echo "{name} $*" >> "{self.log}" ;; esac\n'
+                f"""case "$*" in *https://{up}/*|*--offline*) echo '"available_versions"' ;; *) {failed}; exit 22 ;; esac""",
             )
 
     def calls(self):
         return self.log.read_text().splitlines()
 
     def test_an_outage_stops_and_only_the_reviewed_address_moves_the_source(self):
-        self.stubs()
-        self.source("https://galaxy.ansible.com/")
+        self.stubs(up="another.invalid")
+        self.source("https://mirror.invalid/")
         for args in (("check",), ("download", "first"), ("install", "installed")):
-            self.assertNotEqual(self.galaxy(*args).returncode, 0, args)
+            done = self.galaxy(*args)
+            self.assertNotEqual(done.returncode, 0, args)
+            self.assertNotIn("github.com", done.stdout + done.stderr)
         # One check, one download and five installation attempts, none of them anywhere else.
         self.assertEqual(len(self.calls()), 7)
         for call in self.calls():
-            self.assertIn("https://galaxy.ansible.com/", call)
+            self.assertIn("https://mirror.invalid/", call)
 
         self.log.write_text("")
-        self.source("https://mirror.invalid/")
+        self.stubs()
         self.place(self.root / "installed")
-        for args in (("check",), ("download", "second"), ("install", "installed")):
+        for args in (("check",), ("install", "installed")):
             done = self.galaxy(*args)
             self.assertEqual(done.returncode, 0, done.stderr)
+        self.galaxy("download", "second")
         self.assertEqual(len(self.calls()), 3)
         for call in self.calls():
             self.assertIn("https://mirror.invalid/", call)
@@ -1852,6 +1862,23 @@ class CollectionSource(unittest.TestCase):
         # A new download is never mixed into an earlier one.
         self.assertNotEqual(self.galaxy("download", "second").returncode, 0)
         self.assertEqual(len(self.calls()), 3)
+
+    def test_the_check_passes_without_galaxy_only_when_it_is_down_and_github_answers(self):
+        self.source("https://galaxy.ansible.com/")
+        for up, answer, passes in (
+            ("github.com", "503", True),
+            ("github.com", "000", True),
+            ("github.com", "403", False),
+            ("nothing.invalid", "503", False),
+        ):
+            with self.subTest(up=up, answer=answer):
+                self.stubs(up, answer)
+                done = self.galaxy("check")
+                self.assertEqual(done.returncode == 0, passes, done.stderr)
+                self.assertEqual("release tags on github.com" in done.stdout, passes)
+                self.assertEqual("GALAXY SOURCE BLOCKED" in done.stderr, not passes)
+        self.tool("curl", "echo maintenance")
+        self.assertIn("not_galaxy_api", self.galaxy("check").stderr)
 
     def test_an_ambiguous_or_credentialed_address_reaches_nothing(self):
         self.stubs()

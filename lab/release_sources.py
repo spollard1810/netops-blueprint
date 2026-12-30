@@ -5,8 +5,8 @@ In order: the docker checks CI cannot run (validate.sh infra); the source in aut
 proxy, which also has to stop it; the reviewed set downloaded from that source and a runner built from it without
 cache; a certificate nobody trusts and an outage, which both have to stop; and a cold restore from the retained
 archives, served on this guest's Docker bridge under a certificate made for the occasion, with the public source
-refused. Nothing switches sources or skips certificate checks by itself. A source that does not answer fails the
-gate with its kind of failure; command output is never repeated.
+refused. Another source than the public one is never left for the release tags on GitHub, and nothing skips certificate
+checks. A source that does not answer fails the gate, also where the tags would do; command output is never repeated.
 """
 
 import hashlib
@@ -49,6 +49,7 @@ OUTSIDE = {
     "tls_failed",
     "transfer_failed",
     "not_galaxy_api",
+    "release_tags_used",
 }
 
 
@@ -325,10 +326,11 @@ def exercise(temp, stages):
             through = dict.fromkeys(("HTTPS_PROXY", "https_proxy"), web.url)
             through |= dict.fromkeys(("NO_PROXY", "no_proxy"), gateway)
             with stages("approved_source"):
-                must(CHECK, environment(temp, through), checkout)
+                said = must(CHECK, environment(temp, through), checkout)
                 require(approved in web.hosts, "proxy_not_used")
+                require("release tags" not in said, "release_tags_used")
             with stages("proxy"):
-                web.refuse = (approved,)
+                web.refuse = (approved, "github.com")
                 done = run(CHECK, environment(temp, through), checkout)
                 require(done.returncode != 0, "proxy_bypassed")
                 web.refuse = ()
@@ -384,6 +386,8 @@ def exercise(temp, stages):
                     require(not left, "untrusted_image_left")
                 with stages("outage"):
                     handler.down = True
+                    require(not public_attempts(), "switched_source")
+                    web.hosts.clear()
                     done = run(CHECK, environment(temp, trusted), checkout)
                     outage = {"classification": "http_error", "http_status": 503}
                     reported = done.returncode != 0 and classify(done.stderr) == outage
@@ -395,7 +399,7 @@ def exercise(temp, stages):
                         done.returncode != 0 and not any(empty.rglob("MANIFEST.json")),
                         "outage_not_stopped",
                     )
-                    require(not public_attempts(), "switched_source")
+                    require(not web.hosts, "switched_source")
                     handler.down = False
                 with stages("cold_restore"):
                     built(build(temp, checkout, tags[2], through, bundle))

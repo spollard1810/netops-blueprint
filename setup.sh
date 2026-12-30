@@ -78,7 +78,7 @@ suitable() {
     [ "$code" != 60 ] || fail "$site shows a certificate this server does not trust. Add your company's certificate authority first: docs/server.md, Company certificates."
     [ "$code" = 0 ] || fail "cannot reach $site. The installation downloads from there: have it opened, or name your proxy (HTTPS_PROXY=http://... sh setup.sh)."
   done
-  sh automation/galaxy.sh check || fail 'Ansible collection service unavailable. Check the approved source: docs/server.md, Ansible collection recovery.'
+  sh automation/galaxy.sh check || fail 'the Ansible collections cannot be downloaded. Check the approved source: docs/server.md, Ansible collection recovery.'
 }
 
 # Runs a command that restarts Docker, and with it every job here: on an installed server while none is at work on a switch.

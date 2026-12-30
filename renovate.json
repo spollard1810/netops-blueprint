@@ -27,7 +27,7 @@
   },
   "customManagers": [
     {
-      "description": "Galaxy collection pins in automation/collections.yml: {name: ns.coll, version: x.y.z, files: checksum}. The checksum is for whoever reviews the change: galaxy.sh refuses the new version until it is entered.",
+      "description": "Galaxy collection pins in automation/collections.yml: {name: ns.coll, version: x.y.z, files: checksum, tag: repository@prefix}. The checksum is for whoever reviews the change: galaxy.sh refuses the new version and shows the one to enter (docs/server.md, Ansible collection recovery).",
       "customType": "regex",
       "managerFilePatterns": [
         "/^automation/collections\\.yml$/"

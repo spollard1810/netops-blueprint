@@ -2,21 +2,25 @@
 # One pinned list, installed into the runner image (deploy/runner/Dockerfile) and into .cache/collections by
 # automation/validate.sh (ansible-lint and syntax checks). Bump versions in a reviewed pull request, rebuild the
 # runner image, then rerun the plan templates before any apply template.
-# files: the checksum of the collection's FILES.json, which has the one of each of its files. Galaxy's API shows it with
-# the version, under manifest.file_manifest_file. galaxy.sh installs nothing else, whatever source it came from.
-# Galaxy alone cannot vouch for it (its servers were broken into in December 2026): before you change a line, compare the
-# files with the author's release tag on GitHub. All nine below were compared on 2026-12-29.
+# files: one checksum over the names and checksums of all files of the collection. galaxy.sh works it out from what was
+# installed and accepts nothing else, whatever source it came from; when it refuses, it prints what came.
+# tag: the author's repository on github.com, and after the @ what stands before the version in the name of a release tag.
+# galaxy.sh takes the collections from there while the public Galaxy does not answer.
+# Galaxy alone cannot vouch for a collection (its servers were broken into in December 2026): before you change a line,
+# compare with the author's release tag, docs/server.md, Ansible collection recovery. All nine below are the same in both,
+# but for arubanetworks.aoscx. `galaxy` is its checksum with the seven files that only Galaxy has: .DS_Store,
+# cherry_pick_prs.py, collection_features_summary.txt, cx_oas_file.txt, cx_oas_missing_features.txt, open_pr_table.md, script.py.
 collections:
-  - {name: ansible.netcommon, version: 8.8.1, files: 432feed00c77bdebc74686c49872718786de4c159779744bed56ac56043f0d56}
-  - {name: ansible.utils, version: 6.1.1, files: b62a489d0c02f0b7b630f3afd0c340940fb6ba6af80f4ed5c27744614affb609}
-  - {name: cisco.ios, version: 12.0.0, files: 06c8d70df58c2c98dd945d2b30638f5c326dbca5134a3f9d1b2035340a709530}
-  - {name: cisco.nxos, version: 14.1.0, files: 06e4190de4ed06e5b7e880f21e2f398624b2e2b25156403b67d126e9a762b765}
-  - {name: arista.eos, version: 12.3.0, files: 1c64b4dbdae6f0d0c57dd8c4370d37751fd944e8a58d01fb127e61bab2105ed7}
-  - {name: arubanetworks.aoscx, version: 4.5.2, files: 7f314f5621f41fd071c95e417fd6a2132a42fbce9d1ccbdc72e03c8c8ec15536}
+  - {name: ansible.netcommon, version: 8.8.1, files: f039696b7550dcc4acef31a9e5e2f45c96dbecface9ee40f3c4c788f82bc4225, tag: ansible-collections/ansible.netcommon@v}
+  - {name: ansible.utils, version: 6.1.1, files: db130548c24e9db56031227d249b5ab395e7b2038bcac79a64c4cf9ceeeeccf9, tag: ansible-collections/ansible.utils@v}
+  - {name: cisco.ios, version: 12.0.0, files: 66e8fb38d9f5c4869d75a7014c2daa5a792b947a7c7568bd6935a4976b39e0ea, tag: ansible-collections/cisco.ios@v}
+  - {name: cisco.nxos, version: 14.1.0, files: e54122f6cbde3a8706e40899491c68a9cd2aac0e2078aa4f98bad3ec333859f6, tag: ansible-collections/cisco.nxos@v}
+  - {name: arista.eos, version: 12.3.0, files: 51c78221e8aebeecac883c16757afd1989b94984a03e24c14fb4acd193def7af, tag: ansible-collections/arista.eos@v}
+  - {name: arubanetworks.aoscx, version: 4.5.2, files: dbf3385a6e6a45a63bb00ca1dcfab26c571a21f139680a8c83d6a371412b2911, galaxy: 05cd1ac044278e8d979e56528a6543f1a1aeeee547e7c9cbe601e795c7e6dd67, tag: aruba/aoscx-ansible-collection@v}
   # STALE: ArubaOS-Switch (ProCurve) vendor collection, last release 1.7.0 on 2023-08-01 (more than 12 months
   # without a release, no maintained replacement). Only for reading: no job changes such a switch.
-  - {name: arubanetworks.aos_switch, version: 1.7.0, files: d5081ba19c4e1ea18a8ae6932bb334ae003f18260171346c43216d3fa66fa57f}
-  - {name: netbox.netbox, version: 3.24.0, files: c27456a32beee574f5801e5e86e7dd93264baf9fa3dd3307f10bd1ab4887e180}
+  - {name: arubanetworks.aos_switch, version: 1.7.0, files: 7f00770b6daebd76f8de75061e64e1b0dd9197ba226c70bc6e035e3546cedb40, tag: aruba/aos-switch-ansible-collection@v}
+  - {name: netbox.netbox, version: 3.24.0, files: 1e37796de9065d7e91fd3a559aae86faec3c8f3ec74135d57eb202fd3bceffb8, tag: netbox-community/ansible_modules@v}
   # AppRole login and KV v2 reads against OpenBao (API compatible with Vault). Needs the hvac Python package
   # in the runner image (installed from uv.lock). Used by automation/_secrets.yml.
-  - {name: community.hashi_vault, version: 7.1.0, files: d6fb99c3c2007756f979ec2a1f1e1c4d1ea760cc97e311cac6ceb24d623e3efd}
+  - {name: community.hashi_vault, version: 7.1.0, files: e73947dc17bbcfad1f9410c6509a7b0660ab99d8c0fe1c07d53496dc57c045ad, tag: ansible-collections/community.hashi_vault@}

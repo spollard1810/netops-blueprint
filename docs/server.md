@@ -252,7 +252,7 @@ Recorded during a complete installation. All are TCP 443 except the three packag
 | Images | `registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com` (Docker sometimes uses `production.cloudflare.docker.com` instead), `ghcr.io`, `pkg-containers.githubusercontent.com`, `docker.gitea.com` |
 | Python | `pypi.org`, `files.pythonhosted.org`, `github.com`, `release-assets.githubusercontent.com`, `releases.astral.sh` |
 | Node-RED, if you add it | `registry.npmjs.org` |
-| Ansible, OpenTofu | `galaxy.ansible.com`, `ansible-galaxy-ng.s3.dualstack.us-east-1.amazonaws.com`, `registry.opentofu.org` |
+| Ansible, OpenTofu | `galaxy.ansible.com`, `ansible-galaxy-ng.s3.dualstack.us-east-1.amazonaws.com`, `registry.opentofu.org`; `github.com` while Galaxy does not answer |
 | Packages | `archive.ubuntu.com`, `security.ubuntu.com`, `deb.debian.org` |
 
 Afterwards the platform needs them for upgrades, for a rollback or restore, and for the check of a pull request that changes
@@ -266,22 +266,39 @@ packages also need approved sources. A working server's package cache is not an 
 
 ## Ansible collection recovery
 
-`automation/collections.yml` pins the collections: the version, and in `files` the checksum over the files. An
-installation that brings other files or another collection is refused, whatever source it comes from. Galaxy shows that checksum
-too, so it cannot vouch for it: before a new version is approved, compare its files with the author's release tag on GitHub. The new-server
+`automation/collections.yml` pins the collections: the version, and in `files` one checksum over all its files. An
+installation that brings other files or another collection is refused, whatever source it comes from, and shows what came. The new-server
 check, the builds of the job runner and the check runner, and a pull request that changes the collections use one HTTPS
 Galaxy service, whose address is the only line of `automation/galaxy.url`. The default is public Galaxy.
-If access is unavailable, stop the rollout. On an approved connected staging host with the
+
+While public Galaxy does not answer, or its address is closed here, the same versions come from their authors' release tags on
+`github.com`, under the same checksum, and the screen says so. There is nothing to do. It stops if Galaxy does answer
+but with other content, an HTTP refusal such as 403 or a certificate this server does not trust. With another address in
+`automation/galaxy.url` nothing is ever fetched from GitHub.
+
+Before you approve a new version, compare what Galaxy has with the author's release tag (`tag` in the list names the repository).
+With the [workspace](code-map.md#work-on-the-code) active, here for `cisco.ios`; no output means they are the same:
+
+```sh
+ansible-galaxy collection install --force --no-deps -p /tmp/galaxy cisco.ios:12.0.0
+ansible-galaxy collection install --force --no-deps -p /tmp/tag git+https://github.com/ansible-collections/cisco.ios,v12.0.0
+diff -r -x MANIFEST.json -x FILES.json /tmp/galaxy/ansible_collections/cisco/ios /tmp/tag/ansible_collections/cisco/ios
+```
+
+Then change the version and run `sh automation/galaxy.sh install /tmp/new`: it refuses and shows the checksum to enter.
+
+To keep the collections yourself, or for a server that reaches neither source: on an approved connected staging host with the
 [workspace](code-map.md#work-on-the-code) active:
 
 ```sh
 sh automation/galaxy.sh download ../release-collections
 ```
 
-The directory must not exist yet; its parent must. A failed download is not retried: run it again with another new
-directory. Retain the downloaded requirements and archives, including
-dependencies, in the approved artifact store. Check their provenance and digests independently before importing them
-into an existing internal Galaxy-compatible mirror. Restore the retained set into the mirror if the upstream is down.
+The directory must not exist yet; its parent must. What an installation from these archives puts on disk is checked
+against the list too; a file in an archive that its own list leaves out is neither installed nor reported. A failed
+download is not retried: run it again with another new directory. Retain the downloaded requirements and archives,
+including dependencies, in the approved artifact store. Record their digests before importing them into an existing
+internal Galaxy-compatible mirror. Restore the retained set into the mirror if the upstream is down.
 Do not import these archives into Git.
 
 In the private release repository, review a change to `automation/galaxy.url` that holds the mirror's address. No
