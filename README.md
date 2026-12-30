@@ -33,14 +33,19 @@ Every operation has its own scope and recovery requirements.
 
 ## Start
 
-**[docs/start.md](docs/start.md)** takes you from nothing to running: what to ask other teams for, what to configure on the
-switches, installing, connecting your network and checking the result. In short, on an empty Ubuntu server:
+**Try it** on an empty Ubuntu server (24.04 or 26.04), as a user who may use `sudo`:
 
 ```sh
-git clone "$RELEASE_URL" netops && cd netops  # private work Git from step 1
+git clone https://github.com/spollard1810/netops-blueprint.git netops && cd netops
 sh setup.sh check     # is this server suitable? changes nothing
-sh setup.sh install   # infrastructure only; the operator connects the network separately
+sh setup.sh install   # downloads and starts everything; contacts no switch
+sh automation/foundation.sh logins   # the addresses and first passwords
 ```
+
+Everything it needs, NetBox's plugins included, is downloaded in fixed versions. `sh setup.sh onboard` then connects your network.
+
+**At work** follow **[docs/start.md](docs/start.md)** instead, from a copy in your own private Git server: what to ask other teams for,
+what to configure on the switches, installing, connecting your network and checking the result.
 
 Until you store a login for changes, nothing here can change a switch.
 
@@ -64,5 +69,7 @@ flowchart LR
   bao[OpenBao] -->|logins| job
 ```
 
-**Keep your copy private.** Enter company networks, names and access rules only at work. Never commit credentials.
-Licences, including the one component that is not open source: [platform.md](docs/platform.md#licences).
+**This blueprint is public, your installation is not.** The code is open source under the [Apache License 2.0](LICENSE). Company
+networks, names and access rules belong in your own private Git server, never in a public copy or a pull request here. Never
+commit credentials. What it installs has licences of its own, and one component is not open source:
+[platform.md](docs/platform.md#licences).

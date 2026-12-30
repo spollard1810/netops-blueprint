@@ -260,10 +260,10 @@ Git. `renovate.json` holds its rules: only what is three days old, and in one pr
 
 ## Licences
 
-A dependency licence does not grant permission to transfer this project's own code. Confirm ownership and the
-right to make the one-time private copy with the release owner. Record the decision outside Git. Keep
-[catalog/UPSTREAM](../catalog/UPSTREAM) and the [CC0 notice](../catalog/LICENSE.txt) with the compressed community
-device types. The locally written types in `catalog/own/` are separate.
+This project's own code is under the [Apache License 2.0](../LICENSE): use, change and pass it on, also commercially, with the
+licence text and a note on what you changed. It covers nothing that the installation downloads. Whoever adds code confirms that
+they may license it that way, above all code written for an employer. Keep [catalog/UPSTREAM](../catalog/UPSTREAM) and the
+[CC0 notice](../catalog/LICENSE.txt) with the compressed community device types; the types in `catalog/own/` were written here.
 
 Review the exact dependency versions for internal use and any redistribution separately. The runtime includes
 Apache-2.0, MIT, MPL-2.0, BSD and PostgreSQL licences, GPL components such as Ansible and LGPL libraries such as
@@ -273,6 +273,9 @@ psycopg. Pay particular attention to these restrictions:
 |---|---|---|
 | NetBox Branching (`netbox/plugin-requirements.txt`) | NetBox Labs Limited Use License 1.0 | Use and modify inside your company, production included, free. Not: redistribute it, offer it to others, or build a product or service competing with NetBox Labs. |
 | vEOS lab image | Arista EULA | Lab only, downloaded under the company's Arista account |
+
+This repository holds no code of NetBox Branching, only its version and code that calls it; each installation downloads it from its
+maker. So passing this repository on does not redistribute it. A built NetBox image contains it: do not pass such an image on.
 
 Transfer the version and hash references, not downloaded packages, built images or caches. In particular, review
 [the Branching pin](../deploy/compose/netbox/plugin-requirements.txt) and obtain the plugin through the workplace's

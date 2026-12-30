@@ -71,8 +71,8 @@ git clone --no-checkout --single-branch --no-tags --branch main netops-release.b
 
 Stop on a mismatch. Protect `main`, require review and verify only work remotes remain. Set `RELEASE_URL` on the
 server to this same work Git URL. The workplace maintains all subsequent versions [internally](server.md#install-a-newer-version).
-The installed platform's private Gitea holds `network/blueprint` and `network/settings`. Do not connect public GitHub
-to jobs, remotes, credentials or inventory. Follow the [workplace gates](acceptance.md#workplace-release-gates).
+The installed platform's private Gitea holds `network/blueprint` and `network/settings`. The blueprint itself is public; your
+installation is not. Do not connect public GitHub to its jobs, remotes, credentials or inventory. Follow the [workplace gates](acceptance.md#workplace-release-gates).
 
 ## 2. Ask other people first
 
