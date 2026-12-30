@@ -638,14 +638,25 @@ def _netbox_play(*args):
     )
 
 
-def netbox_plan():
+def _elsewhere(url):
+    """A link without the name or number of the server it leads to."""
+    parts = urlsplit(url)
+    return parts._replace(netloc=f":{parts.port}")
+
+
+def netbox_plan(moved=False):
     """{"digest": its number, "adds": how many objects are missing, "changes": what of those that are there would be
-    different, a line for each}; {} when NetBox has everything."""
+    different, a line for each}; {} when NetBox has everything. `moved`: somebody just gave the server another name, so a link
+    that differs in nothing else is what they asked for."""
     said = _netbox_play()
     digest = said.split("approval=", 1)[1][:64]
     rows = json.loads(base64.b64decode(re.search(r"differences=([A-Za-z0-9+/=]+)", said)[1]))
     if not rows:
         return {}
+    for row in rows if moved else []:
+        was, now = row["before"].get("link_url"), row["after"].get("link_url")
+        if was and now and _elsewhere(was) == _elsewhere(now):
+            row["before"]["link_url"] = now
     lines = [
         f"{row['name']}: {'; '.join(fields)}"
         for row in rows
@@ -656,9 +667,9 @@ def netbox_plan():
     return {"digest": digest, "adds": len(new), "changes": lines}
 
 
-def netbox_objects():
+def netbox_objects(moved=False):
     """Custom fields, links and tags; the standard; what each group may do; who may merge."""
-    if plan := netbox_plan():
+    if plan := netbox_plan(moved):
         if in_use() and plan["changes"]:
             agreed("Fields, links, tags and templates in NetBox", plan["changes"])
         _netbox_play("-e", "approval=" + plan["digest"])

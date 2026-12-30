@@ -725,6 +725,27 @@ class Health(Case):
             plan = install.netbox_plan()
         self.assertEqual((plan["adds"], plan["changes"]), (1, ['old: label "a" -> "b"']))
 
+    def test_a_new_name_of_the_server_is_no_change_somebody_made(self):
+        def changes(moved, was, now="https://netops.example.com:8002/a/{{ object.name }}.cfg", **more):
+            rows = [
+                {
+                    "name": "link x",
+                    "before": {"link_url": was} | more,
+                    "after": {"link_url": now} | dict.fromkeys(more, 1),
+                }
+            ]
+            said = f"approval={'0' * 64} differences={base64.b64encode(json.dumps(rows).encode()).decode()}"
+            with patch.object(install, "_netbox_play", return_value=said):
+                return install.netbox_plan(moved)["changes"]
+
+        old = "https://10.1.2.3:8002/a/{{ object.name }}.cfg"
+        self.assertEqual(changes(True, old), [])
+        self.assertEqual(len(changes(False, old)), 1)
+        # Somebody's own link, port or button text is still shown first.
+        self.assertEqual(len(changes(True, "https://10.1.2.3:8002/mine")), 1)
+        self.assertEqual(len(changes(True, "https://10.1.2.3:9000/a/{{ object.name }}.cfg")), 1)
+        self.assertEqual(changes(True, old, weight=2), ["link x: weight 2 -> 1"])
+
     def test_a_missed_merge_of_the_standard_is_fetched_once(self):
         code = self.state / "code"
 

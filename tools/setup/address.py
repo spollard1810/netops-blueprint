@@ -105,7 +105,7 @@ def set_address(name, path=None, key=None):
         from .services import compose
 
         compose("restart", "caddy")
-    netbox_objects()
+    netbox_objects(moved=True)
     print(f"NetBox: {web('netbox')}")
     if settings.get("OKTA_ISSUER"):
         print("Okta knows the old addresses. Send the new sheet: sh setup.sh okta sheet")

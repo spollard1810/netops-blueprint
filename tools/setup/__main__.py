@@ -200,7 +200,8 @@ def _run(arguments):
     except Waiting as waiting:
         return f"\nWaiting: {waiting}\nThe command: {again(arguments)}"
     except Stopped as problem:
-        return f"\nStopped: {problem}\nDetails: {LOG}. Correct it and go on with: {again(arguments)}"
+        details = f"Details: {LOG}. " if LOG.exists() else ""
+        return f"\nStopped: {problem}\n{details}Correct it and go on with: {again(arguments)}"
     except (KeyboardInterrupt, EOFError):  # Ctrl+C, or Ctrl+D at a question
         return f"\nInterrupted. To go on: {again(arguments)}"
 
